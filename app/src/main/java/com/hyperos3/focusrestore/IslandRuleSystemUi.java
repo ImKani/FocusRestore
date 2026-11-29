@@ -56,28 +56,32 @@ final class IslandRuleSystemUi {
     private boolean observingProjection;
     private Attempt active;
     private String lastFailure;
-    private volatile SnapshotListener snapshotListener;
+    private final IslandRulePublisher.SnapshotDispatch snapshotDispatch;
 
     IslandRuleSystemUi(Context context, Handler main) {
         this.context = context;
         this.main = main;
+        snapshotDispatch = new IslandRulePublisher.SnapshotDispatch(publisher,
+                new IslandRulePublisher.SnapshotDispatch.Timer() {
+                    @Override public void schedule(Runnable callback, long delayMillis) {
+                        main.postDelayed(callback, delayMillis);
+                    }
+
+                    @Override public void cancel(Runnable callback) {
+                        main.removeCallbacks(callback);
+                    }
+                });
         main.post(this::start);
     }
 
     IslandRuleSetLoader.Snapshot current() { return publisher.current(); }
 
     void setSnapshotListener(SnapshotListener listener) {
-        snapshotListener = listener;
-        notifySnapshot();
+        main.post(() -> snapshotDispatch.setListener(listener == null ? null : listener::onSnapshot));
     }
 
     private void notifySnapshot() {
-        SnapshotListener listener = snapshotListener;
-        if (listener == null) return;
-        main.post(() -> {
-            SnapshotListener currentListener = snapshotListener;
-            if (currentListener != null) currentListener.onSnapshot(publisher.current());
-        });
+        main.post(snapshotDispatch::update);
     }
 
     private final ContentObserver observer = new ContentObserver(null) {
@@ -138,6 +142,8 @@ final class IslandRuleSystemUi {
         requestStatus();
         if (!slots.tryAcquire()) {
             publisher.fail(task);
+            // 深睡后对账可能先恢复并使快照过期，槽位忙时也要派发当前状态。
+            notifySnapshot();
             diagnostic("READERS_BUSY");
             return;
         }

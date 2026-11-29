@@ -5,6 +5,7 @@ package com.hyperos3.focusrestore;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /** 单一发布者。任务、来源和 lease 在同一锁内检查，候选始终在锁外构造。 */
@@ -109,11 +110,67 @@ final class IslandRulePublisher {
         return new Applied(applied, expires);
     }
 
+    private static final class DispatchState {
+        final IslandRuleSetLoader.Snapshot snapshot;
+        final long remainingMillis;
+
+        DispatchState(IslandRuleSetLoader.Snapshot snapshot, long remainingMillis) {
+            this.snapshot = snapshot;
+            this.remainingMillis = remainingMillis;
+        }
+    }
+
+    private synchronized DispatchState dispatchState() {
+        long now = clock.getAsLong();
+        expire(now);
+        return new DispatchState(cache.current(), applied == null ? 0L : expires - now);
+    }
+
+    /** 由主线程管理派发和唯一的租期回调，读取槽位阻塞时也能撤下旧正文。 */
+    static final class SnapshotDispatch {
+        interface Timer {
+            void schedule(Runnable callback, long delayMillis);
+            void cancel(Runnable callback);
+        }
+
+        private final IslandRulePublisher publisher;
+        private final Timer timer;
+        private final Runnable leaseExpiry = this::update;
+        private Consumer<IslandRuleSetLoader.Snapshot> listener;
+        private IslandRuleSetLoader.Snapshot delivered;
+
+        SnapshotDispatch(IslandRulePublisher publisher, Timer timer) {
+            this.publisher = publisher;
+            this.timer = timer;
+        }
+
+        void setListener(Consumer<IslandRuleSetLoader.Snapshot> listener) {
+            this.listener = listener;
+            delivered = null;
+            update();
+        }
+
+        void update() {
+            DispatchState state = publisher.dispatchState();
+            timer.cancel(leaseExpiry);
+            if (state.remainingMillis > 0L) timer.schedule(leaseExpiry, state.remainingMillis);
+            if (listener == null || state.snapshot == delivered) return;
+            // 重试会推进未就绪快照的代次，正文已回退时无需重复派发。
+            if (delivered != null && !delivered.loaded && !state.snapshot.loaded) return;
+            delivered = state.snapshot;
+            listener.accept(state.snapshot);
+        }
+    }
+
     private boolean live(Task task) {
         return task != null && task == latest && clock.getAsLong() < task.deadline;
     }
 
     private void expire() {
-        if (applied != null && clock.getAsLong() >= expires) invalidate();
+        if (applied != null) expire(clock.getAsLong());
+    }
+
+    private void expire(long now) {
+        if (applied != null && now >= expires) invalidate();
     }
 }

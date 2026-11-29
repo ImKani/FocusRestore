@@ -512,10 +512,17 @@ final class IslandCaptureSystemUi {
                     out.writeLong(generation);
                     return;
                 }
-                case IslandCaptureIpc.END:
-                    runtime.end(in.readLong());
+                case IslandCaptureIpc.END: {
+                    if (in.dataAvail() != Long.BYTES) throw new IOException("CAPTURE_END_REQUEST_INVALID");
+                    long generation = in.readLong();
+                    boolean ended;
+                    synchronized (IslandCaptureSystemUi.this) {
+                        ended = bridge == this && live() && runtime.end(generation);
+                    }
                     out.writeNoException();
+                    out.writeInt(ended ? 1 : 0);
                     return;
+                }
                 default:
                     throw new IOException("CAPTURE_OPERATION_UNAVAILABLE");
             }

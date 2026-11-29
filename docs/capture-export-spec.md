@@ -9,25 +9,31 @@
 
 2026-11-21 起，设置页「字段结构诊断」的样本选择、脱敏 JSON 导出、完整内容导出、Markdown 摘要、导出票据与 SAF 写入已移除。最近记录、字段编辑预览、规则本地示例和 `.frpk` 规则包导入导出保留。
 
-下文 §3–§13 记录早期导出设计与阶段合同；其中“默认导出”“完整导出”“导出票据”“Markdown 摘要”“导出中重锁”等段落仅作历史设计记录，不再对应当前实现。当前行为以“当前实现”、§1 与 §15 为准。
+下文的「历史设计合同」保留早期范围、配额、接口证据和导出方案。当前设备行为以「当前实现」和 §15 为准。
 
-The sample picker, redacted/full JSON export, Markdown summary, export tickets and SAF document writes were removed in 0.55.0. Recent records, the field editor preview, rule samples and `.frpk` rule pack import/export remain. Export sections below are historical design records only.
+The sample picker, redacted/full JSON export, Markdown summary, export tickets and SAF document writes were removed in 0.55.0. Recent records, the field editor preview, rule samples and `.frpk` rule pack import/export remain. The current session and §15 describe the live implementation.
 
 **当前实现 / Current session**
 
-用户在前台主用户已解锁时主动开启本地捕获。此后，各应用真实新增或更新且已进入焦点链路的通知共用最近记录。OS3 对已核验的 `NotifCollection` 活动事件与 `showOnStatusBar` 判定按同一 SBN 实例及会话代次配对。决策中的包名、key 和 `ExpandedNotification.getNotification()` 返回的对象必须同时匹配当前活动条目。OS4 在活动 `NotifPipeline` 的新增、更新回调生成有内容的候选项后取样。两版均在读取前后检查 Entry 与 SBN。锁屏、熄屏、资料变化、前台用户变化或桥接失效会清除会话。
+样本捕获默认关闭。用户须在前台主用户已解锁时主动开启，各应用真实新增或更新且已进入焦点链路的通知共用最近记录。捕获桥独立检查身份、用户及会话代次。OS3 对已核验的 `NotifCollection` 活动事件与 `showOnStatusBar` 判定按同一 SBN 实例及会话代次配对。决策中的包名、key 和 `ExpandedNotification.getNotification()` 返回的对象必须同时匹配当前活动条目。OS4 在活动 `NotifPipeline` 的新增、更新回调生成有内容的候选项后取样。两版均在读取前后检查 Entry 与 SBN。显式结束捕获、锁屏、熄屏、资料变化、前台用户变化或桥接失效会清除会话。
+
+关闭「转换超级岛内容为焦点通知」会禁用设置页的捕获控件，并关闭最近记录界面。设置页此时只撤销本地访问，既有会话仍由 SystemUI 管理。需要主动清除样本时，可在控件可用时点击「结束捕获」。[捕获控件](../app/src/main/java/com/hyperos3/focusrestore/IslandCaptureUi.java)
 
 ROM 接口依据为作者提供的只读 APK 样本。OS3 `com.android.systemui` 16.03.251211.r／202501210（样本 `6d9nlm26`）经 `NotifCollection.dispatchEvents()` 派发 `onEntryAdded(NotificationEntry)` 和 `onEntryUpdated(NotificationEntry, UpdateSource)`，`getEntry(String)` 返回当前活动条目。OS4 17.03.260226.r／202602260（样本 `d63pb6r9`，APK SHA-256 `c003074232b1088f92dc4e8e4b159ff9bd9cdc57ae41fb69b195668ddfce5e54`）通过 `NotifPipeline.addCollectionListener` 注册，`getAllNotifs()` 返回主线程实时活动集合。接口属小米 SystemUI 及 Android 上游，ROM 私有实现的具体权利归属与许可未确认。FocusRestore 独立实现监听、身份及会话检查。不同 ROM 的回调可用性和 30 条会话行为以实机验收为准。
 
-最近记录按新到旧展示，最多 30 条，总负载上限 2 MiB。按条数或字节预算淘汰最老记录时，同一记录的预览与保存票据一并失效。普通配置备份不包含记录。列表返回包名、时间、字段数和固定原因，可见行另取最多 96 个 UTF-16 单元的文本。缺岛参数、参数格式错误、无法读取、超限或没有可编辑登记字段时可查看对应原因。只对有字段的记录签发编辑预览。
+最近记录按新到旧展示，最多 30 条，总负载上限 2 MiB。按条数或字节预算淘汰最老记录时，同一记录的预览与保存票据一并失效。列表返回包名、时间、字段数和固定原因，可见行另取最多 96 个 UTF-16 单元的文本。缺岛参数、参数格式错误、无法读取、超限或没有可编辑登记字段时可查看对应原因。只对有字段的记录签发编辑预览。
 
-The unlocked foreground main user explicitly starts an in-memory session. New or updated Focus notifications across apps share the latest 30 records within a 2 MiB budget. Visible rows can request bounded snippets. Rows without eligible fields show a reason. Removing a row revokes its preview and save tickets.
+临时捕获记录留在会话中。由样本生成并保存到可移植规则中的示例文字可随 ZIP 备份或独立 `.frpk` 迁移。具体范围见[配置备份说明](settings.md#关于配置备份)。
+
+Capture starts off and requires the unlocked foreground main user to enable it explicitly. Eligible new or updated Focus notifications across apps share the latest 30 records within a 2 MiB budget. Turning off content conversion disables the capture controls and closes Recent Records. SystemUI continues to manage any existing session. To clear its samples explicitly, use End Capture while the controls are available. Visible rows can request bounded snippets. Rows without eligible fields show a reason. Evicting a record revokes its preview and save tickets. Session records stay in memory. Examples saved in portable rules can travel with ZIP backups or standalone `.frpk` packs.
 
 ## 历史设计合同 / Historical design contract
 
-以下章节记录早期 Stage B 合同、离线格式与首版实现。有关单应用、64 条已完成缓冲及独立预览队列的描述适用于对应阶段，当前设备捕获以上述会话为准。
+§1–§14 保留各阶段的设计和实现记录。单应用或捕获应用白名单、64 条缓冲与独立预览队列、锁屏占位、诊断导出及「普通备份不存规则」均为历史描述。现行捕获采用上述跨应用会话，现行 ZIP 包含可移植规则及其示例。
 
-## 1. 冻结范围 / Frozen scope
+Sections 1–14 preserve the earlier designs and evidence. Single-app capture, app allowlists, 64-record buffers, a separate preview queue, locked placeholders, diagnostic export, and settings-only backup describe earlier stages. The current ZIP includes portable rules and their saved examples.
+
+## 1. 早期冻结范围 / Historical frozen scope
 
 - 捕获默认关闭；用户显式开启，并指定应用白名单；只做有界本地保存。 / Capture is off by default, explicitly enabled by the user, restricted to an application allowlist, and stored locally with bounds.
 - 锁屏暂停正文捕获，只允许元数据占位；锁屏、熄屏、用户或 profile 变化、会话失效会清除本次记录。队列与历史的具体处置见 §7 的 draft/open 项。 / Body capture is suspended while locked; only metadata placeholders are allowed. Lock, screen-off, user/profile changes or session invalidation clear the current records. Queue/history handling remains draft/open in §7.

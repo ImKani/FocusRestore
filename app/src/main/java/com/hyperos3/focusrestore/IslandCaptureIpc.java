@@ -311,7 +311,11 @@ final class IslandCaptureIpc {
         return call(bridge, START, p -> p.writeLong(epoch), Parcel::readLong);
     }
 
-    static void end(IBinder bridge, long generation) throws IOException {
-        call(bridge, END, p -> p.writeLong(generation), p -> null);
+    static IslandCaptureUiState.EndResult end(IBinder bridge, long generation) throws IOException {
+        return call(bridge, END, p -> p.writeLong(generation), p -> {
+            // 旧 SystemUI 只返回无异常头，不能据此声称清除了样本。
+            int bytes = p.dataAvail();
+            return IslandCaptureUiState.EndResult.fromReply(bytes, bytes == Integer.BYTES ? p.readInt() : 0);
+        });
     }
 }

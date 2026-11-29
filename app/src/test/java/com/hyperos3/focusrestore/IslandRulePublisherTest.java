@@ -6,8 +6,15 @@ package com.hyperos3.focusrestore;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -156,5 +163,138 @@ public class IslandRulePublisherTest {
         clock.set(reconnect.deadline);
         assertFalse(publisher.finish(reconnect, latest, empty(reconnect, 2)));
         assertFalse(publisher.current().loaded);
+    }
+
+    @Test public void leaseExpiryIsDeliveredOnceWhileBothReaderSlotsAreBlocked() throws Exception {
+        FakeTimer timer = new FakeTimer();
+        IslandRulePublisher.SnapshotDispatch dispatch = new IslandRulePublisher.SnapshotDispatch(publisher, timer);
+        List<IslandRuleSetLoader.Snapshot> updates = new ArrayList<>();
+        dispatch.setListener(updates::add);
+        assertFalse(updates.get(0).loaded);
+
+        IslandRulePublisher.Head head = head("app", 1);
+        ExecutorService readers = Executors.newFixedThreadPool(2);
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch secondEntered = new CountDownLatch(1);
+        CountDownLatch releaseReaders = new CountDownLatch(1);
+        try {
+            IslandRulePublisher.Task first = begin(head);
+            Future<Boolean> old = blockReader(readers, first, head, firstEntered, releaseReaders);
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+            clock.set(first.deadline);
+            publisher.fail(first);
+
+            // 第一槽的 Binder 调用尚未返回，第二槽仍可完成一次校验。
+            IslandRulePublisher.Task verified = begin(head);
+            IslandRuleSetLoader.Snapshot loaded = empty(verified, head.revision);
+            assertTrue(readers.submit(() -> publisher.finish(verified, head, loaded)).get(5, TimeUnit.SECONDS));
+            dispatch.update();
+            assertSame(loaded, updates.get(1));
+            long expires = timer.deadline;
+
+            clock.addAndGet(15_000);
+            IslandRulePublisher.Task second = publisher.begin();
+            assertTrue(publisher.target(second, head));
+            Future<Boolean> late = blockReader(readers, second, head, secondEntered, releaseReaders);
+            assertTrue(secondEntered.await(5, TimeUnit.SECONDS));
+            clock.set(second.deadline);
+            publisher.fail(second);
+            dispatch.update();
+            assertEquals(2, updates.size());
+            assertEquals(expires, timer.deadline);
+
+            clock.set(expires - 1);
+            timer.runDue();
+            assertEquals(2, updates.size());
+            clock.set(expires);
+            timer.runDue();
+            assertFalse(old.isDone());
+            assertFalse(late.isDone());
+            assertEquals(3, updates.size());
+            assertFalse(updates.get(2).loaded);
+            assertNull(timer.pending);
+
+            // 忙碌的周期对账仍可能推进空快照代次，但只能回退一次。
+            IslandRulePublisher.Task busy = publisher.begin();
+            publisher.fail(busy);
+            assertNotSame(updates.get(2), publisher.current());
+            dispatch.update();
+            assertEquals(3, updates.size());
+
+            releaseReaders.countDown();
+            assertFalse(old.get(5, TimeUnit.SECONDS));
+            assertFalse(late.get(5, TimeUnit.SECONDS));
+            assertNull(publisher.applied());
+            IslandRulePublisher.Head revised = head("app", 2);
+            IslandRulePublisher.Task fresh = begin(revised);
+            IslandRuleSetLoader.Snapshot reloaded = empty(fresh, revised.revision);
+            assertTrue(publisher.finish(fresh, revised, reloaded));
+            dispatch.update();
+            assertEquals(4, updates.size());
+            assertSame(reloaded, updates.get(3));
+        } finally {
+            releaseReaders.countDown();
+            readers.shutdownNow();
+        }
+    }
+
+    @Test public void sameHeadRenewalMovesDispatchDeadlineWithoutRedeliveringSnapshot() {
+        FakeTimer timer = new FakeTimer();
+        IslandRulePublisher.SnapshotDispatch dispatch = new IslandRulePublisher.SnapshotDispatch(publisher, timer);
+        List<IslandRuleSetLoader.Snapshot> updates = new ArrayList<>();
+        IslandRulePublisher.Head head = head("app", 1);
+        IslandRulePublisher.Task first = begin(head);
+        IslandRuleSetLoader.Snapshot loaded = empty(first, head.revision);
+        assertTrue(publisher.finish(first, head, loaded));
+        dispatch.setListener(updates::add);
+        long originalExpiry = timer.deadline;
+        Runnable originalCallback = timer.pending;
+
+        clock.addAndGet(15_000);
+        IslandRulePublisher.Task renewal = publisher.begin();
+        assertTrue(publisher.target(renewal, head));
+        assertTrue(publisher.finish(renewal, head, empty(renewal, head.revision)));
+        // 派发续租结果前收到旧回调也必须重新检查当前租期。
+        clock.set(originalExpiry);
+        originalCallback.run();
+        assertEquals(Collections.singletonList(loaded), updates);
+        assertEquals(originalExpiry + 15_000, timer.deadline);
+
+        clock.set(timer.deadline);
+        assertFalse(publisher.current().loaded); // 热路径先惰性失效，仍须通知主线程消费者。
+        timer.runDue();
+        assertEquals(2, updates.size());
+        assertFalse(updates.get(1).loaded);
+    }
+
+    private Future<Boolean> blockReader(ExecutorService readers, IslandRulePublisher.Task task,
+            IslandRulePublisher.Head head, CountDownLatch entered, CountDownLatch release) {
+        return readers.submit(() -> {
+            entered.countDown();
+            if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("reader release timed out");
+            return publisher.finish(task, head, empty(task, head.revision));
+        });
+    }
+
+    private final class FakeTimer implements IslandRulePublisher.SnapshotDispatch.Timer {
+        Runnable pending;
+        long deadline;
+
+        @Override public void schedule(Runnable callback, long delayMillis) {
+            assertNull(pending);
+            pending = callback;
+            deadline = clock.get() + delayMillis;
+        }
+
+        @Override public void cancel(Runnable callback) {
+            if (pending == callback) pending = null;
+        }
+
+        void runDue() {
+            if (pending == null || clock.get() < deadline) return;
+            Runnable callback = pending;
+            pending = null;
+            callback.run();
+        }
     }
 }

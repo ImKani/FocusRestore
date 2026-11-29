@@ -8,24 +8,26 @@ import org.junit.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.*;
 
 public class SettingsArchiveCodecTest {
-    @Test public void archiveRoundTripsSettingsAndRules() throws Exception {
-        FocusRestoreSettings settings = FocusRestoreSettings.defaults();
-        byte[] rules = new byte[]{1, 2, 3, 4};
+    @Test public void archiveRoundTripsSettingsAndValidEmptyPack() throws Exception {
+        FocusRestoreSettings settings = FocusRestoreSettings.edit().hookMode(4).islandCompat(false).build();
+        byte[] rules = IslandRulePack.encode(Collections.emptyList(), true);
         byte[] zip = SettingsArchiveCodec.encode(settings, rules);
         SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(zip));
         assertFalse(decoded.legacy);
         assertArrayEquals(rules, decoded.rules);
+        assertTrue(IslandRulePackTest.decode(decoded.rules).entries.isEmpty());
         assertArrayEquals(SettingsBackupCodec.encode(settings), SettingsBackupCodec.encode(decoded.settings));
     }
 
     @Test public void legacyJsonRemainsSettingsOnly() throws Exception {
-        FocusRestoreSettings settings = FocusRestoreSettings.defaults();
+        FocusRestoreSettings settings = FocusRestoreSettings.edit().hookMode(4).islandCompat(false).build();
         byte[] json = SettingsBackupCodec.encode(settings);
         SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(json));
         assertTrue(decoded.legacy);

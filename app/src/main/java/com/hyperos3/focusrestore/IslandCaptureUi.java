@@ -7,6 +7,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -14,189 +15,238 @@ import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.hyperos3.focusrestore.IslandCaptureProvider.BridgeRegistration;
+import com.hyperos3.focusrestore.IslandCaptureRuntime.Status;
+import com.hyperos3.focusrestore.IslandCaptureUiState.Command;
+import com.hyperos3.focusrestore.IslandCaptureUiState.Request;
+
 /** 设置页只持有捕获会话和最近记录入口；不再从设置页写出任何文件。 */
 final class IslandCaptureUi {
     private static final long REFRESH_MS = 1_500;
     private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService commands = Executors.newSingleThreadExecutor();
+    private final IslandCaptureUiState<BridgeRegistration> state = new IslandCaptureUiState<>();
     private final Runnable poll = this::refresh;
+    private final IslandCaptureEditorUi recent;
     private Button startButton;
     private Button endButton;
     private TextView statusView;
     private Button recentButton;
-    private final IslandCaptureEditorUi recent;
-    private boolean resumed;
-    private boolean destroyed;
-    private boolean busy;
-    private String message = "捕获默认关闭。";
-    private IBinder connection;
-    private IslandCaptureRuntime.Status status;
-    private int previewCount = -1;
+    private String message;
 
     IslandCaptureUi(SettingsActivity activity, IslandRuleImportUi ruleImport) {
         app = activity.getApplicationContext();
-        recent = new IslandCaptureEditorUi(activity, text -> { message = text; render(); }, ruleImport);
+        recent = new IslandCaptureEditorUi(activity, text -> {
+            if (!state.pageActive()) return;
+            message = text;
+            render();
+        }, ruleImport);
+    }
+
+    void setConversionEnabled(boolean enabled) {
+        boolean changed = state.setConversionEnabled(enabled);
+        if (changed) resetPage();
+        // 设置页会统一刷新规则区控件，随后由捕获状态恢复各按钮实际可用性。
+        render();
+        if (changed) refresh();
+    }
+
+    boolean ownsControl(View control) {
+        return control == startButton || control == endButton || control == recentButton;
     }
 
     void bind(Button start, Button end, TextView view, Button recentButton) {
+        unbind();
         startButton = start;
         endButton = end;
         statusView = view;
         this.recentButton = recentButton;
         recentButton.setOnClickListener(v -> openRecent());
-        start.setOnClickListener(v -> start());
-        end.setOnClickListener(v -> end());
+        start.setOnClickListener(v -> mutate(Command.START));
+        end.setOnClickListener(v -> mutate(Command.END));
+        state.bind();
         render();
         refresh();
     }
 
     boolean openRecent() {
-        if (!resumed || recentButton == null || !active() || !status.ready || previewCount <= 0) return false;
-        recent.open(connection, status.generation);
+        if (!checkRegistration() || !state.canOpenRecent()) return false;
+        recent.open(state.registration().bridge, state.status().generation);
         return true;
     }
 
     void unbind() {
-        previewCount = -1;
-        recent.close();
-        main.removeCallbacks(poll);
+        state.unbind();
+        resetPage();
+        if (startButton != null) startButton.setOnClickListener(null);
+        if (endButton != null) endButton.setOnClickListener(null);
+        if (recentButton != null) recentButton.setOnClickListener(null);
         startButton = endButton = recentButton = null;
         statusView = null;
     }
 
-    void resume() { resumed = true; refresh(); }
+    void resume() {
+        state.resume();
+        render();
+        refresh();
+    }
+
     void pause() {
-        resumed = false;
-        previewCount = -1;
-        recent.close();
-        main.removeCallbacks(poll);
+        state.pause();
+        resetPage();
         render();
     }
+
     void destroy() {
-        destroyed = true;
+        state.destroy();
         unbind();
         recent.destroy();
         commands.shutdownNow();
     }
 
-    private void refresh() {
-        if (destroyed || !resumed || statusView == null || busy) return;
+    private void resetPage() {
+        // 页面或总开关失效只撤销本地访问，后端仍按现有条件结束会话。
         main.removeCallbacks(poll);
-        busy = true;
+        recent.close();
+        message = null;
+    }
+
+    private void refresh() {
+        Request<BridgeRegistration> request = state.begin(Command.POLL);
+        if (request == null) return;
+        main.removeCallbacks(poll);
+        if (state.discardRegistration(currentRegistration(state.registration()))) message = null;
+        reconcileRecent();
+        render();
         commands.execute(() -> {
-            IBinder bridge = null;
-            IslandCaptureRuntime.Status live = null;
-            try {
-                bridge = IslandCaptureProvider.bridge(app);
-                if (bridge != null) live = IslandCaptureIpc.status(bridge);
-            } catch (IOException | RuntimeException failure) {
-                // Provider 注册与 SystemUI 发布之间可能短暂不可用。
-                try { IslandCaptureProvider.requestBridge(app); }
-                catch (RuntimeException unavailable) { /* 下次刷新再试。 */ }
-            }
-            IBinder resultBridge = bridge;
-            IslandCaptureRuntime.Status result = live;
-            IslandCaptureProvider.BridgeRegistration previewRegistration = IslandCaptureProvider.currentRegistration(bridge);
-            int currentPreviewCount = -1;
-            if (previewRegistration != null && live != null && live.ready && live.generation > 0) {
-                try { currentPreviewCount = IslandCaptureIpc.previewList(bridge, live.generation).size(); }
-                catch (IOException unavailable) { /* 预览门禁独立于最近记录状态。 */ }
-            }
-            int resultPreviewCount = currentPreviewCount;
-            main.post(() -> {
-                if (destroyed) return;
-                applyStatus(resultBridge, result);
-                if (resumed && statusView != null && previewRegistration != null
-                        && IslandCaptureProvider.currentRegistration(resultBridge) == previewRegistration) {
-                    previewCount = resultPreviewCount;
-                    recent.onStatus(resultBridge, result, resultPreviewCount >= 0);
-                } else {
-                    recent.close();
+            BridgeRegistration registration = null;
+            Status live = null;
+            int count = -1;
+            if (request.valid()) {
+                try {
+                    IBinder bridge = IslandCaptureProvider.bridge(app);
+                    registration = IslandCaptureProvider.currentRegistration(bridge);
+                    if (request.valid() && registration != null) live = IslandCaptureIpc.status(bridge);
+                } catch (IOException | RuntimeException failure) {
+                    // Provider 注册与 SystemUI 发布之间可能短暂不可用。
+                    try { IslandCaptureProvider.requestBridge(app); }
+                    catch (RuntimeException unavailable) { /* 下次刷新再试。 */ }
                 }
-                busy = false;
-                render();
-                schedule();
-            });
+                if (request.valid() && registration != null && live != null && live.ready && live.generation > 0) {
+                    try { count = IslandCaptureIpc.previewList(registration, live.generation).size(); }
+                    catch (IOException | RuntimeException unavailable) { /* 预览门禁独立于最近记录状态。 */ }
+                }
+            }
+            postResult(request, registration, live, count, null);
         });
     }
 
-    private void schedule() {
-        if (resumed && statusView != null) {
-            main.removeCallbacks(poll);
-            main.postDelayed(poll, REFRESH_MS);
+    private void mutate(Command command) {
+        if (!checkRegistration()) return;
+        Request<BridgeRegistration> request = state.begin(command);
+        if (request == null) return;
+        main.removeCallbacks(poll);
+        if (command == Command.END) recent.close();
+        render();
+        commands.execute(() -> {
+            BridgeRegistration registration = request.registration;
+            Status live = null;
+            String feedback = null;
+            if (request.valid() && currentRegistration(registration) == registration) {
+                long started = 0;
+                IslandCaptureUiState.EndResult ended = null;
+                try {
+                    if (command == Command.START) started = IslandCaptureIpc.start(registration.bridge, request.generation);
+                    else ended = IslandCaptureIpc.end(registration.bridge, request.generation);
+                } catch (IOException | RuntimeException failure) {
+                    feedback = "捕获会话不可用，请重新检查连接。";
+                }
+                if (request.valid() && currentRegistration(registration) == registration) {
+                    try { live = IslandCaptureIpc.status(registration.bridge); }
+                    catch (IOException | RuntimeException unavailable) { /* 命令结果与后续状态分别处理。 */ }
+                }
+                if (feedback == null) feedback = command == Command.START ? startFeedback(started, live) : endFeedback(ended, live);
+            }
+            postResult(request, registration, live, -1, feedback);
+        });
+    }
+
+    private static String startFeedback(long started, Status live) {
+        if (started <= 0) return "未能开启捕获，请查看当前捕获状态。";
+        if (live == null) return "开启请求已处理，正在重新检查捕获状态。";
+        return live.generation == started ? "捕获已开启，请触发要查看的焦点通知。" : "捕获会话已变化，请查看当前状态。";
+    }
+
+    private static String endFeedback(IslandCaptureUiState.EndResult result, Status live) {
+        switch (result) {
+            case ENDED:
+                if (live == null) return "该捕获会话已结束，正在检查当前状态。";
+                return live.generation > 0 ? "原捕获会话已结束，当前是新的捕获会话。"
+                        : "捕获已结束，本次样本已清除。";
+            case REJECTED: return "会话已失效或变更，这次结束请求未生效。";
+            default: return "连接未确认结束结果，请查看当前捕获状态。";
         }
     }
 
-    private void applyStatus(IBinder bridge, IslandCaptureRuntime.Status live) {
-        previewCount = -1;
-        long previousGeneration = status == null ? 0 : status.generation;
-        boolean invalidated = live == null || bridge != connection || previousGeneration != live.generation
-                || !live.ready || live.generation <= 0;
-        if (invalidated) recent.close();
-        connection = bridge;
-        status = live;
+    private void postResult(Request<BridgeRegistration> request, BridgeRegistration registration,
+            Status live, int count, String feedback) {
+        main.post(() -> {
+            BridgeRegistration previous = state.registration();
+            Status prior = state.status();
+            boolean accepted = state.complete(request, registration, currentRegistration(registration), live, count);
+            if (previous != state.registration() || sessionChanged(prior, state.status())) message = null;
+            if (accepted && feedback != null) message = feedback;
+            reconcileRecent();
+            render();
+            if (state.idle()) {
+                main.removeCallbacks(poll);
+                main.postDelayed(poll, REFRESH_MS);
+            }
+        });
     }
 
-    private void start() {
-        if (!resumed || busy || active() || status == null || !status.ready || connection == null) return;
-        IBinder bridge = connection;
-        long epoch = status.epoch;
-        mutate(bridge, () -> IslandCaptureIpc.start(bridge, epoch) > 0
-                ? "捕获已开启，请触发要查看的焦点通知。" : "未能开启捕获，请查看当前捕获状态。");
+    private static boolean sessionChanged(Status before, Status after) {
+        return before == null ? after != null : after == null || before.epoch != after.epoch;
     }
 
-    private void end() {
-        if (!active() || busy || connection == null) return;
-        IBinder bridge = connection;
-        long generation = status.generation;
+    private void reconcileRecent() {
+        BridgeRegistration registration = state.registration();
+        if (state.pageActive() && registration != null) {
+            recent.onStatus(registration.bridge, state.status(), state.previewCount() >= 0);
+        } else recent.close();
+    }
+
+    private boolean checkRegistration() {
+        BridgeRegistration known = state.registration();
+        if (!state.discardRegistration(currentRegistration(known))) return true;
+        message = null;
         recent.close();
-        mutate(bridge, () -> {
-            IslandCaptureIpc.end(bridge, generation);
-            return "捕获已结束，本次样本已清除。";
-        });
-    }
-
-    private interface Mutation { String run() throws IOException; }
-    private void mutate(IBinder bridge, Mutation mutation) {
-        busy = true;
         render();
-        commands.execute(() -> {
-            IslandCaptureRuntime.Status live = null;
-            String result;
-            try {
-                result = mutation.run();
-                live = IslandCaptureIpc.status(bridge);
-            } catch (IOException | RuntimeException failure) { result = "捕获会话不可用，请重新检查连接。"; }
-            IslandCaptureRuntime.Status current = live;
-            String feedback = result;
-            main.post(() -> {
-                if (destroyed) return;
-                applyStatus(bridge, current);
-                busy = false;
-                message = feedback;
-                render();
-                schedule();
-            });
-        });
+        refresh();
+        return false;
     }
 
-    private boolean active() { return status != null && status.generation > 0; }
+    private static BridgeRegistration currentRegistration(BridgeRegistration registration) {
+        return registration == null ? null : IslandCaptureProvider.currentRegistration(registration.bridge);
+    }
+
     private void render() {
         if (statusView == null) return;
-        boolean active = active();
-        boolean ready = status != null && status.ready;
-        startButton.setEnabled(ready && !active);
-        endButton.setEnabled(active);
-        recentButton.setEnabled(resumed && ready && active && previewCount > 0);
-        String preview = previewCount < 0 ? "" : " · " + previewCount + " 条最近记录";
+        startButton.setEnabled(state.canStart());
+        endButton.setEnabled(state.canEnd());
+        recentButton.setEnabled(state.canOpenRecent());
+        Status status = state.status();
+        int count = state.previewCount();
+        String preview = count < 0 ? "" : " · " + count + " 条最近记录";
         String mode = status != null && status.mode != 0 ? "OS" + status.mode + " " : "";
         startButton.setText("开启 " + mode + "样本捕获");
-        statusView.setText(mode + (active ? "捕获中" + preview
-                : captureStatusText(status)) + "\n" + message);
+        String capture = !state.conversionEnabled() ? "请先开启超级岛内容转换。"
+                : mode + (state.active() ? "捕获中" + preview : captureStatusText(status));
+        statusView.setText(message == null ? capture : capture + "\n" + message);
     }
 
-    private static String captureStatusText(IslandCaptureRuntime.Status status) {
+    private static String captureStatusText(Status status) {
         if (status == null) return "捕获连接未建立。请确认 SystemUI 已加载模块。";
         switch (status.availability) {
             case READY: return "捕获已关闭";

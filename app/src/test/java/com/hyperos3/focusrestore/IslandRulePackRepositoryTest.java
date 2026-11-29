@@ -316,6 +316,402 @@ public class IslandRulePackRepositoryTest {
         return new IslandRulePack.Entry(new java.util.UUID(0, id), false, -3, typed(scene, paths), sample("导入样本"));
     }
 
+    @Test public void portableArchiveRestoresRulesAndSamplesIntoUninitializedRepository() throws Exception {
+        IslandRuleRepository source = repo(root());
+        String sourceId = saveSample(source, sample("随备份恢复的示例"));
+        byte[] disabledSibling = utf8(RULE.replace("com.test.rule", "com.test.sibling"));
+        try (IslandRuleRepository.Pending sibling = source.prepare(
+                new ByteArrayInputStream(disabledSibling), null, false, -3, CURRENT)) {
+            source.commit(sibling, false, CURRENT);
+        }
+        IslandRuleRepository.PackExport exported = source.exportPackSnapshot(true);
+        assertEquals(2L, exported.revision);
+        FocusRestoreSettings settings = FocusRestoreSettings.edit().hookMode(4).islandCompat(false).build();
+        byte[] archive = SettingsArchiveCodec.encode(settings, exported.bytes);
+        SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(archive));
+        assertFalse(decoded.legacy);
+        assertArrayEquals(SettingsBackupCodec.encode(settings), SettingsBackupCodec.encode(decoded.settings));
+        assertArrayEquals(exported.bytes, decoded.rules);
+        List<IslandRulePack.Entry> portable = IslandRulePackTest.decode(decoded.rules).entries;
+        assertEquals(2, portable.size());
+        assertNotEquals(sourceId, portable.get(0).id.toString());
+        assertTrue(portable.get(0).enabled);
+        assertEquals(11, portable.get(0).priority);
+        assertFalse(portable.get(1).enabled);
+        assertEquals(-3, portable.get(1).priority);
+
+        Path target = root();
+        IslandRuleRepository destination = repo(target);
+        rejects(IslandRuleRepository.Code.UNINITIALIZED, () -> destination.exportPackSnapshot(true));
+        try (IslandRuleRepository.PendingBatch batch = prepare(destination, decoded.rules)) {
+            assertEquals(0L, batch.baselineRevision);
+            assertEquals(0, batch.previousCount);
+            assertEquals(2, batch.rows.size());
+            assertTrue(batch.rows.stream().allMatch(row -> row.status == IslandRuleRepository.BatchRowStatus.ADD));
+            IslandRuleRepository.BatchResult result = destination.commitBatch(batch, NONE, CURRENT);
+            assertEquals(1L, result.confirmableRevision());
+            assertTrue(result.changed);
+            assertNull(result.warning);
+            assertTrue(result.rows.stream().allMatch(row -> row.status == IslandRuleRepository.BatchResultStatus.ADDED));
+            assertEquals(2, result.rows.size());
+        }
+        try (IslandRuleRepository.ReadView view = repo(target).openRead()) {
+            assertEquals(1L, view.revision);
+            assertEquals(2, view.entries.size());
+            for (int index = 0; index < portable.size(); index++) {
+                IslandRuleRepository.Entry actual = view.entries.get(index);
+                IslandRulePack.Entry expected = portable.get(index);
+                assertEquals(index, actual.order);
+                assertEquals(expected.enabled, actual.enabled);
+                assertEquals(expected.priority, actual.priority);
+                assertNotEquals(expected.id.toString(), actual.id);
+                assertArrayEquals(expected.bytes(), view.read(actual));
+            }
+            assertEquals("随备份恢复的示例", view.readSample(view.entries.get(0)).fields.get(0).value);
+            assertNull(view.readSample(view.entries.get(1)));
+        }
+    }
+
+    @Test public void exportedSameTypeRulesBecomePartialBatchWhenReadBackFromArchive() throws Exception {
+        IslandRuleRepository source = repo(root());
+        byte[] first = typed("pickup", "/baseInfo/title");
+        byte[] second = typed("pickup", "/param_island/content");
+        assertFalse(Arrays.equals(first, second));
+        single(source, new String(first, StandardCharsets.UTF_8), false);
+        single(source, new String(second, StandardCharsets.UTF_8), false);
+        IslandRuleRepository.PackExport exported = source.exportPackSnapshot(true);
+        assertEquals(2L, exported.revision);
+        byte[] archive = SettingsArchiveCodec.encode(FocusRestoreSettings.defaults(), exported.bytes);
+        SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(archive));
+        List<IslandRulePack.Entry> portable = IslandRulePackTest.decode(decoded.rules).entries;
+        assertEquals(2, portable.size());
+        assertFalse(Arrays.equals(portable.get(0).bytes(), portable.get(1).bytes()));
+
+        // 单条分别可导入。只有放在同一个批次时，第二条才命中同型去重。
+        for (IslandRulePack.Entry entry : portable) {
+            try (IslandRuleRepository.PendingBatch alone = prepare(repo(root()), pack(entry))) {
+                assertEquals(IslandRuleRepository.BatchRowStatus.ADD, alone.rows.get(0).status);
+            }
+        }
+        IslandRuleRepository destination = repo(root());
+        try (IslandRuleRepository.PendingBatch batch = prepare(destination, decoded.rules)) {
+            assertEquals(2, batch.rows.size());
+            assertEquals(IslandRuleRepository.BatchRowStatus.ADD, batch.rows.get(0).status);
+            assertEquals(Collections.singletonList("/baseInfo/title"), batch.rows.get(0).incoming.paths);
+            assertEquals(IslandRuleRepository.BatchRowStatus.FAILED, batch.rows.get(1).status);
+            assertEquals("DUPLICATE_IN_PACK", batch.rows.get(1).failureCode);
+            assertEquals(Collections.singletonList("/param_island/content"), batch.rows.get(1).incoming.paths);
+            assertEquals(0L, destination.revision());
+            IslandRuleRepository.BatchResult result = destination.commitBatch(batch, NONE, CURRENT);
+            assertTrue(result.changed);
+            assertNull(result.warning);
+            assertEquals(1L, result.revision);
+            assertEquals(2, result.rows.size());
+            assertEquals(IslandRuleRepository.BatchResultStatus.ADDED, result.rows.get(0).status);
+            assertEquals(IslandRuleRepository.BatchResultStatus.FAILED, result.rows.get(1).status);
+            assertEquals("DUPLICATE_IN_PACK", result.rows.get(1).failureCode);
+        }
+        try (IslandRuleRepository.ReadView view = destination.openRead()) {
+            assertEquals(1L, view.revision);
+            assertEquals(1, view.entries.size());
+            assertArrayEquals(portable.get(0).bytes(), view.read(view.entries.get(0)));
+        }
+        assertEquals(2L, source.revision());
+    }
+
+    private static IslandRuleRepository.PendingReplacement prepareReplacement(IslandRuleRepository repository,
+            byte[] bytes) throws IOException {
+        return repository.prepareReplaceAll(new ByteArrayInputStream(bytes), CURRENT);
+    }
+
+    @Test public void atomicReplacementKeepsAllSameTypeRulesAndPinnedOldAuthorization() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        String mismatch = VERSIONED.replace("\"code\":42", "\"code\":43");
+        String local = single(repository, mismatch, true);
+        IslandRulePack.Entry first = typedItem(1, "pickup", "/baseInfo/title");
+        IslandRulePack.Entry second = new IslandRulePack.Entry(new java.util.UUID(0, 2), true, 7,
+                typed("pickup", "/param_island/content"), sample("第二条示例"));
+        byte[] backup = IslandRulePack.encode(Arrays.asList(first, second), true);
+        try (IslandRuleRepository.ReadView old = repository.openRead();
+                IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, backup)) {
+            assertEquals(1L, candidate.baselineRevision);
+            assertEquals(1, candidate.previousCount);
+            assertEquals(2, candidate.incomingCount);
+            assertFalse(candidate.hasNonPortableLocalRules);
+            assertEquals(1, files(path));
+            assertTrue(old.entries.get(0).forced);
+            assertFalse(old.entries.get(0).skipped.isEmpty());
+            IslandRuleRepository.ReplacementResult result = repository.commitReplaceAll(candidate, CURRENT, () -> {
+                assertEquals(1L, repository.revision());
+                assertArrayEquals(utf8(mismatch), old.readById(local));
+            });
+            assertTrue(result.changed);
+            assertNull(result.warning);
+            assertEquals(2L, result.confirmableRevision());
+            assertEquals(5, files(path));
+            assertTrue(old.entries.get(0).forced);
+            assertArrayEquals(utf8(mismatch), old.readById(local));
+            try (IslandRuleRepository.ReadView view = repository.openRead()) {
+                assertEquals(2L, view.revision);
+                assertEquals(2, view.entries.size());
+                rejects(IslandRuleRepository.Code.UNKNOWN_RULE, () -> view.readById(local));
+                for (IslandRulePack.Entry expected : Arrays.asList(first, second)) {
+                    int index = expected == first ? 0 : 1;
+                    IslandRuleRepository.Entry actual = view.entries.get(index);
+                    assertEquals(index, actual.order);
+                    assertEquals(1L, actual.revision);
+                    assertEquals(expected.enabled, actual.enabled);
+                    assertEquals(expected.priority, actual.priority);
+                    assertNotEquals(expected.id.toString(), actual.id);
+                    assertFalse(actual.forced);
+                    assertTrue(actual.skipped.isEmpty());
+                    assertArrayEquals(expected.bytes(), view.read(actual));
+                    assertArrayEquals(expected.sample.encode(true), view.readSample(actual).encode(true));
+                }
+            }
+        }
+        assertEquals(4, files(path));
+        assertEquals(2L, repo(path).revision());
+    }
+
+    @Test public void emptyReplacementClearsUnexportableLocalRulesAndEmptyToEmptyIsNoOp() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        byte[] empty = pack();
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, empty)) {
+            IslandRuleRepository.ReplacementResult result = repository.commitReplaceAll(candidate, CURRENT);
+            assertFalse(result.changed);
+            assertEquals(0L, result.revision);
+            assertEquals(0L, result.confirmableRevision());
+            assertFalse(Files.exists(path.resolve("manifest")));
+        }
+        String unsupported = RULE.replace("\"ruleDescription\":\"\"", "\"ruleDescription\":\"本机备注\"");
+        String local = single(repository, unsupported, false);
+        assertThrows(IOException.class, () -> repository.exportPackSnapshot(true));
+        try (IslandRuleRepository.ReadView old = repository.openRead();
+                IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, empty)) {
+            assertTrue(candidate.hasNonPortableLocalRules);
+            assertEquals(1, candidate.previousCount);
+            assertEquals(0, candidate.incomingCount);
+            assertEquals(2L, repository.commitReplaceAll(candidate, CURRENT).confirmableRevision());
+            assertArrayEquals(utf8(unsupported), old.readById(local));
+        }
+        assertEquals(0, files(path));
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(2L, view.revision);
+            assertTrue(view.entries.isEmpty());
+        }
+    }
+
+    @Test public void replacementRejectsAnyInvalidRowBeforeStaging() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        String original = single(repository, RULE, false);
+        byte[] manifest = Files.readAllBytes(path.resolve("manifest"));
+        for (String invalid : Arrays.asList("{}", RULE.replace("\"ref\":\"field1\"", "\"ref\":\"field2\""),
+                VERSIONED.replace("\"code\":42", "\"code\":43"),
+                RULE.replace("\"ruleDescription\":\"\"", "\"ruleDescription\":\"非便携\""))) {
+            byte[] body = pack(item(0, RULE), item(1, invalid));
+            IslandRuleRepository.ReplacementRowFailure failure = assertThrows(IslandRuleRepository.ReplacementRowFailure.class,
+                    () -> prepareReplacement(repository, body));
+            assertEquals(1, failure.declarationIndex);
+            assertNotNull(failure.failureCode);
+            assertFalse(failure.getMessage().contains(invalid));
+        }
+        byte[] badDigest = pack(item(0, RULE));
+        badDigest[badDigest.length - 1] ^= 1;
+        assertEquals(IslandRulePack.Code.DIGEST, assertThrows(IslandRulePack.Failure.class,
+                () -> prepareReplacement(repository, badDigest)).code);
+        assertArrayEquals(manifest, Files.readAllBytes(path.resolve("manifest")));
+        assertFalse(Files.exists(path.resolve("manifest.next")));
+        assertEquals(1, files(path));
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(1L, view.revision);
+            assertArrayEquals(utf8(RULE), view.readById(original));
+        }
+    }
+
+    @Test public void replacementRejectsChangedBaselineEnvironmentAndCancellation() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        String local = single(repository, RULE, false);
+        byte[] incoming = pack(item(0, VERSIONED));
+        try (IslandRuleRepository.PendingReplacement changed = prepareReplacement(repository, incoming)) {
+            rejects(IslandRuleRepository.Code.ENVIRONMENT_CHANGED,
+                    () -> repository.commitReplaceAll(changed, OTHER));
+            rejects(IslandRuleRepository.Code.CLOSED, () -> repository.commitReplaceAll(changed, CURRENT));
+        }
+        try (IslandRuleRepository.PendingReplacement cancelled = prepareReplacement(repository, incoming)) {
+            IOException denied = new IOException("confirmation revoked");
+            assertSame(denied, assertThrows(IOException.class,
+                    () -> repository.commitReplaceAll(cancelled, CURRENT, () -> { throw denied; })));
+            assertEquals(1L, repository.revision());
+            assertEquals(1, files(path));
+            assertFalse(Files.exists(path.resolve("manifest.next")));
+        }
+        try (IslandRuleRepository.PendingReplacement cancelled = prepareReplacement(repository, incoming)) {
+            cancelled.close();
+            rejects(IslandRuleRepository.Code.CLOSED, () -> repository.commitReplaceAll(cancelled, CURRENT));
+        }
+        try (IslandRuleRepository.PendingReplacement stale = prepareReplacement(repository, incoming)) {
+            assertEquals(2L, repository.setEnabled(1L, local, false, CURRENT));
+            rejects(IslandRuleRepository.Code.BASELINE_CHANGED, () -> repository.commitReplaceAll(stale, CURRENT));
+        }
+        try (IslandRuleRepository.ReadView view = repository.openRead()) {
+            assertEquals(2L, view.revision);
+            assertEquals(1, view.entries.size());
+            assertFalse(view.entries.get(0).enabled);
+            assertArrayEquals(utf8(RULE), view.readById(local));
+        }
+    }
+
+    @Test public void replacementRechecksQuotaWhenOtherPendingRuleConsumesSpace() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        byte[] full = copies(0, 31, 65536);
+        try (IslandRuleRepository.PendingBatch fill = prepare(repository, full)) {
+            assertEquals(1L, repository.commitBatch(fill, NONE, CURRENT).revision);
+        }
+        byte[] incoming = pack(IslandRulePackTest.entry(0, false, 0, pad(100, 65536)));
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, incoming);
+                IslandRuleRepository.Pending competing = repository.prepare(new ByteArrayInputStream(utf8(RULE)),
+                        null, false, 0, CURRENT)) {
+            rejects(IslandRuleRepository.Code.REPOSITORY_CAPACITY, () -> repository.commitReplaceAll(candidate, CURRENT));
+            assertEquals(32, files(path));
+            assertEquals(1L, repository.revision());
+        }
+        assertEquals(31, files(path));
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, incoming)) {
+            assertEquals(2L, repository.commitReplaceAll(candidate, CURRENT).confirmableRevision());
+        }
+        assertEquals(1, files(path));
+        assertEquals(2L, repo(path).revision());
+    }
+
+    @Test public void replacementRejectsStagedPayloadTamperingAndInterruptions() throws Exception {
+        Path path = root();
+        int[] injection = {0};
+        String[] originalBlob = {null};
+        IslandRuleRepository repository = new IslandRuleRepository(path, directory -> {
+            if (!Files.exists(path.resolve("manifest.next"))) return;
+            if (injection[0] == 1) {
+                Path staged = extraBlob(path, originalBlob[0]);
+                byte[] bytes = Files.readAllBytes(staged);
+                bytes[0] ^= 1;
+                Files.write(staged, bytes);
+            } else if (injection[0] == 2) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        String original = single(repository, RULE, false);
+        try (IslandRuleRepository.ReadView view = repository.openRead()) { originalBlob[0] = view.entries.get(0).blob; }
+        byte[] manifest = Files.readAllBytes(path.resolve("manifest"));
+        byte[] incoming = pack(item(0, VERSIONED));
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, incoming)) {
+            injection[0] = 1;
+            rejects(IslandRuleRepository.Code.CORRUPT_REPOSITORY, () -> repository.commitReplaceAll(candidate, CURRENT));
+        }
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, incoming)) {
+            injection[0] = 2;
+            try {
+                assertThrows(java.io.InterruptedIOException.class, () -> repository.commitReplaceAll(candidate, CURRENT));
+            } finally {
+                Thread.interrupted();
+            }
+        }
+        assertArrayEquals(manifest, Files.readAllBytes(path.resolve("manifest")));
+        assertFalse(Files.exists(path.resolve("manifest.next")));
+        assertEquals(1, files(path));
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(1L, view.revision);
+            assertArrayEquals(utf8(RULE), view.readById(original));
+        }
+    }
+
+    @Test public void replacementKeepsOldRevisionWhenAtomicSwitchFails() throws Exception {
+        Path path = root();
+        boolean[] fail = {false};
+        IslandRuleRepository repository = new IslandRuleRepository(path, ignored -> {}, (source, destination) -> {
+            if (fail[0]) throw new AtomicMoveNotSupportedException("candidate", "manifest", "injected");
+            Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        });
+        String old = single(repository, RULE, false);
+        byte[] manifest = Files.readAllBytes(path.resolve("manifest"));
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, pack(item(0, VERSIONED)))) {
+            fail[0] = true;
+            assertThrows(AtomicMoveNotSupportedException.class, () -> repository.commitReplaceAll(candidate, CURRENT));
+            rejects(IslandRuleRepository.Code.CLOSED, () -> repository.commitReplaceAll(candidate, CURRENT));
+        }
+        assertArrayEquals(manifest, Files.readAllBytes(path.resolve("manifest")));
+        assertFalse(Files.exists(path.resolve("manifest.next")));
+        assertEquals(1, files(path));
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(1L, view.revision);
+            assertArrayEquals(utf8(RULE), view.readById(old));
+        }
+    }
+
+    @Test public void replacementReportsPostSwitchSyncFailureAndRecoversNewRevision() throws Exception {
+        Path path = root();
+        boolean[] fail = {false};
+        IslandRuleRepository repository = new IslandRuleRepository(path, directory -> {
+            if (fail[0] && !Files.exists(path.resolve("manifest.next"))) throw new IOException("post-switch sync");
+        });
+        String old = single(repository, RULE, false);
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, pack(item(0, VERSIONED)))) {
+            fail[0] = true;
+            IslandRuleRepository.ReplacementResult result = repository.commitReplaceAll(candidate, CURRENT);
+            assertTrue(result.changed);
+            assertEquals(2L, result.revision);
+            assertEquals(IslandRuleRepository.Code.DURABILITY_UNCERTAIN, result.warning);
+            assertEquals(0L, result.confirmableRevision());
+            assertEquals(2, files(path));
+            assertThrows(IOException.class, repository::revision);
+            fail[0] = false;
+        }
+        try (IslandRuleRepository.ReadView view = repository.openRead()) {
+            assertEquals(2L, view.revision);
+            assertEquals(1, view.entries.size());
+            rejects(IslandRuleRepository.Code.UNKNOWN_RULE, () -> view.readById(old));
+            assertArrayEquals(utf8(VERSIONED), view.read(view.entries.get(0)));
+        }
+        assertEquals(1, files(path));
+        assertEquals(2L, repo(path).revision());
+    }
+
+    @Test public void replacementCleanupFailureRetainsConfirmableNewRevision() throws Exception {
+        Path path = root();
+        Path blocker = path.resolve("rule-block.blob");
+        boolean[] inject = {false};
+        IslandRuleRepository repository = new IslandRuleRepository(path, directory -> {
+            if (inject[0] && !Files.exists(path.resolve("manifest.next"))) {
+                Files.createDirectory(blocker);
+                Files.write(blocker.resolve("keep"), new byte[] {1});
+                inject[0] = false;
+            }
+        });
+        String old = single(repository, RULE, false);
+        try (IslandRuleRepository.PendingReplacement candidate = prepareReplacement(repository, pack(item(0, VERSIONED)))) {
+            inject[0] = true;
+            IslandRuleRepository.ReplacementResult result = repository.commitReplaceAll(candidate, CURRENT);
+            assertTrue(result.changed);
+            assertEquals(IslandRuleRepository.Code.COMMITTED_CLEANUP_FAILED, result.warning);
+            assertEquals(2L, result.confirmableRevision());
+            assertEquals(2L, repository.revision());
+            assertFalse(Files.exists(path.resolve("manifest.next")));
+        }
+        Files.delete(blocker.resolve("keep"));
+        Files.delete(blocker);
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(2L, view.revision);
+            assertEquals(1, view.entries.size());
+            rejects(IslandRuleRepository.Code.UNKNOWN_RULE, () -> view.readById(old));
+            assertArrayEquals(utf8(VERSIONED), view.read(view.entries.get(0)));
+        }
+        assertEquals(1, files(path));
+    }
+
     @Test public void typedMergeKeepsLocalPositionsAndSkipsUnconfirmedDuplicates() throws Exception {
         IslandRuleRepository repository = repo(root());
         String first = single(repository, new String(typed("pickup", "/baseInfo/title"), StandardCharsets.UTF_8), false);
@@ -410,7 +806,49 @@ public class IslandRulePackRepositoryTest {
         try (IslandRuleRepository.ReadView view = repository.openRead()) { assertEquals(id, view.entries.get(0).id); }
     }
 
-    @Test public void invalidRowsAreReportedAndValidRowsCanCommit() throws Exception {
+    @Test public void zipAcceptsRuleBytesThatRepositoryRejectsBeforeStaging() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        String id = single(repository, RULE, false);
+        byte[] originalManifest = Files.readAllBytes(path.resolve("manifest"));
+        byte[] invalid = repository.exportPackSnapshot(true).bytes;
+        invalid[invalid.length - 1] ^= 1;
+        byte[] archive = SettingsArchiveCodec.encode(FocusRestoreSettings.defaults(), invalid);
+        SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(archive));
+        assertFalse(decoded.legacy);
+        assertArrayEquals(invalid, decoded.rules);
+
+        // ZIP 层交付原规则字节，FRPK 摘要由仓库准备阶段校验。
+        IslandRulePack.Failure failure = assertThrows(IslandRulePack.Failure.class,
+                () -> prepare(repository, decoded.rules));
+        assertEquals(IslandRulePack.Code.DIGEST, failure.code);
+        assertArrayEquals(originalManifest, Files.readAllBytes(path.resolve("manifest")));
+        assertFalse(Files.exists(path.resolve("manifest.next")));
+        assertEquals(1, files(path));
+        try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+            assertEquals(1L, view.revision);
+            assertEquals(1, view.entries.size());
+            assertArrayEquals(utf8(RULE), view.readById(id));
+        }
+    }
+
+    @Test public void clearPublishesAnInitializedEmptySnapshotThatCanBeArchived() throws Exception {
+        Path path = root();
+        IslandRuleRepository repository = repo(path);
+        String first = single(repository, RULE, false);
+        String second = single(repository, VERSIONED, false);
+        assertEquals(3L, repository.deleteAll(2L, new java.util.HashSet<>(Arrays.asList(first, second))));
+
+        IslandRuleRepository.PackExport exported = repo(path).exportPackSnapshot(true);
+        assertEquals(3L, exported.revision);
+        byte[] archive = SettingsArchiveCodec.encode(FocusRestoreSettings.defaults(), exported.bytes);
+        SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(archive));
+        assertFalse(decoded.legacy);
+        assertTrue(IslandRulePackTest.decode(decoded.rules).entries.isEmpty());
+        assertEquals(0, files(path));
+    }
+
+    @Test public void archiveRulesWithValidPackDigestCanStillFailRowValidation() throws Exception {
         Path path = root();
         IslandRuleRepository repository = repo(path);
         single(repository, RULE, false);
@@ -420,8 +858,15 @@ public class IslandRulePackRepositoryTest {
         List<IslandRuleImportValidator.Stage> stages = Arrays.asList(IslandRuleImportValidator.Stage.L1,
                 IslandRuleImportValidator.Stage.L3, IslandRuleImportValidator.Stage.L2, IslandRuleImportValidator.Stage.L1);
         for (int i = 0; i < invalidRules.size(); i++) {
-            byte[] invalid = pack(item(0, RULE), IslandRulePackTest.entry(1, false, 0, utf8(invalidRules.get(i))));
-            try (IslandRuleRepository.PendingBatch preview = prepare(repository, invalid)) {
+            byte[] body = pack(item(0, RULE), IslandRulePackTest.entry(1, false, 0, utf8(invalidRules.get(i))));
+            byte[] archive = SettingsArchiveCodec.encode(FocusRestoreSettings.defaults(), body);
+            SettingsArchiveCodec.Decoded decoded = SettingsArchiveCodec.decode(new ByteArrayInputStream(archive));
+            assertFalse(decoded.legacy);
+            IslandRulePack.Decoded envelope = IslandRulePackTest.decode(decoded.rules);
+            assertEquals(2, envelope.entries.size());
+            assertNull(envelope.entries.get(1).rowError);
+            try (IslandRuleRepository.PendingBatch preview = prepare(repository, decoded.rules)) {
+                assertEquals(envelope.digest, preview.packDigest);
                 IslandRuleRepository.BatchRow row = preview.rows.get(1);
                 assertEquals(1, row.declarationIndex);
                 assertEquals(IslandRuleRepository.BatchRowStatus.FAILED, row.status);
@@ -669,7 +1114,7 @@ public class IslandRulePackRepositoryTest {
             if (failMove[0]) throw new AtomicMoveNotSupportedException("test", "test", "injected");
             Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         });
-        single(repository, RULE, false);
+        String original = single(repository, RULE, false);
         byte[] old = Files.readAllBytes(path.resolve("manifest"));
         for (int stage = 0; stage < 3; stage++) {
             try (IslandRuleRepository.PendingBatch batch = prepare(repository, pack(item(0, RULE), item(1, VERSIONED)))) {
@@ -686,13 +1131,18 @@ public class IslandRulePackRepositoryTest {
                     Files.delete(next);
                 }
                 assertArrayEquals(old, Files.readAllBytes(path.resolve("manifest")));
+                assertFalse(Files.exists(next));
                 assertEquals(1, files(path));
             } finally {
                 failSync[0] = false;
                 failMove[0] = false;
             }
+            try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
+                assertEquals(1L, view.revision);
+                assertEquals(1, view.entries.size());
+                assertArrayEquals(utf8(RULE), view.readById(original));
+            }
         }
-        assertEquals(1, repo(path).revision());
     }
 
     @Test public void postSwitchSyncFailureKeepsBothFilesUntilDurabilityRetry() throws Exception {
@@ -701,21 +1151,31 @@ public class IslandRulePackRepositoryTest {
         IslandRuleRepository repository = new IslandRuleRepository(path, directory -> {
             if (failSync[0] && !Files.exists(path.resolve("manifest.next"))) throw new IOException("post-switch sync");
         });
-        single(repository, RULE, false);
-        try (IslandRuleRepository.PendingBatch batch = prepare(repository, pack(item(0, RULE), item(1, VERSIONED)))) {
+        String original = single(repository, RULE, false);
+        byte[] changed = utf8(RULE + "\n");
+        byte[] oldManifest = Files.readAllBytes(path.resolve("manifest"));
+        try (IslandRuleRepository.PendingBatch batch = prepare(repository, pack(
+                IslandRulePackTest.entry(0, false, -4, changed), item(1, VERSIONED)))) {
             failSync[0] = true;
             IslandRuleRepository.BatchResult result = repository.commitBatch(batch, FIRST, CURRENT);
             assertEquals(IslandRuleRepository.Code.DURABILITY_UNCERTAIN, result.warning);
-            assertEquals(0, result.confirmableRevision());
+            assertEquals(2L, result.revision);
+            assertEquals(0L, result.confirmableRevision());
             assertEquals(IslandRuleRepository.BatchResultStatus.REPLACED, result.rows.get(0).status);
             assertEquals(IslandRuleRepository.BatchResultStatus.ADDED, result.rows.get(1).status);
             rejects(IslandRuleRepository.Code.CLOSED, () -> repository.commitBatch(batch, FIRST, CURRENT));
+            assertFalse(Arrays.equals(oldManifest, Files.readAllBytes(path.resolve("manifest"))));
+            assertFalse(Files.exists(path.resolve("manifest.next")));
             assertEquals(3, files(path));
             assertThrows(IOException.class, repository::revision);
             failSync[0] = false;
         }
         assertEquals(2, repository.revision());
-        try (IslandRuleRepository.ReadView view = repository.openRead()) { assertEquals(2, view.entries.size()); }
+        try (IslandRuleRepository.ReadView view = repository.openRead()) {
+            assertEquals(2, view.entries.size());
+            assertArrayEquals(changed, view.readById(original));
+            assertArrayEquals(utf8(VERSIONED), view.read(view.entries.get(1)));
+        }
         assertEquals(2, files(path));
         assertEquals(2, repo(path).revision());
     }
@@ -731,21 +1191,27 @@ public class IslandRulePackRepositoryTest {
                 inject[0] = false;
             }
         });
-        single(repository, RULE, false);
-        try (IslandRuleRepository.PendingBatch batch = prepare(repository, pack(item(0, RULE), item(1, VERSIONED)))) {
+        String original = single(repository, RULE, false);
+        byte[] changed = utf8(RULE + "\n");
+        try (IslandRuleRepository.PendingBatch batch = prepare(repository, pack(
+                IslandRulePackTest.entry(0, false, -4, changed), item(1, VERSIONED)))) {
             inject[0] = true;
             IslandRuleRepository.BatchResult result = repository.commitBatch(batch, FIRST, CURRENT);
             assertEquals(IslandRuleRepository.Code.COMMITTED_CLEANUP_FAILED, result.warning);
-            assertEquals(2, result.confirmableRevision());
+            assertEquals(2L, result.revision);
+            assertEquals(2L, result.confirmableRevision());
             assertEquals(IslandRuleRepository.BatchResultStatus.REPLACED, result.rows.get(0).status);
             assertEquals(IslandRuleRepository.BatchResultStatus.ADDED, result.rows.get(1).status);
             assertEquals(2, repository.revision());
+            assertFalse(Files.exists(path.resolve("manifest.next")));
         }
         Files.delete(block.resolve("keep"));
         Files.delete(block);
         try (IslandRuleRepository.ReadView view = repo(path).openRead()) {
             assertEquals(2, view.revision);
             assertEquals(2, view.entries.size());
+            assertArrayEquals(changed, view.readById(original));
+            assertArrayEquals(utf8(VERSIONED), view.read(view.entries.get(1)));
         }
         assertEquals(2, files(path));
     }

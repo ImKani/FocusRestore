@@ -322,6 +322,67 @@ final class IslandRuleRepository {
         @Override public void close() throws IOException { discard(); }
     }
 
+    static final class ReplacementRowFailure extends IOException {
+        private static final long serialVersionUID = 1L;
+        final int declarationIndex;
+        final String failureCode;
+
+        private ReplacementRowFailure(int declarationIndex, String failureCode) {
+            super("REPLACEMENT_ROW entry=" + declarationIndex + " " + failureCode);
+            this.declarationIndex = declarationIndex;
+            this.failureCode = failureCode;
+        }
+    }
+
+    static final class ReplacementResult {
+        final long revision;
+        final boolean changed;
+        final Code warning;
+
+        private ReplacementResult(long revision, boolean changed, Code warning) {
+            this.revision = revision;
+            this.changed = changed;
+            this.warning = warning;
+        }
+
+        long confirmableRevision() {
+            return changed && warning != Code.DURABILITY_UNCERTAIN ? revision : 0;
+        }
+    }
+
+    final class PendingReplacement implements AutoCloseable {
+        final long baselineRevision;
+        final int previousCount;
+        final int incomingCount;
+        final boolean hasNonPortableLocalRules;
+        private final IslandRuleImportValidator.Environment environment;
+        private final Manifest next;
+        private final long ruleBytes;
+        private final long sampleBytes;
+        private List<BatchContent> content;
+
+        private PendingReplacement(Manifest baseline, Manifest next, boolean hasNonPortableLocalRules,
+                IslandRuleImportValidator.Environment environment, List<BatchContent> content,
+                long ruleBytes, long sampleBytes) {
+            baselineRevision = baseline.revision;
+            previousCount = baseline.entries.size();
+            incomingCount = next.entries.size();
+            this.hasNonPortableLocalRules = hasNonPortableLocalRules;
+            this.environment = environment;
+            this.next = next;
+            this.content = content;
+            this.ruleBytes = ruleBytes;
+            this.sampleBytes = sampleBytes;
+        }
+
+        @Override public void close() {
+            synchronized (IslandRuleRepository.this) {
+                pendingReplacements.remove(this);
+                content = Collections.emptyList();
+            }
+        }
+    }
+
     final class ReadView implements AutoCloseable {
         final long revision;
         final List<Entry> entries;
@@ -394,6 +455,7 @@ final class IslandRuleRepository {
     private final IslandRuleImportValidator validator = new IslandRuleImportValidator();
     private final Set<Pending> pending = new HashSet<>();
     private final Set<PendingBatch> pendingBatches = new HashSet<>();
+    private final Set<PendingReplacement> pendingReplacements = new HashSet<>();
     private final Map<String, Integer> pins = new HashMap<>();
     private final Map<String, Integer> samplePins = new HashMap<>();
     private Manifest current;
@@ -539,20 +601,174 @@ final class IslandRuleRepository {
                 ruleBytes += ruleBytesForRow.length;
                 if (sample != null) sampleBytes += sample.length;
             }
-            long ownRuleBytes = ruleBytes;
-            long ownSampleBytes = sampleBytes;
-            for (PendingBatch batch : pendingBatches) {
-                ruleBytes += batch.ruleBytes;
-                sampleBytes += batch.sampleBytes;
-            }
-            if (ruleBytes > MAX_RULE_FILE_BYTES) throw new Failure(Code.REPOSITORY_CAPACITY);
-            if (sampleBytes > MAX_SAMPLE_FILE_BYTES) throw new Failure(Code.SAMPLE_CAPACITY);
+            checkPendingPackCapacity(ruleBytes, sampleBytes);
             IslandRulePack.checkInterrupted();
             // 未确认的可选替换不占用磁盘额度。预览内容单独计费，并在关闭时立即释放。
             PendingBatch candidate = new PendingBatch(baseline, decoded.digest, environment, rows, payloads,
-                    ownRuleBytes, ownSampleBytes);
+                    ruleBytes, sampleBytes);
             pendingBatches.add(candidate);
             return candidate;
+        }
+    }
+
+    PendingReplacement prepareReplaceAll(InputStream input, IslandRuleImportValidator.Environment environment)
+            throws IOException {
+        final Manifest baseline;
+        synchronized (this) {
+            verifyCurrentManifest();
+            baseline = current;
+        }
+        // 文件读取和逐条校验不占仓库锁。只保存已完全校验的候选，不落盘。
+        IslandRulePack.Decoded decoded = IslandRulePack.decode(input);
+        List<Entry> entries = new ArrayList<>(decoded.entries.size());
+        List<BatchContent> content = new ArrayList<>(decoded.entries.size());
+        long ruleBytes = 0;
+        long sampleBytes = 0;
+        for (IslandRulePack.Entry item : decoded.entries) {
+            IslandRulePack.checkInterrupted();
+            int index = entries.size();
+            if (item.rowError != null) throw new ReplacementRowFailure(index, "FRPK_" + item.rowError.name());
+            byte[] rule = item.bytes();
+            validateReplacementRule(rule, environment, index);
+            byte[] sample = item.sample == null ? null : item.sample.encode(true);
+            // 全量恢复尊重备份中的每一条声明，本地身份和兼容批准不能由便携包继承。
+            entries.add(new Entry(UUID.randomUUID().toString(), 1, item.enabled, item.priority,
+                    index, digest(rule), rule.length, UUID.randomUUID().toString(), false,
+                    Collections.emptyList(), SampleRef.create(sample)));
+            content.add(new BatchContent(rule, sample, null));
+            ruleBytes += rule.length;
+            if (sample != null) sampleBytes += sample.length;
+        }
+        synchronized (this) {
+            requireBaseline(baseline.revision);
+            verifyCurrentManifest();
+            if (pendingSlots() + Math.max(1, entries.size()) > MAX_ENTRIES) throw new Failure(Code.METADATA_LIMIT);
+            checkPendingPackCapacity(ruleBytes, sampleBytes);
+            checkReplacementCapacity(ruleBytes, sampleBytes);
+            boolean changed = !entries.isEmpty() || !baseline.entries.isEmpty();
+            Manifest next = changed ? new Manifest(increment(baseline.revision), entries) : baseline;
+            if (changed) encodeManifest(next);
+            boolean hasNonPortableLocalRules = hasNonPortableLocalRules(baseline);
+            IslandRulePack.checkInterrupted();
+            PendingReplacement candidate = new PendingReplacement(baseline, next, hasNonPortableLocalRules,
+                    environment, content, ruleBytes, sampleBytes);
+            pendingReplacements.add(candidate);
+            return candidate;
+        }
+    }
+
+    private void validateReplacementRule(byte[] bytes, IslandRuleImportValidator.Environment environment,
+            int index) throws IOException {
+        IslandRuleImportValidator.Result result = validator.validate(bytes, environment);
+        if (!result.canApprove(false)) {
+            String code = result.findings.stream().filter(finding -> finding.blocking).findFirst()
+                    .map(finding -> finding.code).orElse(Code.VALIDATION.name());
+            throw new ReplacementRowFailure(index, code);
+        }
+        try {
+            IslandPortableRule.rebuild(bytes, result.rule);
+        } catch (IOException unsupported) {
+            throw new ReplacementRowFailure(index, "PORTABLE_RULE_UNSUPPORTED");
+        }
+    }
+
+    private boolean hasNonPortableLocalRules(Manifest baseline) throws IOException {
+        for (Entry entry : baseline.entries) {
+            IslandRulePack.checkInterrupted();
+            try {
+                byte[] bytes = readBlob(entry);
+                readSampleFile(entry.sample);
+                validateReplacementRule(bytes, null, (int) entry.order);
+            } catch (java.io.InterruptedIOException interrupted) {
+                throw interrupted;
+            } catch (IOException unavailable) {
+                // 旧条目不能导出时仍允许从有效备份恢复。当前清单继续保护旧引用直至切换。
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void checkReplacementCapacity(long ruleBytes, long sampleBytes) throws IOException {
+        checkReplacementCapacity(ruleBytes, sampleBytes, ruleBytes != 0, sampleBytes != 0);
+    }
+
+    private void checkReplacementCapacity(long ruleBytes, long sampleBytes, boolean checkRules,
+            boolean checkSamples) throws IOException {
+        // 当前修订和旧读者仍持有的文件在原子切换前也占磁盘额度。
+        if (checkRules && ruleBytes > MAX_RULE_FILE_BYTES - ledgerBytes()) {
+            throw new Failure(Code.REPOSITORY_CAPACITY);
+        }
+        if (checkSamples) checkSampleCapacity(sampleBytes);
+    }
+
+    ReplacementResult commitReplaceAll(PendingReplacement candidate,
+            IslandRuleImportValidator.Environment environment) throws IOException {
+        return commitReplaceAll(candidate, environment, null);
+    }
+
+    synchronized ReplacementResult commitReplaceAll(PendingReplacement candidate,
+            IslandRuleImportValidator.Environment environment, CommitAuthorization authorization) throws IOException {
+        if (candidate == null || !pendingReplacements.contains(candidate)) throw new Failure(Code.CLOSED);
+        try {
+            requireBaseline(candidate.baselineRevision);
+            verifyCurrentManifest();
+            if (candidate.environment == null ? environment != null : !candidate.environment.sameAs(environment)) {
+                throw new Failure(Code.ENVIRONMENT_CHANGED);
+            }
+            IslandRulePack.checkInterrupted();
+            if (candidate.next == current) {
+                if (authorization != null) authorization.consume();
+                IslandRulePack.checkInterrupted();
+                return new ReplacementResult(current.revision, false, null);
+            }
+            checkReplacementCapacity(candidate.ruleBytes, candidate.sampleBytes);
+            return publishReplacement(candidate, authorization);
+        } finally {
+            candidate.close();
+        }
+    }
+
+    private ReplacementResult publishReplacement(PendingReplacement candidate, CommitAuthorization authorization)
+            throws IOException {
+        Manifest next = candidate.next;
+        byte[] encoded = encodeManifest(next);
+        Path stagedManifest = root.resolve(NEXT);
+        try {
+            for (int index = 0; index < next.entries.size(); index++) {
+                IslandRulePack.checkInterrupted();
+                Entry entry = next.entries.get(index);
+                BatchContent payload = candidate.content.get(index);
+                writeNew(blobPath(entry.blob), payload.rule);
+                if (entry.sample != null) writeNew(samplePath(entry.sample.blob), payload.sample);
+            }
+            long revision = publishManifest(next, encoded, authorization, () -> { }, () -> {
+                requireBaseline(candidate.baselineRevision);
+                verifyCurrentManifest();
+                checkReplacementCapacity(0, 0, candidate.ruleBytes != 0, candidate.sampleBytes != 0);
+                for (Entry entry : next.entries) {
+                    readBlob(entry);
+                    readSampleFile(entry.sample);
+                }
+                if (!java.util.Arrays.equals(encoded, readManifestBytes(stagedManifest))) {
+                    throw new Failure(Code.CORRUPT_REPOSITORY);
+                }
+                IslandRulePack.checkInterrupted();
+            });
+            return new ReplacementResult(revision, true, null);
+        } catch (IOException | RuntimeException failure) {
+            if (current == next && failure instanceof Failure) {
+                Code warning = ((Failure) failure).code;
+                if (warning == Code.DURABILITY_UNCERTAIN || warning == Code.COMMITTED_CLEANUP_FAILED) {
+                    return new ReplacementResult(next.revision, true, warning);
+                }
+            }
+            if (current != next) {
+                try { Files.deleteIfExists(stagedManifest); }
+                catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                cleanupStaging(failure);
+            }
+            throw failure;
         }
     }
 
@@ -740,6 +956,14 @@ final class IslandRuleRepository {
         }
     }
 
+    static final class UnsupportedPackExport extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private UnsupportedPackExport(long order, IOException cause) {
+            super("FRPK_EXPORT_UNSUPPORTED entry=" + order, cause);
+        }
+    }
+
     static final class PackExport {
         final long revision;
         final byte[] bytes;
@@ -770,7 +994,7 @@ final class IslandRuleRepository {
                     byte[] rebuilt = IslandPortableRule.rebuild(original, result.rule);
                     portable.add(new IslandRulePack.Entry(UUID.randomUUID(), entry.enabled, entry.priority, rebuilt, sample));
                 } catch (IOException unsupported) {
-                    throw new IOException("FRPK_EXPORT_UNSUPPORTED entry=" + entry.order, unsupported);
+                    throw new UnsupportedPackExport(entry.order, unsupported);
                 }
             }
         }
@@ -1019,8 +1243,21 @@ final class IslandRuleRepository {
         }
     }
 
-    private void cleanupStaging(IOException failure) {
+    private void cleanupStaging(Throwable failure) {
         try { sweep(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+    }
+
+    private void checkPendingPackCapacity(long ruleBytes, long sampleBytes) throws IOException {
+        for (PendingBatch candidate : pendingBatches) {
+            ruleBytes += candidate.ruleBytes;
+            sampleBytes += candidate.sampleBytes;
+        }
+        for (PendingReplacement candidate : pendingReplacements) {
+            ruleBytes += candidate.ruleBytes;
+            sampleBytes += candidate.sampleBytes;
+        }
+        if (ruleBytes > MAX_RULE_FILE_BYTES) throw new Failure(Code.REPOSITORY_CAPACITY);
+        if (sampleBytes > MAX_SAMPLE_FILE_BYTES) throw new Failure(Code.SAMPLE_CAPACITY);
     }
 
     private long ledgerBytes() throws IOException {
@@ -1047,6 +1284,7 @@ final class IslandRuleRepository {
     private int pendingSlots() {
         int total = pending.size();
         for (PendingBatch candidate : pendingBatches) total += candidate.slots();
+        for (PendingReplacement candidate : pendingReplacements) total += Math.max(1, candidate.incomingCount);
         return total;
     }
 

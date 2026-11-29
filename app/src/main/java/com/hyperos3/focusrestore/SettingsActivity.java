@@ -163,13 +163,15 @@ public final class SettingsActivity extends Activity {
     private int backupRequestCode;
     private long importSaveGeneration = -1L;
     private FocusRestoreSettings importCandidate;
-    private byte[] importRules;
+    private IslandRuleRepository.PendingReplacement importRules;
+    private final SettingsRestoreCoordinator restore = new SettingsRestoreCoordinator();
+    private SettingsRestoreCoordinator.Token restoreToken;
     private Dialog importDialog;
     private Button importSettingsButton;
     private Button exportSettingsButton;
     private Button cancelBackupButton;
     private TextView backupStatus;
-    private String backupStatusText = "仅备份用户设置；导入会覆盖当前配置。";
+    private String backupStatusText = "ZIP 恢复会替换当前设置和规则。";
     private LinearLayout pageContainer;
     private LinearLayout bottomNav;
     private ImageButton[] navButtons;
@@ -392,7 +394,9 @@ public final class SettingsActivity extends Activity {
             backupRequestCode = savedInstanceState.getInt("backup.request", 0);
             backupBusy = backupRequestCode != 0;
             if (savedInstanceState.getBoolean("backup.interrupted", false)) {
-                backupStatusText = "配置操作已因页面重建中断，请重新操作；导出文件可能不完整。";
+                backupStatusText = savedInstanceState.getBoolean("backup.restoreInProgress", false)
+                        ? "恢复期间页面已重建，请检查当前设置和规则后再试。"
+                        : "配置操作已因页面重建中断，请重新操作；导出文件可能不完整。";
             }
         }
         showPage(currentPage);
@@ -407,12 +411,14 @@ public final class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         backupUiResumed = true;
+        restore.setResumed(true);
         getContentResolver().registerContentObserver(RuntimeStatus.URI, false, loadedStatusObserver);
         refreshLoadedStatus();
         if (importCandidate != null) confirmSettingsImport();
         ruleImportUi.resume();
         rulePackUi.resume();
         islandCaptureUi.resume();
+        maybeRequestArchiveAuthorization();
     }
 
     @Override
@@ -422,6 +428,7 @@ public final class SettingsActivity extends Activity {
         islandCaptureUi.pause();
         getContentResolver().unregisterContentObserver(loadedStatusObserver);
         backupUiResumed = false;
+        restore.setResumed(false);
         // 合并保存的文本框输入必须在离开页面前落盘，否则最后一次输入会丢。
         flushTextSave();
         if (sectionTransitionRoot != null) TransitionManager.endTransitions(sectionTransitionRoot);
@@ -456,18 +463,22 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        restore.destroy();
         ruleImportUi.destroy();
         rulePackUi.destroy();
         islandCaptureUi.destroy();
         // 未冲刷的合并保存不可能再提交；清掉回调避免 Activity 销毁后触发。
         textSaveHandler.removeCallbacks(textSaveRunnable);
         textSavePending = false;
-        cancelBackupIo();
-        backupExecutor.shutdownNow();
+        if (archiveImporting) ++backupOperation;
+        else cancelBackupIo();
         if (importDialog != null) importDialog.dismiss();
         importDialog = null;
         importCandidate = null;
+        closeArchiveRules(importRules);
         importRules = null;
+        // 已排队的提交和清理必须拿到候选才能释放；发布门会拒绝已销毁页面的提交。
+        backupExecutor.shutdown();
         archiveImporting = false;
         if (activeDialog != null) activeDialog.dismiss();
         if (settingsSearchDialog != null) settingsSearchDialog.dismiss();
@@ -1901,7 +1912,7 @@ public final class SettingsActivity extends Activity {
 
         root.addView(sectionHeader("配置文件"), matchWrap(dp(8)));
         LinearLayout backupPanel = panel();
-        backupPanel.addView(text("导出全部用户设置和自定义规则为 ZIP（含规则示例文本）；导入会替换全部设置和规则，不做预览。",
+        backupPanel.addView(text("导出用户设置和可移植规则为 ZIP（含规则示例文本）。导入 ZIP 会整库替换，规则无需逐条选择。",
                 14, COLOR_TEXT_SECONDARY), matchWrap(dp(8)));
         exportSettingsButton = actionButton("导出配置压缩包", COLOR_PRIMARY, Color.WHITE);
         exportSettingsButton.setOnClickListener(v -> chooseBackupDocument(false));
@@ -1940,6 +1951,7 @@ public final class SettingsActivity extends Activity {
     private void chooseBackupDocument(boolean importing) {
         if (backupBusy || destroyed) return;
         backupBusy = true;
+        restoreToken = null;
         backupImporting = importing;
         backupRequestCode = importing ? REQUEST_IMPORT_SETTINGS : REQUEST_EXPORT_SETTINGS;
         backupStatusText = importing ? "请选择要导入的备份压缩包。" : "请选择备份压缩包保存位置。";
@@ -2005,12 +2017,18 @@ public final class SettingsActivity extends Activity {
             try {
                 if (importing) {
                     SettingsArchiveCodec.Decoded decoded = readBackupDocument(resolver, uri, cancellation, operation);
+                    final IslandRuleRepository.PendingReplacement replacement = decoded.rules == null ? null
+                            : IslandRuleImportUi.repository(getApplicationContext()).prepareReplaceAll(
+                                    new ByteArrayInputStream(decoded.rules), IslandRuleImportUi.environment(getApplicationContext()));
                     runOnUiThread(() -> {
-                        if (!backupIsCurrent(operation)) return;
+                        if (!backupIsCurrent(operation)) {
+                            closeArchiveRules(replacement);
+                            return;
+                        }
                         clearBackupTimeout();
                         importCandidate = decoded.settings;
-                        importRules = decoded.rules;
-                        backupStatusText = decoded.rules != null
+                        importRules = replacement;
+                        backupStatusText = replacement != null
                                 ? "配置与规则校验通过，等待确认替换。"
                                 : "配置校验通过，等待确认覆盖。";
                         updateBackupControls();
@@ -2028,7 +2046,7 @@ public final class SettingsActivity extends Activity {
                 if (Thread.currentThread().isInterrupted() || cancellation.isCanceled()) return;
                 android.util.Log.e(TAG, importing ? "backup import read/validate failed" : "backup export write failed", failure);
                 String reason = failure instanceof SettingsBackupCodec.InvalidBackupException
-                        ? failure.getMessage() : "无法访问文档或读写失败";
+                        ? failure.getMessage() : archiveFailure(failure, "无法访问文档或读写失败");
                 runOnUiThread(() -> {
                     if (!backupIsCurrent(operation)) return;
                     finishBackup(importing ? "导入失败：" + reason + "。当前设置和规则未修改。"
@@ -2128,14 +2146,15 @@ public final class SettingsActivity extends Activity {
         if (activeDialog != null) activeDialog.dismiss();
         if (settingsSearchDialog != null) settingsSearchDialog.dismiss();
         captureCurrentInputs();
-        final long confirmedGeneration = settingsGeneration;
-        final long confirmedPersistedGeneration = persistedGeneration();
         final FocusRestoreSettings imported = importCandidate;
-        final byte[] rules = importRules;
+        final IslandRuleRepository.PendingReplacement rules = importRules;
+        final SettingsRestoreCoordinator.Token token = restore.beginConfirmation(
+                rules != null, settingsGeneration, persistedGeneration());
+        if (token == null) return;
+        restoreToken = token;
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(createImportConfirmDialogView(dialog, imported, rules != null,
-                confirmedGeneration, confirmedPersistedGeneration));
+        dialog.setContentView(createImportConfirmDialogView(dialog, imported, rules, token));
         importDialog = dialog;
         dialog.setOnDismissListener(ignored -> {
             if (importDialog == dialog) importDialog = null;
@@ -2156,8 +2175,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private View createImportConfirmDialogView(final Dialog dialog,
-            final FocusRestoreSettings imported, final boolean includesRules,
-            final long confirmedGeneration, final long confirmedPersistedGeneration) {
+            final FocusRestoreSettings imported, final IslandRuleRepository.PendingReplacement replacement,
+            final SettingsRestoreCoordinator.Token token) {
+        boolean includesRules = replacement != null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(roundedBg(COLOR_SURFACE_HIGH, 12));
@@ -2175,34 +2195,37 @@ public final class SettingsActivity extends Activity {
         message.setLineSpacing(0f, 1.15f);
         root.addView(message, matchWrap(dp(12)));
 
+        if (includesRules && replacement.hasNonPortableLocalRules) {
+            root.addView(text("现有仓库包含无法导出到规则包的规则，替换时也会删除。",
+                    14, COLOR_TEXT_SECONDARY), matchWrap(dp(12)));
+        }
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         Button cancel = actionButton("取消", Color.TRANSPARENT, COLOR_TEXT_SECONDARY);
         cancel.setOnClickListener(v -> {
             importCandidate = null;
-            importRules = null;
             dialog.dismiss();
             finishBackup("导入已取消，当前设置未修改。", false);
         });
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, dp(40)));
-        Button confirm = actionButton(includesRules ? "确认替换" : "确认覆盖", COLOR_PRIMARY, Color.WHITE);        confirm.setOnClickListener(v -> {
+        Button confirm = actionButton(includesRules ? "确认替换" : "确认覆盖", COLOR_PRIMARY, Color.WHITE);
+        confirm.setOnClickListener(v -> {
             if (destroyed || imported != importCandidate) return;
-            if (confirmedGeneration != settingsGeneration
-                    || confirmedPersistedGeneration != persistedGeneration()) {
+            SettingsRestoreCoordinator.Outcome outcome = restore.confirm(token, settingsGeneration, persistedGeneration());
+            if (outcome == null) return;
+            if (outcome.completion == SettingsRestoreCoordinator.Completion.SETTINGS_CHANGED_BEFORE_SAVE) {
                 importCandidate = null;
-                importRules = null;
                 dialog.dismiss();
                 finishBackup("确认期间设置已改变，请重新导入并确认覆盖。", true);
                 return;
             }
-            final byte[] archiveRules = importRules;
             importCandidate = null;
             importRules = null;
             dialog.dismiss();
-            if (includesRules && archiveRules != null) {
-                startArchiveImport(imported, archiveRules, confirmedGeneration, confirmedPersistedGeneration);
+            if (replacement != null) {
+                startArchiveImport(imported, replacement, token);
             } else {
-                applyImportedSettings(imported, 2);
+                applyImportedSettings(imported, 2, token);
             }
         });
         LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(-2, dp(40));
@@ -2212,7 +2235,7 @@ public final class SettingsActivity extends Activity {
         return root;
     }
 
-    private void applyImportedSettings(FocusRestoreSettings imported, int page) {
+    private void applyImportedSettings(FocusRestoreSettings imported, int page, SettingsRestoreCoordinator.Token token) {
         archiveImporting = false;
         // 不调用旧输入捕获；先解除页面监听，再赋导入快照和分配新的保存代次。
         clearPageControls();
@@ -2223,81 +2246,132 @@ public final class SettingsActivity extends Activity {
                 : imported;
         applySettingsSnapshot(normalizedImport);
         importSaveGeneration = queueSettingsSave(normalizedImport);
+        restore.settingsSaveQueued(token, importSaveGeneration);
         backupStatusText = "正在保存导入配置…";
         showPage(page);
         for (ImageButton button : navButtons) button.setEnabled(false);
         updateBackupControls();
     }
 
-    private void startArchiveImport(FocusRestoreSettings imported, byte[] rules,
-            long confirmedGeneration, long confirmedPersistedGeneration) {
+    private void startArchiveImport(FocusRestoreSettings imported, IslandRuleRepository.PendingReplacement replacement,
+            SettingsRestoreCoordinator.Token token) {
         final long operation = ++backupOperation;
         archiveImporting = true;
         backupStatusText = "正在替换全部规则…";
         updateBackupControls();
+        final android.content.Context app = getApplicationContext();
         backupFuture = backupExecutor.submit(() -> {
-            try {
-                long revision = replaceAllRules(rules);
+            try (IslandRuleRepository.PendingReplacement owned = replacement) {
+                if (!backupIsCurrent(operation)) return;
+                IslandRuleRepository.ReplacementResult result = IslandRuleArchivePublication.commit(
+                        IslandRuleImportUi.repository(app), owned, IslandRuleImportUi.environment(app),
+                        new IslandRuleRepository.CommitAuthorization() {
+                            @Override public void consume() throws IOException {
+                                if (!backupIsCurrent(operation)) {
+                                    throw new java.io.InterruptedIOException("archive publication no longer current");
+                                }
+                            }
+
+                            @Override public void publish(IslandRuleRepository.ManifestPublication publication) throws IOException {
+                                if (!restore.tryStartRulePublication(token, settingsGeneration, persistedGeneration())) {
+                                    throw new java.io.InterruptedIOException("archive publication no longer current");
+                                }
+                                publication.publish();
+                            }
+                        }, () -> app.getContentResolver().notifyChange(IslandRuleProvider.HEAD, null, 0),
+                        () -> app.getContentResolver().notifyChange(IslandRuleProjectionProvider.URI, null, 0),
+                        (channel, revision, failure) -> android.util.Log.w(TAG,
+                                "archive rule notification failed channel=" + channel + " revision=" + revision, failure));
                 runOnUiThread(() -> {
-                    if (destroyed || operation != backupOperation) return;
-                    if (confirmedGeneration != settingsGeneration
-                            || confirmedPersistedGeneration != persistedGeneration()) {
-                        finishBackup("替换规则期间设置已改变，设置未应用；规则已替换。", true);
-                        return;
+                    if (!backupIsCurrent(operation)) return;
+                    SettingsRestoreCoordinator.Outcome outcome = restore.rulesFinished(token, archiveCommit(result),
+                            settingsGeneration, persistedGeneration());
+                    if (outcome == null) return;
+                    if (outcome.phase == SettingsRestoreCoordinator.Phase.READY_TO_SAVE_SETTINGS) {
+                        applyImportedSettings(imported, 1, token);
+                    } else {
+                        finishSettingsChanged(outcome);
                     }
-                    applyImportedSettings(imported, 1);
-                    // 导入会改写规则修订；回到高级页后按同一确认入口请求 SystemUI 读取授权。
-                    if (pendingIslandCompat) ruleImportUi.afterCommit(revision, false);
                 });
             } catch (IOException | RuntimeException failure) {
                 android.util.Log.e(TAG, "archive rule replacement failed", failure);
-                String reason = failure instanceof SettingsBackupCodec.InvalidBackupException
-                        ? failure.getMessage() : IslandRulePackSaf.failure(failure);
+                String reason = IslandRulePackSaf.failure(failure);
                 runOnUiThread(() -> {
-                    if (destroyed || operation != backupOperation) return;
-                    finishBackup("导入规则失败：" + reason + "。当前设置未修改。", true);
+                    if (!backupIsCurrent(operation)) return;
+                    SettingsRestoreCoordinator.Outcome outcome = restore.rulesFailed(token);
+                    if (outcome != null) {
+                        finishBackup("导入规则失败：" + reason + " 当前设置未修改。", true);
+                    } else {
+                        SettingsRestoreCoordinator.Outcome stopped = restore.outcome(token);
+                        if (stopped != null && stopped.completion
+                                == SettingsRestoreCoordinator.Completion.SETTINGS_CHANGED_BEFORE_SAVE) {
+                            finishSettingsChanged(stopped);
+                        }
+                    }
                 });
             }
         });
     }
 
-    private long replaceAllRules(byte[] pack) throws IOException {
-        IslandRuleRepository repository = IslandRuleImportUi.repository(getApplicationContext());
-        IslandRuleImportValidator.Environment environment = IslandRuleImportUi.environment(getApplicationContext());
-        IslandRuleRepository.PackExport previous = null;
-        try {
-            previous = repository.exportPackSnapshot(true);
-        } catch (IslandRuleRepository.Failure failure) {
-            // 尚无规则修订时可正常导入；不能把“没有旧规则”当成导出失败。
-            if (failure.code != IslandRuleRepository.Code.UNINITIALIZED) throw failure;
+    private static String archiveFailure(Throwable failure, String fallback) {
+        if (failure instanceof IslandRuleRepository.UnsupportedPackExport) {
+            return "本地规则包含当前规则包无法表示的配置，未导出备份";
         }
-        deleteAllRules(repository);
-        try {
-            try (IslandRuleRepository.PendingBatch batch =
-                         repository.prepareBatch(new ByteArrayInputStream(pack), environment)) {
-                IslandRuleRepository.BatchResult result =
-                        repository.commitBatch(batch, Collections.emptySet(), environment);
-                for (IslandRuleRepository.BatchResultRow row : result.rows) {
-                    if (row.status == IslandRuleRepository.BatchResultStatus.FAILED) {
-                        throw new IOException("规则行失败：" + (row.failureCode == null ? "未知" : row.failureCode));
-                    }
-                }
-                return result.revision;
-            }
-        } catch (IOException | RuntimeException failure) {
-            try {
-                deleteAllRules(repository);
-                if (previous != null) {
-                    try (IslandRuleRepository.PendingBatch rollback =
-                                 repository.prepareBatch(new ByteArrayInputStream(previous.bytes), environment)) {
-                        repository.commitBatch(rollback, Collections.emptySet(), environment);
-                    }
-                }
-            } catch (IOException | RuntimeException rollbackFailure) {
-                failure.addSuppressed(rollbackFailure);
-            }
-            throw failure;
+        if (failure instanceof IslandRuleRepository.ReplacementRowFailure) {
+            IslandRuleRepository.ReplacementRowFailure row = (IslandRuleRepository.ReplacementRowFailure) failure;
+            return "第 " + (row.declarationIndex + 1) + " 条规则未通过校验（" + row.failureCode + "）";
         }
+        if (failure instanceof IslandRulePack.Failure || failure instanceof IslandRuleRepository.Failure) {
+            return IslandRulePackSaf.failure(failure);
+        }
+        return fallback;
+    }
+
+    private static SettingsRestoreCoordinator.RuleCommit archiveCommit(IslandRuleRepository.ReplacementResult result) {
+        SettingsRestoreCoordinator.RuleWarning warning = SettingsRestoreCoordinator.RuleWarning.NONE;
+        if (result.warning == IslandRuleRepository.Code.DURABILITY_UNCERTAIN) {
+            warning = SettingsRestoreCoordinator.RuleWarning.DURABILITY_UNCERTAIN;
+        } else if (result.warning == IslandRuleRepository.Code.COMMITTED_CLEANUP_FAILED) {
+            warning = SettingsRestoreCoordinator.RuleWarning.COMMITTED_CLEANUP_FAILED;
+        }
+        return new SettingsRestoreCoordinator.RuleCommit(result.changed, result.revision,
+                result.confirmableRevision(), warning);
+    }
+
+    private static String archiveWarning(SettingsRestoreCoordinator.RuleCommit rules) {
+        if (rules == null) return "";
+        if (rules.warning == SettingsRestoreCoordinator.RuleWarning.DURABILITY_UNCERTAIN) {
+            return " 规则已切换，持久性待确认。";
+        }
+        if (rules.warning == SettingsRestoreCoordinator.RuleWarning.COMMITTED_CLEANUP_FAILED) {
+            return " 规则已保存，旧文件清理失败。";
+        }
+        return "";
+    }
+
+    private void finishSettingsChanged(SettingsRestoreCoordinator.Outcome outcome) {
+        String message = outcome.rules != null && outcome.rules.changed
+                ? "替换规则期间设置已改变，设置未应用。规则已替换。"
+                : "导入期间设置已改变，设置未应用。";
+        finishBackup(message + archiveWarning(outcome.rules), true);
+    }
+
+    private void maybeRequestArchiveAuthorization() {
+        if (!backupUiResumed || backupBusy || currentPage != 1 || !pendingIslandCompat) return;
+        long revision = restore.takeAuthorizationRevision(restoreToken, settingsGeneration, persistedGeneration(), true);
+        if (revision > 0L) ruleImportUi.afterCommit(revision, false);
+    }
+
+    private void closeArchiveRules(IslandRuleRepository.PendingReplacement rules) {
+        if (rules == null) return;
+        if (!backupExecutor.isShutdown()) {
+            backupExecutor.execute(rules::close);
+            return;
+        }
+        // 销毁后到达的解码回调仍负责释放候选，避免在主线程等待仓库锁。
+        Thread worker = new Thread(rules::close, TAG + "-backup-close");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private byte[] exportRulePackForBackup() throws IOException {
@@ -2311,16 +2385,6 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private static void deleteAllRules(IslandRuleRepository repository) throws IOException {
-        long revision;
-        Set<String> ids = new HashSet<>();
-        try (IslandRuleRepository.ReadView view = repository.openRead()) {
-            revision = view.revision;
-            for (IslandRuleRepository.Entry entry : view.entries) ids.add(entry.id);
-        }
-        if (!ids.isEmpty()) repository.deleteAll(revision, ids);
-    }
-
     private void finishBackup(String message, boolean feedback) {
         ++backupOperation;
         clearBackupTimeout();
@@ -2330,7 +2394,9 @@ public final class SettingsActivity extends Activity {
         backupCancellation = null;
         backupFuture = null;
         importCandidate = null;
+        closeArchiveRules(importRules);
         importRules = null;
+        restore.cancel(restoreToken);
         backupStatusText = message;
         if (navButtons != null) for (ImageButton button : navButtons) button.setEnabled(true);
         updateBackupControls();
@@ -2432,6 +2498,7 @@ public final class SettingsActivity extends Activity {
         outState.putLong("m3.generation", settingsGeneration);
         outState.putInt("backup.request", backupRequestCode);
         outState.putBoolean("backup.interrupted", backupBusy && backupRequestCode == 0);
+        outState.putBoolean("backup.restoreInProgress", archiveImporting || importSaveGeneration >= 0L);
         super.onSaveInstanceState(outState);
     }
 
@@ -3051,11 +3118,16 @@ public final class SettingsActivity extends Activity {
                 modeEnabled);
         if (ruleSectionPanel != null) {
             ruleSectionPanel.setAlpha(modeEnabled ? 1f : 0.42f);
-            setChildrenEnabled(ruleSectionPanel, modeEnabled);
+            ruleSectionPanel.setEnabled(modeEnabled);
+            for (int index = 0; index < ruleSectionPanel.getChildCount(); index++) {
+                View child = ruleSectionPanel.getChildAt(index);
+                if (!islandCaptureUi.ownsControl(child)) setChildrenEnabled(child, modeEnabled);
+            }
             if (ruleSectionSummary != null) ruleSectionSummary.setText(modeEnabled
                     ? "以下入口用于管理当前超级岛转换的自定义规则。"
                     : "需先开启主页“转换超级岛内容为焦点通知”才能使用规则与最近记录。");
         }
+        islandCaptureUi.setConversionEnabled(modeEnabled);
         setModeSpecificSwitchEnabled(islandRichTextSwitch, modeEnabled);
         if (contentModeSummary != null) contentModeSummary.setText(modeEnabled
                 ? "全文本优先显示规则选中的字段。没有有效结果时使用内置全文。左右拼接只取两侧并去重。"
@@ -3740,12 +3812,29 @@ public final class SettingsActivity extends Activity {
                 // 排队到主线程后必须重查代次，旧保存结果不能盖掉导入结果。
                 if (generation == importSaveGeneration) {
                     importSaveGeneration = -1L;
-                    if (skipped || generation != settingsGeneration || persistedGeneration() > generation) {
-                        finishBackup("导入配置已被更新的设置替代，请检查当前配置。", true);
-                    } else {
-                        finishBackup(success ? "配置已导入并保存，请重启系统界面生效。"
-                                : "配置保存失败，可能部分生效；请检查存储状态后重试。", true);
+                    SettingsRestoreCoordinator.SettingsWrite actual = new SettingsRestoreCoordinator.SettingsWrite(
+                            generation, credentialSaved, hookSaved, skipped);
+                    SettingsRestoreCoordinator.Outcome outcome = restore.settingsSaveFinished(
+                            restoreToken, actual, settingsGeneration, persistedGeneration());
+                    if (outcome == null) return;
+                    String message;
+                    switch (outcome.completion) {
+                        case SETTINGS_SUPERSEDED:
+                            message = "导入配置已被更新的设置替代，请检查当前配置。";
+                            break;
+                        case SETTINGS_SAVED:
+                            message = "配置已导入并保存，请重启系统界面生效。";
+                            break;
+                        default:
+                            message = "配置保存失败，可能部分生效。请检查存储状态后重试。";
+                            break;
                     }
+                    if (outcome.completion != SettingsRestoreCoordinator.Completion.SETTINGS_SAVED
+                            && outcome.rules != null && outcome.rules.changed && archiveWarning(outcome.rules).isEmpty()) {
+                        message += " 规则已替换。";
+                    }
+                    finishBackup(message + archiveWarning(outcome.rules), true);
+                    maybeRequestArchiveAuthorization();
                     return;
                 }
                 synchronized (saveLock) {
