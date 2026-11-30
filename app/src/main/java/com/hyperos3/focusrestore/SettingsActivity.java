@@ -378,6 +378,7 @@ public final class SettingsActivity extends Activity {
     private boolean dialogDirectionDescending = true;
     private int dialogAppSort;
     private long dialogListRefreshGeneration;
+    private java.util.Map<String, Integer> dialogVisibleOrderSnapshot;
     private static final String APP_CACHE_SEPARATOR = "\u001e";
     private final Map<String, String> appLabels = new java.util.HashMap<>();
 
@@ -3369,6 +3370,7 @@ public final class SettingsActivity extends Activity {
         dialogDirectionDescending = false;
         dialogAppSort = 0;
         dialogAppFilter = 0;
+        dialogVisibleOrderSnapshot = null;
         LinearLayout filterControl = new LinearLayout(this);
         filterControl.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout filterIconBox = new FrameLayout(this);
@@ -3449,6 +3451,7 @@ public final class SettingsActivity extends Activity {
         dialogListView.setVisibility(View.GONE);
         dialogListView.setOnItemClickListener((parent, view, position, id) -> {
             ApplicationInfo app = dialogVisibleApps.get(position);
+            preserveDialogVisibleOrder();
             if (dialogSelectedPackages.contains(app.packageName)) {
                 dialogSelectedPackages.remove(app.packageName);
             } else if (dialogSelectedPackages.size() >= InputLimits.MAX_FORCE_PACKAGES) {
@@ -3501,9 +3504,11 @@ public final class SettingsActivity extends Activity {
         dialogEmptyView = null;
         dialogAppsLoaded = false;
         dialogListRefreshGeneration++;
+        dialogVisibleOrderSnapshot = null;
     }
 
     private void loadDialogApps() {
+        dialogVisibleOrderSnapshot = null;
         List<ApplicationInfo> refreshed = new ArrayList<>(getPackageManager().getInstalledApplications(0));
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putString(FocusRestoreSettings.KEY_ISLAND_APP_CACHE, encodeAppCache(refreshed))
@@ -3585,8 +3590,17 @@ public final class SettingsActivity extends Activity {
             dialogVisibleApps.add(app);
         }
         Collections.sort(dialogVisibleApps, (a, b) -> {
-            boolean as = dialogSelectedPackages.contains(a.packageName), bs = dialogSelectedPackages.contains(b.packageName);
-            if (as != bs) return as ? -1 : 1;
+            if (dialogVisibleOrderSnapshot != null) {
+                Integer aPosition = dialogVisibleOrderSnapshot.get(a.packageName);
+                Integer bPosition = dialogVisibleOrderSnapshot.get(b.packageName);
+                if (aPosition != null && bPosition != null && !aPosition.equals(bPosition)) {
+                    return aPosition.compareTo(bPosition);
+                }
+            } else {
+                boolean aSelected = dialogSelectedPackages.contains(a.packageName);
+                boolean bSelected = dialogSelectedPackages.contains(b.packageName);
+                if (aSelected != bSelected) return aSelected ? -1 : 1;
+            }
             String aLabel = appLabels.get(a.packageName);
             String bLabel = appLabels.get(b.packageName);
             if (aLabel == null) aLabel = String.valueOf(a.loadLabel(getPackageManager()));
@@ -3594,6 +3608,7 @@ public final class SettingsActivity extends Activity {
             String aSort = dialogAppSort == 0 ? aLabel : a.packageName;
             String bSort = dialogAppSort == 0 ? bLabel : b.packageName;
             int compared = aSort.compareToIgnoreCase(bSort);
+            if (compared == 0) compared = a.packageName.compareToIgnoreCase(b.packageName);
             return dialogDirectionDescending ? -compared : compared;
         });
         dialogAdapter.notifyDataSetChanged();
@@ -3651,6 +3666,7 @@ public final class SettingsActivity extends Activity {
 
     private void selectVisibleDialogApps() {
         if (dialogSelectedPackages == null) return;
+        preserveDialogVisibleOrder();
         int added = 0;
         for (ApplicationInfo app : dialogVisibleApps) {
             if (dialogSelectedPackages.contains(app.packageName)) continue;
@@ -3678,8 +3694,17 @@ public final class SettingsActivity extends Activity {
         else selectVisibleDialogApps();
     }
 
+    private void preserveDialogVisibleOrder() {
+        if (dialogVisibleOrderSnapshot != null) return;
+        dialogVisibleOrderSnapshot = new java.util.HashMap<>();
+        for (int index = 0; index < dialogVisibleApps.size(); index++) {
+            dialogVisibleOrderSnapshot.put(dialogVisibleApps.get(index).packageName, index);
+        }
+    }
+
     private void invertVisibleDialogApps() {
         if (dialogSelectedPackages == null) return;
+        preserveDialogVisibleOrder();
         boolean limitReached = false;
         for (ApplicationInfo app : dialogVisibleApps) {
             if (dialogSelectedPackages.contains(app.packageName)) dialogSelectedPackages.remove(app.packageName);
@@ -3695,6 +3720,7 @@ public final class SettingsActivity extends Activity {
 
     private void clearVisibleDialogApps() {
         if (dialogSelectedPackages == null) return;
+        preserveDialogVisibleOrder();
         for (ApplicationInfo app : dialogVisibleApps) dialogSelectedPackages.remove(app.packageName);
         filterDialogApps();
     }
