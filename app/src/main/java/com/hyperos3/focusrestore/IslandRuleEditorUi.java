@@ -365,9 +365,9 @@ final class IslandRuleEditorUi {
         // 保留原生复选语义，图形用描边和底色表示选用状态。
         chip.setButtonDrawable((android.graphics.drawable.Drawable) null);
         android.graphics.drawable.StateListDrawable fill = new android.graphics.drawable.StateListDrawable();
-        fill.addState(new int[] {-android.R.attr.state_enabled}, fieldSurface(false, 22));
-        fill.addState(new int[] {android.R.attr.state_checked}, fieldSurface(true, 22));
-        fill.addState(new int[0], fieldSurface(false, 22));
+        fill.addState(new int[] {-android.R.attr.state_enabled}, fieldSurface(false, 12));
+        fill.addState(new int[] {android.R.attr.state_checked}, fieldSurface(true, 12));
+        fill.addState(new int[0], fieldSurface(false, 12));
         chip.setBackground(new android.graphics.drawable.RippleDrawable(
                 ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)), fill, null));
         chip.setTextColor(new ColorStateList(new int[][] {new int[] {-android.R.attr.state_enabled}, new int[0]},
@@ -450,7 +450,7 @@ final class IslandRuleEditorUi {
         choice.setTextSize(16);
         choice.setMinHeight(dp(48));
         choice.setPadding(dp(8), dp(6), dp(8), dp(6));
-        choice.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 10));
+        choice.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
         choice.setButtonTintList(new ColorStateList(new int[][] {
                 new int[] {android.R.attr.state_checked}, new int[0]},
                 new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
@@ -461,7 +461,7 @@ final class IslandRuleEditorUi {
         text.setText(field(example, path));
         text.setLineSpacing(dp(2), 1f);
         text.setPadding(dp(12), dp(8), dp(12), dp(8));
-        GradientDrawable shape = (GradientDrawable) activity.roundedBg(activity.COLOR_SURFACE, 10);
+        GradientDrawable shape = (GradientDrawable) activity.roundedBg(activity.COLOR_SURFACE, 12);
         shape.setStroke(dp(1), activity.COLOR_DIVIDER);
         text.setBackground(shape);
         return text;

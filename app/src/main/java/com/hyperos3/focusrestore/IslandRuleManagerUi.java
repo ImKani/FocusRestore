@@ -236,6 +236,11 @@ final class IslandRuleManagerUi {
     enum BatchAction { ENABLE, DISABLE, DELETE }
 
     static List<Row> visibleRows(List<Row> source, String query, StatusFilter filter, DisplayOrder sort) {
+        return visibleRows(source, query, filter, sort, sort != DisplayOrder.APP);
+    }
+
+    static List<Row> visibleRows(List<Row> source, String query, StatusFilter filter, DisplayOrder sort,
+            boolean descending) {
         String needle = query.trim().toLowerCase(Locale.ROOT);
         List<Row> rows = new ArrayList<>();
         for (Row row : source) {
@@ -246,15 +251,16 @@ final class IslandRuleManagerUi {
         }
         Comparator<Row> compare;
         if (sort == DisplayOrder.SAVED) {
-            compare = Comparator.comparingLong((Row row) -> row.blobModifiedAt).reversed();
+            compare = Comparator.comparingLong((Row row) -> row.blobModifiedAt);
         } else if (sort == DisplayOrder.STATE) {
-            compare = Comparator.comparing((Row row) -> row.entry.enabled).reversed();
+            compare = Comparator.comparing((Row row) -> row.entry.enabled);
         } else {
             Collator collator = Collator.getInstance();
             compare = (left, right) -> collator.compare(left.appName, right.appName);
             compare = compare.thenComparing(row -> row.packageName);
         }
-        rows.sort(compare.thenComparingLong(row -> row.entry.order));
+        rows.sort(descending ? compare.reversed().thenComparingLong(row -> row.entry.order)
+                : compare.thenComparingLong(row -> row.entry.order));
         return rows;
     }
 
@@ -272,10 +278,14 @@ final class IslandRuleManagerUi {
         List<Row> visible = Collections.emptyList();
         StatusFilter filter = StatusFilter.ALL;
         DisplayOrder sort = DisplayOrder.SAVED;
+        boolean descending = true;
         ListPopupWindow popup;
         final Button filterButton = ui.tonal(R.drawable.ic_rule_filter, filter.label, this::filterMenu);
-        final Button sortButton = ui.tonal(R.drawable.ic_rule_sort, sort.label, this::sortMenu);
-        final Button selectAll = ui.tonal(R.drawable.ic_rule_select_all, "全选结果", this::selectAll);
+        final Button sortButton = ui.tonal(sort.label, this::sortMenu);
+        final android.widget.ImageButton sortDirection = ui.glyphButton(R.drawable.ic_rule_sort, "切换排序方向", this::toggleDirection);
+        final Button selectAll = ui.tonal(R.drawable.ic_rule_select_all, "全选", this::selectAll);
+        final Button invert = ui.tonal(R.drawable.ic_rule_invert, "反选", this::invertSelection);
+        final Button clear = ui.tonal(R.drawable.ic_rule_clear_box, "清除", this::clearSelection);
         final Button enable = ui.tonal(R.drawable.ic_rule_enable, "启用", () -> apply(BatchAction.ENABLE));
         final Button disable = ui.tonal(R.drawable.ic_rule_disable, "停用", () -> apply(BatchAction.DISABLE));
         final Button delete = ui.danger(R.drawable.ic_rule_delete, "删除", () -> apply(BatchAction.DELETE));
@@ -319,8 +329,16 @@ final class IslandRuleManagerUi {
 
             SettingsFlowLayout tools = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
             tools.addView(filterButton);
-            tools.addView(sortButton);
+            LinearLayout sortControl = new LinearLayout(activity);
+            sortControl.setGravity(Gravity.CENTER_VERTICAL);
+            sortControl.addView(sortDirection, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(40)));
+            LinearLayout.LayoutParams sortTextParams = new LinearLayout.LayoutParams(-2, -2);
+            sortTextParams.leftMargin = activity.dp(8);
+            sortControl.addView(sortButton, sortTextParams);
+            tools.addView(sortControl);
             tools.addView(selectAll);
+            tools.addView(invert);
+            tools.addView(clear);
             page.body.addView(tools, ui.spaced(8));
 
             items.setSaveEnabled(false);
@@ -344,7 +362,6 @@ final class IslandRuleManagerUi {
             count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             selection.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
-            selection.addView(ui.glyphButton(R.drawable.ic_rule_clear, "清除选择", this::clearSelection));
             batchBar.addView(selection, ui.spaced(8));
             SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
             actions.addView(enable);
@@ -359,7 +376,7 @@ final class IslandRuleManagerUi {
             int firstVisible = items.getFirstVisiblePosition();
             View firstChild = items.getChildAt(0);
             int firstTop = firstChild == null ? 0 : firstChild.getTop();
-            visible = visibleRows(listing.rows, search.getText().toString(), filter, sort);
+            visible = visibleRows(listing.rows, search.getText().toString(), filter, sort, descending);
             // 搜索和筛选不清空隐藏行的选择；批量操作会明确显示隐藏选择数量。
             adapter.notifyDataSetChanged();
             if (resetScroll) {
@@ -371,6 +388,8 @@ final class IslandRuleManagerUi {
             filterButton.setContentDescription("状态筛选 · " + filter.label);
             sortButton.setText(sort.label);
             sortButton.setContentDescription("列表排序 · " + sort.label + "。规则优先级保持原样。");
+            sortDirection.setImageResource(descending ? R.drawable.ic_rule_sort : R.drawable.ic_rule_sort_reverse);
+            sortDirection.setContentDescription("切换排序方向，当前为" + (descending ? "倒序" : "顺序"));
             refreshSelection();
         }
 
@@ -391,8 +410,9 @@ final class IslandRuleManagerUi {
                 else canEnable = true;
             }
             boolean allVisibleSelected = !visible.isEmpty() && visibleSelected == visible.size();
-            selectAll.setText(allVisibleSelected ? "取消全选" : "全选当前结果");
+            selectAll.setText(allVisibleSelected ? "取消全选" : "全选");
             IslandRuleEditorUi.setActionEnabled(selectAll, !visible.isEmpty());
+            IslandRuleEditorUi.setActionEnabled(invert, !visible.isEmpty());
             IslandRuleEditorUi.setActionEnabled(enable, canEnable);
             IslandRuleEditorUi.setActionEnabled(disable, canDisable);
         }
@@ -419,6 +439,19 @@ final class IslandRuleManagerUi {
 
         void filterMenu() {
             showMenu(filterButton, StatusFilter.values(), item -> item.label, filter.ordinal(), item -> filter = item);
+        }
+
+        void invertSelection() {
+            for (Row row : visible) {
+                if (!selected.remove(row.entry.id)) selected.add(row.entry.id);
+            }
+            adapter.notifyDataSetChanged();
+            refreshSelection();
+        }
+
+        void toggleDirection() {
+            descending = !descending;
+            refresh(true);
         }
 
         void sortMenu() {
@@ -506,7 +539,7 @@ final class IslandRuleManagerUi {
         RuleItem() {
             super(activity);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPaddingRelative(activity.dp(5), activity.dp(5), activity.dp(7), activity.dp(5));
+            setPaddingRelative(activity.dp(5), activity.dp(5), activity.dp(5), activity.dp(5));
             setMinimumHeight(activity.dp(78));
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
             setClipToOutline(true);
@@ -522,14 +555,14 @@ final class IslandRuleManagerUi {
                     new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
             addView(choice, new LinearLayout.LayoutParams(activity.dp(48), -2));
 
-            // 卡片正文区域作为唯一编辑入口；复选框只负责批量选择。
+            // 行主体负责批量选择，铅笔按钮单独进入编辑。
             editArea.setGravity(Gravity.CENTER_VERTICAL);
             editArea.setMinimumHeight(activity.dp(66));
             editArea.setFocusable(true);
             editArea.setScreenReaderFocusable(true);
             editArea.setFilterTouchesWhenObscured(true);
             LinearLayout labels = ui.column();
-            labels.setPaddingRelative(activity.dp(8), activity.dp(7), activity.dp(5), activity.dp(7));
+            labels.setPaddingRelative(activity.dp(4), activity.dp(7), activity.dp(2), activity.dp(7));
             labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             title.setTextSize(15);
             title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -548,7 +581,8 @@ final class IslandRuleManagerUi {
             labels.addView(metadata, metaParams);
             editArea.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            pencil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            pencil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            pencil.setContentDescription("编辑规则");
             editArea.addView(pencil, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(40)));
             addView(editArea, new LinearLayout.LayoutParams(0, -2, 1f));
         }
@@ -556,12 +590,7 @@ final class IslandRuleManagerUi {
         private void setCardState(boolean selected) {
             int surface = selected ? mixColor(activity.COLOR_SURFACE, activity.COLOR_PRIMARY, 0.10f)
                     : activity.COLOR_SURFACE;
-            int stroke = selected ? activity.COLOR_PRIMARY : Color.argb(34,
-                    Color.red(activity.COLOR_TEXT_SECONDARY), Color.green(activity.COLOR_TEXT_SECONDARY),
-                    Color.blue(activity.COLOR_TEXT_SECONDARY));
-            GradientDrawable shape = (GradientDrawable) activity.roundedBg(surface, 13);
-            shape.setStroke(activity.dp(selected ? 2 : 1), stroke);
-            setBackground(shape);
+            setBackground(activity.roundedBg(surface, 12));
             editArea.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
                     activity.roundedBg(Color.TRANSPARENT, 10), activity.roundedBg(Color.WHITE, 10)));
@@ -586,15 +615,20 @@ final class IslandRuleManagerUi {
             choice.setContentDescription((chosen ? "取消选择" : "选择") + "规则 · " + row.appName
                     + " · " + row.packageName + " · " + typeLabel(row));
             choice.setChecked(chosen);
-            choice.setOnClickListener(view -> {
+            editArea.setContentDescription((chosen ? "取消选择" : "选择") + "规则 · " + row.appName
+                    + " · " + row.packageName + " · " + typeLabel(row));
+            View.OnClickListener toggleSelection = view -> {
                 if (window != list.page) return;
-                if (choice.isChecked()) list.selected.add(row.entry.id);
-                else list.selected.remove(row.entry.id);
-                setCardState(choice.isChecked());
+                if (!list.selected.remove(row.entry.id)) list.selected.add(row.entry.id);
+                boolean nowSelected = list.selected.contains(row.entry.id);
+                setCardState(nowSelected);
+                choice.setChecked(nowSelected);
                 list.refreshSelection();
-            });
-            editArea.setContentDescription("编辑规则 · " + row.appName + " · " + row.packageName + " · " + details);
-            editArea.setOnClickListener(view -> {
+            };
+            setOnClickListener(toggleSelection);
+            choice.setOnClickListener(toggleSelection);
+            pencil.setContentDescription("编辑规则 · " + row.appName + " · " + row.packageName);
+            pencil.setOnClickListener(view -> {
                 if (window == list.page) edit(list.listing.baseline, row);
             });
         }

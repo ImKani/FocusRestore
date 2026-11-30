@@ -182,7 +182,7 @@ final class IslandRulePackReviewUi {
             super(IslandRulePackReviewUi.this.activity);
             setOrientation(VERTICAL);
             setSaveFromParentEnabled(false);
-            setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
+            setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
             int padding = activity.dp(12);
             setPadding(padding, padding, padding, padding);
             replace.setSaveEnabled(false);

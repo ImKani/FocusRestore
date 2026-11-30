@@ -83,7 +83,7 @@ final class IslandRuleOrderUi {
         }
         labels.addView(detail);
         LinearLayout card = SettingsSortRows.card(activity, labels);
-        if (fieldUi != null) card.setBackground(fieldUi.fieldSurface(true, 18));
+        if (fieldUi != null) card.setBackground(fieldUi.fieldSurface(true, 12));
         String label = fieldUi == null ? title : name + "，" + title;
         card.setContentDescription(label + "，" + path.path + "，第 " + (position + 1) + " 位");
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);

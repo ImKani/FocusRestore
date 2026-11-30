@@ -44,6 +44,7 @@ public class IslandRuleManagerListTest {
         IslandRuleManagerUi.Row a = rows.get(0), b = rows.get(1), c = rows.get(2);
         assertEquals(Arrays.asList(b, c, a), IslandRuleManagerUi.visibleRows(rows, "", ALL, SAVED));
         assertEquals(Arrays.asList(b, a, c), IslandRuleManagerUi.visibleRows(rows, "", ALL, APP));
+        assertEquals(Arrays.asList(c, a, b), IslandRuleManagerUi.visibleRows(rows, "", ALL, APP, true));
         assertEquals(Arrays.asList(b, c, a), IslandRuleManagerUi.visibleRows(rows, "", ALL, STATE));
         assertEquals(Arrays.asList(a, b, c), rows);
         assertEquals(0, a.entry.order);

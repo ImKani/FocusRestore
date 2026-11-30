@@ -79,7 +79,7 @@ final class IslandRuleFieldsUi {
         // 预览采用独立的视觉卡片，示例正文和状态提示不再与字段清单混在一起。
         LinearLayout previewCard = ui.column();
         previewCard.setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12));
-        previewCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 16));
+        previewCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
         TextView previewLabel = ui.secondary("实时正文预览", 12);
         previewLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         previewCard.addView(previewLabel, ui.spaced(5));
@@ -100,7 +100,7 @@ final class IslandRuleFieldsUi {
         // 正文排序区单独成卡，顶部集中显示数量和操作说明。
         LinearLayout selectedCard = ui.column();
         selectedCard.setPadding(activity.dp(12), activity.dp(11), activity.dp(12), activity.dp(10));
-        selectedCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
+        selectedCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
         LinearLayout selectedHeader = new LinearLayout(activity);
         selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView selectedTitle = ui.heading("正文顺序", 15);
@@ -139,7 +139,7 @@ final class IslandRuleFieldsUi {
             if (paths == null || paths.isEmpty()) continue;
             LinearLayout groupCard = ui.column();
             groupCard.setPadding(activity.dp(11), activity.dp(9), activity.dp(11), activity.dp(9));
-            groupCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
+            groupCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
             TextView groupTitle = ui.heading(group.label, 12);
             groupTitle.setTextColor(activity.COLOR_TEXT_SECONDARY);
             groupCard.addView(groupTitle, ui.spaced(7));
@@ -201,7 +201,7 @@ final class IslandRuleFieldsUi {
         int stroke = checked ? activity.COLOR_PRIMARY : Color.argb(36,
                 Color.red(activity.COLOR_TEXT_SECONDARY), Color.green(activity.COLOR_TEXT_SECONDARY),
                 Color.blue(activity.COLOR_TEXT_SECONDARY));
-        GradientDrawable shape = (GradientDrawable) activity.roundedBg(surface, 10);
+        GradientDrawable shape = (GradientDrawable) activity.roundedBg(surface, 12);
         shape.setStroke(activity.dp(checked ? 2 : 1), stroke);
         chip.setButtonDrawable(null);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -216,7 +216,7 @@ final class IslandRuleFieldsUi {
         chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
         chip.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
-                shape, activity.roundedBg(Color.WHITE, 10)));
+                shape, activity.roundedBg(Color.WHITE, 12)));
         chip.setAlpha(enabled ? 1f : 0.55f);
     }
 

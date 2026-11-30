@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+ SPDX-License-Identifier: GPL-3.0-only
+ Copyright (C) ImKani. Project: FocusRestore
+ Source: https://github.com/ImKani/FocusRestore
+ 图形来源：本项目按几何形状独立绘制，未复制第三方图标资源。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4,5h7M4,12h7M4,19h3M18,4v15M14,8l4,-4 4,4" />
+</vector>
