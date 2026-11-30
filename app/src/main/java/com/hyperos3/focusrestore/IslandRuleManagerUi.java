@@ -280,12 +280,12 @@ final class IslandRuleManagerUi {
         DisplayOrder sort = DisplayOrder.SAVED;
         boolean descending = true;
         ListPopupWindow popup;
-        final Button filterButton = ui.tonal(R.drawable.ic_rule_filter, filter.label, this::filterMenu);
+        final Button filterButton = ui.tonal(filter.label, this::filterMenu);
         final Button sortButton = ui.tonal(sort.label, this::sortMenu);
         final android.widget.ImageButton sortDirection = ui.glyphButton(R.drawable.ic_rule_sort, "切换排序方向", this::toggleDirection);
         final Button selectAll = ui.tonal(R.drawable.ic_rule_select_all, "全选", this::selectAll);
         final Button invert = ui.tonal(R.drawable.ic_rule_invert, "反选", this::invertSelection);
-        final Button clear = ui.tonal(R.drawable.ic_rule_clear_box, "清除", this::clearSelection);
+        final Button reload = ui.tonal(R.drawable.ic_rule_refresh, "刷新", this::reloadListing);
         final Button enable = ui.tonal(R.drawable.ic_rule_enable, "启用", () -> apply(BatchAction.ENABLE));
         final Button disable = ui.tonal(R.drawable.ic_rule_disable, "停用", () -> apply(BatchAction.DISABLE));
         final Button delete = ui.danger(R.drawable.ic_rule_delete, "删除", () -> apply(BatchAction.DELETE));
@@ -327,19 +327,33 @@ final class IslandRuleManagerUi {
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             page.body.addView(search, ui.spaced(8));
 
-            SettingsFlowLayout tools = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
-            tools.addView(filterButton);
+            LinearLayout criteria = new LinearLayout(activity);
+            criteria.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout filterControl = new LinearLayout(activity);
+            filterControl.setGravity(Gravity.CENTER_VERTICAL);
+            filterControl.addView(ui.glyph(R.drawable.ic_rule_filter, 32, 16, activity.COLOR_TEXT_SECONDARY),
+                    new LinearLayout.LayoutParams(activity.dp(32), activity.dp(40)));
+            filterButton.setPadding(activity.dp(6), 0, activity.dp(8), 0);
+            filterControl.addView(filterButton, new LinearLayout.LayoutParams(0, -2, 1f));
+            criteria.addView(filterControl, new LinearLayout.LayoutParams(0, activity.dp(44), 1f));
+
             LinearLayout sortControl = new LinearLayout(activity);
             sortControl.setGravity(Gravity.CENTER_VERTICAL);
+            sortButton.setPadding(activity.dp(6), 0, activity.dp(2), 0);
+            sortControl.addView(sortButton, new LinearLayout.LayoutParams(0, -2, 1f));
             sortControl.addView(sortDirection, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(40)));
-            LinearLayout.LayoutParams sortTextParams = new LinearLayout.LayoutParams(-2, -2);
-            sortTextParams.leftMargin = activity.dp(8);
-            sortControl.addView(sortButton, sortTextParams);
-            tools.addView(sortControl);
-            tools.addView(selectAll);
-            tools.addView(invert);
-            tools.addView(clear);
-            page.body.addView(tools, ui.spaced(8));
+            LinearLayout.LayoutParams sortParams = new LinearLayout.LayoutParams(0, activity.dp(44), 1f);
+            sortParams.leftMargin = activity.dp(12);
+            criteria.addView(sortControl, sortParams);
+            page.body.addView(criteria, ui.spaced(4));
+
+            LinearLayout toolbarActions = new LinearLayout(activity);
+            toolbarActions.setGravity(Gravity.CENTER_VERTICAL);
+            toolbarActions.setWeightSum(3f);
+            toolbarActions.addView(invert, new LinearLayout.LayoutParams(0, -2, 1f));
+            toolbarActions.addView(selectAll, new LinearLayout.LayoutParams(0, -2, 1f));
+            toolbarActions.addView(reload, new LinearLayout.LayoutParams(0, -2, 1f));
+            page.body.addView(toolbarActions, ui.spaced(8));
 
             items.setSaveEnabled(false);
             items.setItemsCanFocus(true);
@@ -410,7 +424,18 @@ final class IslandRuleManagerUi {
                 else canEnable = true;
             }
             boolean allVisibleSelected = !visible.isEmpty() && visibleSelected == visible.size();
-            selectAll.setText(allVisibleSelected ? "取消全选" : "全选");
+            selectAll.setText(allVisibleSelected ? "清除" : "全选");
+            android.graphics.drawable.Drawable icon = activity.getDrawable(allVisibleSelected
+                    ? R.drawable.ic_rule_clear_box : R.drawable.ic_rule_select_all);
+            if (icon != null) {
+                icon = icon.mutate();
+                int iconSize = activity.dp(16);
+                icon.setBounds(0, 0, iconSize, iconSize);
+                icon.setTint(activity.COLOR_TEXT_PRIMARY);
+                selectAll.setCompoundDrawablesRelative(icon, null, null, null);
+                selectAll.setCompoundDrawablePadding(activity.dp(6));
+            }
+            selectAll.setContentDescription(allVisibleSelected ? "清除当前结果选择" : "全选当前结果");
             IslandRuleEditorUi.setActionEnabled(selectAll, !visible.isEmpty());
             IslandRuleEditorUi.setActionEnabled(invert, !visible.isEmpty());
             IslandRuleEditorUi.setActionEnabled(enable, canEnable);
@@ -429,10 +454,8 @@ final class IslandRuleManagerUi {
             for (Row row : visible) {
                 if (!selected.contains(row.entry.id)) { allSelected = false; break; }
             }
-            for (Row row : visible) {
-                if (allSelected) selected.remove(row.entry.id);
-                else selected.add(row.entry.id);
-            }
+            for (Row row : visible) if (allSelected) selected.remove(row.entry.id);
+            else selected.add(row.entry.id);
             adapter.notifyDataSetChanged();
             refreshSelection();
         }
@@ -452,6 +475,10 @@ final class IslandRuleManagerUi {
         void toggleDirection() {
             descending = !descending;
             refresh(true);
+        }
+
+        void reloadListing() {
+            if (window == page) open();
         }
 
         void sortMenu() {
@@ -539,7 +566,7 @@ final class IslandRuleManagerUi {
         RuleItem() {
             super(activity);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPaddingRelative(activity.dp(5), activity.dp(5), activity.dp(5), activity.dp(5));
+            setPaddingRelative(activity.dp(4), activity.dp(5), activity.dp(4), activity.dp(5));
             setMinimumHeight(activity.dp(78));
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
             setClipToOutline(true);
@@ -553,7 +580,7 @@ final class IslandRuleManagerUi {
             choice.setButtonTintList(new ColorStateList(new int[][] {
                     new int[] {android.R.attr.state_checked}, new int[0]},
                     new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
-            addView(choice, new LinearLayout.LayoutParams(activity.dp(48), -2));
+            addView(choice, new LinearLayout.LayoutParams(activity.dp(40), -2));
 
             // 行主体负责批量选择，铅笔按钮单独进入编辑。
             editArea.setGravity(Gravity.CENTER_VERTICAL);
@@ -588,8 +615,7 @@ final class IslandRuleManagerUi {
         }
 
         private void setCardState(boolean selected) {
-            int surface = selected ? mixColor(activity.COLOR_SURFACE, activity.COLOR_PRIMARY, 0.10f)
-                    : activity.COLOR_SURFACE;
+            int surface = selected ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE;
             setBackground(activity.roundedBg(surface, 12));
             editArea.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),

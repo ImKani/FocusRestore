@@ -79,7 +79,7 @@ final class IslandRuleFieldsUi {
         // 预览采用独立的视觉卡片，示例正文和状态提示不再与字段清单混在一起。
         LinearLayout previewCard = ui.column();
         previewCard.setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12));
-        previewCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
+        previewCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 16));
         TextView previewLabel = ui.secondary("实时正文预览", 12);
         previewLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         previewCard.addView(previewLabel, ui.spaced(5));
@@ -100,7 +100,7 @@ final class IslandRuleFieldsUi {
         // 正文排序区单独成卡，顶部集中显示数量和操作说明。
         LinearLayout selectedCard = ui.column();
         selectedCard.setPadding(activity.dp(12), activity.dp(11), activity.dp(12), activity.dp(10));
-        selectedCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
+        selectedCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
         LinearLayout selectedHeader = new LinearLayout(activity);
         selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView selectedTitle = ui.heading("正文顺序", 15);
@@ -139,7 +139,7 @@ final class IslandRuleFieldsUi {
             if (paths == null || paths.isEmpty()) continue;
             LinearLayout groupCard = ui.column();
             groupCard.setPadding(activity.dp(11), activity.dp(9), activity.dp(11), activity.dp(9));
-            groupCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
+            groupCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
             TextView groupTitle = ui.heading(group.label, 12);
             groupTitle.setTextColor(activity.COLOR_TEXT_SECONDARY);
             groupCard.addView(groupTitle, ui.spaced(7));
@@ -195,37 +195,23 @@ final class IslandRuleFieldsUi {
     }
 
     private void styleChoice(CheckBox chip, SettingsActivity activity, boolean checked, boolean enabled) {
-        int surface = checked
-                ? mixColor(activity.COLOR_SURFACE_HIGH, activity.COLOR_PRIMARY, 0.16f)
-                : activity.COLOR_SURFACE_HIGH;
-        int stroke = checked ? activity.COLOR_PRIMARY : Color.argb(36,
-                Color.red(activity.COLOR_TEXT_SECONDARY), Color.green(activity.COLOR_TEXT_SECONDARY),
-                Color.blue(activity.COLOR_TEXT_SECONDARY));
+        int surface = checked ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH;
         GradientDrawable shape = (GradientDrawable) activity.roundedBg(surface, 12);
-        shape.setStroke(activity.dp(checked ? 2 : 1), stroke);
         chip.setButtonDrawable(null);
         chip.setGravity(Gravity.CENTER_VERTICAL);
         chip.setMinHeight(activity.dp(40));
-        chip.setPaddingRelative(activity.dp(11), activity.dp(7), activity.dp(11), activity.dp(7));
-        chip.setTextSize(12.5f);
+        chip.setPaddingRelative(activity.dp(12), 0, activity.dp(12), 0);
+        chip.setTextSize(14);
         chip.setTextColor(enabled
-                ? (checked ? activity.COLOR_PRIMARY : activity.COLOR_TEXT_PRIMARY)
+                ? activity.COLOR_TEXT_PRIMARY
                 : activity.COLOR_TEXT_SECONDARY);
-        chip.setTypeface(Typeface.DEFAULT, checked ? Typeface.BOLD : Typeface.NORMAL);
-        chip.setMaxLines(2);
+        chip.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+        chip.setMaxLines(1);
         chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
         chip.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
                 shape, activity.roundedBg(Color.WHITE, 12)));
         chip.setAlpha(enabled ? 1f : 0.55f);
-    }
-
-    private int mixColor(int base, int tint, float amount) {
-        float a = Math.max(0f, Math.min(1f, amount));
-        return Color.rgb(
-                Math.round(Color.red(base) * (1f - a) + Color.red(tint) * a),
-                Math.round(Color.green(base) * (1f - a) + Color.green(tint) * a),
-                Math.round(Color.blue(base) * (1f - a) + Color.blue(tint) * a));
     }
 
     private boolean change(BooleanSupplier edit) {

@@ -385,8 +385,7 @@ final class IslandRuleEditorUi {
 
     android.graphics.drawable.GradientDrawable fieldSurface(boolean used, int radius) {
         android.graphics.drawable.GradientDrawable fill = (android.graphics.drawable.GradientDrawable)
-                activity.roundedBg(used ? activity.COLOR_SURFACE_HIGH : activity.COLOR_SURFACE, radius);
-        fill.setStroke(dp(1), used ? activity.COLOR_PRIMARY : activity.COLOR_DIVIDER);
+                activity.roundedBg(used ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH, radius);
         return fill;
     }
 

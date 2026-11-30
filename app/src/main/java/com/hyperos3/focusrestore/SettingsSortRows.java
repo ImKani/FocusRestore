@@ -71,8 +71,8 @@ final class SettingsSortRows implements View.OnTouchListener, View.OnAttachState
     static LinearLayout card(SettingsActivity activity, View label) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(activity.dp(14), activity.dp(8), activity.dp(14), activity.dp(8));
-        row.setMinimumHeight(activity.dp(48));
+        row.setPadding(activity.dp(14), 0, activity.dp(14), 0);
+        row.setMinimumHeight(activity.dp(40));
         row.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));

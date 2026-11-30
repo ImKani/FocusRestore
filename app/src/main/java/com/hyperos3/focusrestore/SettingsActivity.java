@@ -179,7 +179,7 @@ public final class SettingsActivity extends Activity {
     private int currentPage;
 
     int COLOR_PRIMARY = 0xFF3E5F7A;
-    private int COLOR_PRIMARY_LIGHT = 0xFFC7DCEB;
+    int COLOR_PRIMARY_LIGHT = 0xFFC7DCEB;
     int COLOR_BACKGROUND = 0xFFF2F5F8;
     int COLOR_TEXT_PRIMARY = 0xFF191C1E;
     int COLOR_TEXT_SECONDARY = 0xFF42474B;
@@ -371,13 +371,13 @@ public final class SettingsActivity extends Activity {
     private int dialogAppFilter;
     private Button dialogSelectAllButton;
     private Button dialogInvertButton;
-    private Button dialogClearButton;
     private Button dialogSortDirectionButton;
     private ListPopupWindow dialogChoicePopup;
     private TextView dialogEmptyView;
     private boolean dialogAppsLoaded;
     private boolean dialogDirectionDescending = true;
     private int dialogAppSort;
+    private long dialogListRefreshGeneration;
     private static final String APP_CACHE_SEPARATOR = "\u001e";
     private final Map<String, String> appLabels = new java.util.HashMap<>();
 
@@ -3365,20 +3365,23 @@ public final class SettingsActivity extends Activity {
         root.addView(searchBox, matchWrap(dp(6)));
 
         LinearLayout options = new LinearLayout(this);
-        options.setGravity(Gravity.CENTER_VERTICAL);
+        options.setOrientation(LinearLayout.VERTICAL);
         dialogDirectionDescending = false;
         dialogAppSort = 0;
         dialogAppFilter = 0;
         LinearLayout filterControl = new LinearLayout(this);
         filterControl.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout filterIconBox = new FrameLayout(this);
         ImageView filterIcon = new ImageView(this);
         filterIcon.setImageResource(R.drawable.ic_rule_filter);
         filterIcon.setImageTintList(ColorStateList.valueOf(COLOR_TEXT_SECONDARY));
         filterIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        filterControl.addView(filterIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        filterIconBox.addView(filterIcon,
+                new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        filterControl.addView(filterIconBox, new LinearLayout.LayoutParams(dp(40), dp(40)));
         filterControl.setBackground(roundedBg(COLOR_SURFACE_HIGH, 10));
         dialogFilterButton = new Button(this);
-        dialogFilterButton.setText("用户应用");
+        dialogFilterButton.setText("用户应用+已启用");
         dialogFilterButton.setAllCaps(false);
         dialogFilterButton.setTextSize(14);
         dialogFilterButton.setTextColor(COLOR_TEXT_PRIMARY);
@@ -3386,14 +3389,16 @@ public final class SettingsActivity extends Activity {
         dialogFilterButton.setBackgroundColor(Color.TRANSPARENT);
         dialogFilterButton.setPadding(dp(6), 0, dp(8), 0);
         dialogFilterButton.setOnClickListener(view -> showPackagePickerChoices(dialogFilterButton,
-                new String[] {"用户应用", "系统应用", "全部应用"}, dialogAppFilter, position -> {
+                new String[] {"用户应用+已启用", "用户应用", "系统应用", "全部应用"}, dialogAppFilter, position -> {
                     dialogAppFilter = position;
-                    dialogFilterButton.setText(new String[] {"用户应用", "系统应用", "全部应用"}[position]);
+                    dialogFilterButton.setText(new String[] {"用户应用+已启用", "用户应用", "系统应用", "全部应用"}[position]);
                     filterDialogApps();
                 }));
         filterControl.addView(dialogFilterButton,
                 new LinearLayout.LayoutParams(0, dp(44), 1f));
-        options.addView(filterControl, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout criteria = new LinearLayout(this);
+        criteria.setGravity(Gravity.CENTER_VERTICAL);
+        criteria.addView(filterControl, new LinearLayout.LayoutParams(0, dp(44), 1f));
         LinearLayout sortControl = new LinearLayout(this);
         sortControl.setGravity(Gravity.CENTER_VERTICAL);
         sortControl.setBackground(roundedBg(COLOR_SURFACE_HIGH, 10));
@@ -3404,40 +3409,37 @@ public final class SettingsActivity extends Activity {
         });
         dialogSortDirectionButton = direction;
         directionLabelUpdate();
-        direction.setBackgroundColor(Color.TRANSPARENT);
-        sortControl.addView(direction, new LinearLayout.LayoutParams(dp(40), dp(44)));
+        direction.setBackground(roundedBg(nightMode ? 0xFF20272C : 0xFFF7FAFC, 10));
         dialogSortButton = new Button(this);
         dialogSortButton.setText("应用名");
         dialogSortButton.setAllCaps(false);
         dialogSortButton.setTextSize(14);
         dialogSortButton.setTextColor(COLOR_TEXT_PRIMARY);
         dialogSortButton.setBackgroundColor(Color.TRANSPARENT);
+        dialogSortButton.setPadding(dp(6), 0, dp(2), 0);
         dialogSortButton.setOnClickListener(view -> showPackagePickerChoices(dialogSortButton,
                 new String[] {"应用名", "包名"}, dialogAppSort, position -> {
                     dialogAppSort = position;
                     dialogSortButton.setText(position == 0 ? "应用名" : "包名");
                     filterDialogApps();
                 }));
-        LinearLayout.LayoutParams sortLabelParams = new LinearLayout.LayoutParams(-2, dp(44));
-        sortLabelParams.leftMargin = dp(8);
+        LinearLayout.LayoutParams sortLabelParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
         sortControl.addView(dialogSortButton, sortLabelParams);
-        LinearLayout.LayoutParams sortControlParams = new LinearLayout.LayoutParams(-2, dp(44));
-        sortControlParams.leftMargin = dp(8);
-        options.addView(sortControl, sortControlParams);
-        Button refresh = iconOnlyButton(R.drawable.ic_rule_refresh, "刷新应用列表", this::loadDialogApps);
-        refresh.setBackgroundColor(Color.TRANSPARENT);
-        options.addView(refresh, new LinearLayout.LayoutParams(dp(40), dp(44)));
-        root.addView(options, matchWrap(dp(4)));
-
-        LinearLayout selectionTools = new LinearLayout(this);
-        selectionTools.setGravity(Gravity.CENTER_VERTICAL);
-        dialogSelectAllButton = textIconButton(R.drawable.ic_rule_select_all, "全选", this::selectVisibleDialogApps);
+        sortControl.addView(direction, new LinearLayout.LayoutParams(dp(40), dp(44)));
+        LinearLayout.LayoutParams sortControlParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        sortControlParams.leftMargin = dp(12);
+        criteria.addView(sortControl, sortControlParams);
+        options.addView(criteria, matchWrap(dp(4)));
+        Button refresh = textIconButton(R.drawable.ic_rule_refresh, "刷新", this::loadDialogApps);
+        dialogSelectAllButton = textIconButton(R.drawable.ic_rule_select_all, "全选", this::toggleVisibleDialogSelection);
         dialogInvertButton = textIconButton(R.drawable.ic_rule_invert, "反选", this::invertVisibleDialogApps);
-        dialogClearButton = textIconButton(R.drawable.ic_rule_clear_box, "清除", this::clearVisibleDialogApps);
-        selectionTools.addView(dialogSelectAllButton, new LinearLayout.LayoutParams(-2, dp(40)));
-        selectionTools.addView(dialogInvertButton, new LinearLayout.LayoutParams(-2, dp(40)));
-        selectionTools.addView(dialogClearButton, new LinearLayout.LayoutParams(-2, dp(40)));
-        root.addView(selectionTools, matchWrap(dp(4)));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(dialogInvertButton, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        actions.addView(dialogSelectAllButton, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        actions.addView(refresh, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        options.addView(actions, matchWrap(dp(4)));
+        root.addView(options, matchWrap(dp(4)));
 
         dialogListView = new ListView(this);
         dialogListView.setDivider(new ColorDrawable(COLOR_SURFACE_HIGH));
@@ -3493,12 +3495,12 @@ public final class SettingsActivity extends Activity {
         dialogSortButton = null;
         dialogSelectAllButton = null;
         dialogInvertButton = null;
-        dialogClearButton = null;
         dialogSortDirectionButton = null;
         if (dialogChoicePopup != null) dialogChoicePopup.dismiss();
         dialogChoicePopup = null;
         dialogEmptyView = null;
         dialogAppsLoaded = false;
+        dialogListRefreshGeneration++;
     }
 
     private void loadDialogApps() {
@@ -3514,7 +3516,7 @@ public final class SettingsActivity extends Activity {
             }
         }
         dialogAppsLoaded = true;
-        filterDialogApps();
+        filterDialogApps(false);
     }
 
     private List<ApplicationInfo> readCachedApps() {
@@ -3531,6 +3533,7 @@ public final class SettingsActivity extends Activity {
                 app.packageName = fields[0];
                 app.name = fields[1];
                 app.flags = Integer.parseInt(fields[2]);
+                app.enabled = fields.length < 4 || Boolean.parseBoolean(fields[3]);
                 appLabels.put(app.packageName, fields[1]);
                 result.add(app);
             } catch (Throwable ignored) {
@@ -3547,19 +3550,31 @@ public final class SettingsActivity extends Activity {
                     .replace(APP_CACHE_SEPARATOR, " ").replace('\n', ' ').replace('\r', ' ');
             if (result.length() > 0) result.append('\n');
             result.append(app.packageName).append(APP_CACHE_SEPARATOR)
-                    .append(label).append(APP_CACHE_SEPARATOR).append(app.flags);
+                    .append(label).append(APP_CACHE_SEPARATOR).append(app.flags)
+                    .append(APP_CACHE_SEPARATOR).append(app.enabled);
         }
         return result.toString();
     }
 
     private void filterDialogApps() {
+        filterDialogApps(true);
+    }
+
+    private void filterDialogApps(boolean preserveScroll) {
         if (!dialogAppsLoaded || dialogAdapter == null) return;
+        final ListView list = dialogListView;
+        final long refreshGeneration = ++dialogListRefreshGeneration;
+        final int firstVisible = preserveScroll && list != null ? list.getFirstVisiblePosition() : 0;
+        View firstChild = preserveScroll && list != null ? list.getChildAt(0) : null;
+        final int firstChildTop = firstChild == null ? 0 : firstChild.getTop();
         String query = dialogSearchInput == null ? "" : dialogSearchInput.getText().toString().toLowerCase(Locale.ROOT).trim();
         dialogVisibleApps = new ArrayList<>();
         for (ApplicationInfo app : dialogAllApps) {
             boolean system = (app.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
-            if ((dialogAppFilter == 0 && system)
-                    || (dialogAppFilter == 1 && !system)) continue;
+            boolean allowedByType = dialogAppFilter == 0 ? (!system || dialogSelectedPackages.contains(app.packageName))
+                    : dialogAppFilter == 1 ? !system
+                    : dialogAppFilter == 2 ? system : true;
+            if (!allowedByType) continue;
             String label = appLabels.get(app.packageName);
             if (label == null) {
                 label = String.valueOf(app.loadLabel(getPackageManager()));
@@ -3584,11 +3599,31 @@ public final class SettingsActivity extends Activity {
         dialogAdapter.notifyDataSetChanged();
         boolean empty = dialogVisibleApps.isEmpty();
         dialogListView.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (preserveScroll && !empty && list != null) {
+            list.post(() -> {
+                if (dialogListView == list && dialogListRefreshGeneration == refreshGeneration
+                        && dialogAppsLoaded && !dialogVisibleApps.isEmpty()) {
+                    list.setSelectionFromTop(Math.min(firstVisible, dialogVisibleApps.size() - 1), firstChildTop);
+                }
+            });
+        }
         dialogEmptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (empty) dialogEmptyView.setText(dialogAppsLoaded ? "没有找到匹配的应用" : "尚未加载应用，请点击“刷新”");
         if (dialogSelectAllButton != null) dialogSelectAllButton.setEnabled(!empty);
         if (dialogInvertButton != null) dialogInvertButton.setEnabled(!empty);
-        if (dialogClearButton != null) dialogClearButton.setEnabled(!empty);
+        if (dialogSelectAllButton != null) {
+            boolean allVisibleSelected = !empty;
+            for (ApplicationInfo app : dialogVisibleApps) {
+                if (!dialogSelectedPackages.contains(app.packageName)) {
+                    allVisibleSelected = false;
+                    break;
+                }
+            }
+            dialogSelectAllButton.setText(allVisibleSelected ? "清除" : "全选");
+            setButtonIcon(dialogSelectAllButton, allVisibleSelected
+                    ? R.drawable.ic_rule_clear_box : R.drawable.ic_rule_select_all);
+            dialogSelectAllButton.setContentDescription(allVisibleSelected ? "清除当前结果选择" : "全选当前结果");
+        }
     }
 
     private void directionLabelUpdate() {
@@ -3628,6 +3663,19 @@ public final class SettingsActivity extends Activity {
             showFeedback("最多选择 " + InputLimits.MAX_FORCE_PACKAGES + " 个应用");
         }
         filterDialogApps();
+    }
+
+    private void toggleVisibleDialogSelection() {
+        if (dialogSelectedPackages == null || dialogVisibleApps.isEmpty()) return;
+        boolean allVisibleSelected = true;
+        for (ApplicationInfo app : dialogVisibleApps) {
+            if (!dialogSelectedPackages.contains(app.packageName)) {
+                allVisibleSelected = false;
+                break;
+            }
+        }
+        if (allVisibleSelected) clearVisibleDialogApps();
+        else selectVisibleDialogApps();
     }
 
     private void invertVisibleDialogApps() {
@@ -3679,7 +3727,7 @@ public final class SettingsActivity extends Activity {
         android.graphics.drawable.Drawable icon = getDrawable(resource);
         if (icon == null) return;
         icon = icon.mutate();
-        int size = dp(18);
+        int size = dp(16);
         icon.setBounds(0, 0, size, size);
         icon.setTint(COLOR_TEXT_SECONDARY);
         button.setCompoundDrawables(icon, null, null, null);
@@ -3706,6 +3754,7 @@ public final class SettingsActivity extends Activity {
                 row = new LinearLayout(SettingsActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPaddingRelative(dp(4), 0, dp(4), 0);
                 choice = new CheckBox(SettingsActivity.this);
                 choice.setClickable(false);
                 choice.setFocusable(false);
@@ -3714,10 +3763,10 @@ public final class SettingsActivity extends Activity {
                 choice.setButtonTintList(new ColorStateList(new int[][] {
                         new int[] {android.R.attr.state_checked}, new int[0]},
                         new int[] {COLOR_PRIMARY, COLOR_TEXT_SECONDARY}));
-                row.addView(choice, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                row.addView(choice, new LinearLayout.LayoutParams(dp(40), dp(48)));
                 LinearLayout textBox = new LinearLayout(SettingsActivity.this);
                 textBox.setOrientation(LinearLayout.VERTICAL);
-                textBox.setPadding(dp(8), dp(8), dp(12), dp(8));
+                textBox.setPadding(dp(4), dp(8), dp(12), dp(8));
                 name = text("", 15, COLOR_TEXT_PRIMARY);
                 name.setTypeface(name.getTypeface(), Typeface.BOLD);
                 packageName = text("", 12, COLOR_TEXT_SECONDARY);

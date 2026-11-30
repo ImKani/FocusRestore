@@ -27,7 +27,7 @@ final class IslandRuleOrderUi {
         List<IslandRulePaths.Entry> items = new ArrayList<>(order);
         BiConsumer<Integer, Integer> reorder = (from, to) -> move.accept(items.get(from), to);
         for (int i = 0; i < items.size(); i++) {
-            LinearLayout card = addCard(activity, parent, items.get(i), example, i, null);
+            LinearLayout card = addCard(activity, parent, items.get(i), example, i, null, false);
             SettingsSortRows.accessibleMoves(card, i, items.size(), reorder);
         }
         parent.setTag(new SettingsSortRows(activity, parent, reorder));
@@ -43,7 +43,7 @@ final class IslandRuleOrderUi {
         List<IslandRulePaths.Entry> items = new ArrayList<>(order);
         for (int i = 0; i < items.size(); i++) {
             IslandRulePaths.Entry path = items.get(i);
-            LinearLayout card = addCard(activity, parent, path, example, i, ui);
+            LinearLayout card = addCard(activity, parent, path, example, i, ui, checked.contains(path));
             CheckBox check = ui.batchFieldCheck(card.getContentDescription().toString());
             check.setChecked(checked.contains(path));
             check.setOnClickListener(view -> toggle.accept(path, check.isChecked()));
@@ -66,24 +66,20 @@ final class IslandRuleOrderUi {
 
     private static LinearLayout addCard(SettingsActivity activity, LinearLayout parent,
             IslandRulePaths.Entry path, Function<IslandRulePaths.Entry, String> example, int position,
-            IslandRuleEditorUi fieldUi) {
+            IslandRuleEditorUi fieldUi, boolean selected) {
         String value = example.apply(path);
         String title = TextUtils.isEmpty(value) ? "无示例文字" : value;
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         String name = fieldUi == null ? title : IslandRuleEditorUi.fieldName(path);
-        TextView primary = activity.text(name, 15, activity.COLOR_TEXT_PRIMARY);
-        primary.setMaxLines(2);
+        TextView primary = activity.text(fieldUi == null ? title + " · " + path.path
+                : name + " · " + title, 14, activity.COLOR_TEXT_PRIMARY);
+        primary.setSingleLine(true);
         primary.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(primary);
-        TextView detail = activity.text(fieldUi == null ? path.path : title, 12, activity.COLOR_TEXT_SECONDARY);
-        if (fieldUi != null) {
-            detail.setMaxLines(2);
-            detail.setEllipsize(TextUtils.TruncateAt.END);
-        }
-        labels.addView(detail);
         LinearLayout card = SettingsSortRows.card(activity, labels);
-        if (fieldUi != null) card.setBackground(fieldUi.fieldSurface(true, 12));
+        card.setBackground(activity.roundedBg(selected
+                ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH, 12));
         String label = fieldUi == null ? title : name + "，" + title;
         card.setContentDescription(label + "，" + path.path + "，第 " + (position + 1) + " 位");
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
@@ -91,4 +87,5 @@ final class IslandRuleOrderUi {
         parent.addView(card, params);
         return card;
     }
+
 }
