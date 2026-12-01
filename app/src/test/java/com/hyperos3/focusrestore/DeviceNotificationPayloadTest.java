@@ -20,6 +20,31 @@ public class DeviceNotificationPayloadTest {
     }
     private Map<String, Object> metadata() { return new HashMap<>(); }
 
+    @Test public void os4ModeAnimationsMapToNativePluginDrawables() {
+        assertEquals("miui_statusbar_silent_mode_on",
+                DeviceNotificationFocusPoster.deviceModeNativeName("silent_mode_on"));
+        assertEquals("miui_statuebar_silent_mode_off",
+                DeviceNotificationFocusPoster.deviceModeNativeName("silent_mode_off"));
+        assertEquals("miui_statusbar_dnd_mode_on",
+                DeviceNotificationFocusPoster.deviceModeNativeName("disturb_mode_on"));
+        assertEquals("miui_statusbar_dnd_mode_off",
+                DeviceNotificationFocusPoster.deviceModeNativeName("disturb_mode_off"));
+        assertNull(DeviceNotificationFocusPoster.deviceModeNativeName("charge"));
+        assertNull(DeviceNotificationFocusPoster.deviceModeNativeName(null));
+    }
+
+    @Test public void os4ModeAnimationsKeepProjectFallbackAliases() {
+        assertEquals("ic_device_silent_on",
+                DeviceNotificationFocusPoster.deviceModeFallbackName("silent_mode_on"));
+        assertEquals("ic_device_silent_off",
+                DeviceNotificationFocusPoster.deviceModeFallbackName("silent_mode_off"));
+        assertEquals("ic_device_dnd_on",
+                DeviceNotificationFocusPoster.deviceModeFallbackName("disturb_mode_on"));
+        assertEquals("ic_device_dnd_off",
+                DeviceNotificationFocusPoster.deviceModeFallbackName("disturb_mode_off"));
+        assertNull(DeviceNotificationFocusPoster.deviceModeFallbackName("charge"));
+    }
+
     @Test public void directModelPreservesBothSidesAndRightIcon() {
         DeviceNotificationPayload result = read(new Model("充电", "68%"), metadata(), true);
         assertEquals("充电 68%", result.text);

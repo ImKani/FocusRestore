@@ -10,7 +10,12 @@
  * 16.03.251211.r（source go/retraceme 517ab4bb…ce5979）与系统界面组件包 miui.systemui.plugin
  * 17.1.4.71.0 的资源表；分析记录见 Notes/analysis/0.25.0-构造焦点通知方案.md。
  * 上述 SystemUI / MIUI 资源及私有协议的具体版权所有者、许可未确认。
- * 投递包含诊断、图标安全降级与请求序号；OS4 plugin 图片契约仍待验证。
+ * OS4 K80u 插件 miui.systemui.plugin 18.3.2.22.0/code183022200 与 18.3.2.76.0/code183027600
+ * 含四个勿扰/静音 VectorDrawable：miui_statusbar_dnd_mode_on/res/wsL.xml、
+ * miui_statusbar_dnd_mode_off/res/d78.xml、miui_statusbar_silent_mode_on/res/y6B.xml、
+ * miui_statuebar_silent_mode_off/res/QcV.xml。样本由作者通过只读 MT MCP
+ * http://192.168.31.135:8787/mcp 提供；资源版权所有者为小米，具体许可未确认。
+ * 未复制 ROM 资源，本模块只按已核实名称动态查找原生矢量，失败时回退项目自有静态图标。
  */
 
 package com.hyperos3.focusrestore;
@@ -291,6 +296,10 @@ final class DeviceNotificationFocusPoster {
                 && !"svg".equalsIgnoreCase(format)) {
             diag("icon animation-fallback format=" + DebugText.preview(format)
                     + " source=" + DebugText.preview(sourcePackage));
+            Icon nativeIcon = nativeDeviceModeIcon(name, sourcePackage);
+            if (nativeIcon != null) return nativeIcon;
+            Icon modeIcon = deviceModeFallbackIcon(name);
+            if (modeIcon != null) return modeIcon;
             return chargingFallbackIcon();
         }
         String packageName = "android.miui".equals(sourcePackage) ? "android" : sourcePackage;
@@ -313,8 +322,77 @@ final class DeviceNotificationFocusPoster {
         }
         Bitmap bitmap = drawable == null ? null : rasterize(drawable);
         if (bitmap != null) return Icon.createWithBitmap(bitmap);
+        Icon modeIcon = deviceModeFallbackIcon(name);
+        if (modeIcon != null) return modeIcon;
         diag("icon fallback=framework-bitmap name=" + DebugText.preview(name));
         return chargingFallbackIcon();
+    }
+
+    private Icon deviceModeFallbackIcon(String name) {
+        String drawableName = deviceModeFallbackName(name);
+        if (drawableName == null) return null;
+        Drawable drawable = drawableFromPackage(BuildConfig.APPLICATION_ID, drawableName, "drawable");
+        Bitmap bitmap = drawable == null ? null : rasterize(drawable);
+        if (BuildConfig.DEBUG) diag("icon fallback=mode-static source=" + DebugText.preview(name)
+                + " drawable=" + drawableName + " resolved=" + (bitmap != null));
+        return bitmap == null ? null : Icon.createWithBitmap(bitmap);
+    }
+
+    private Icon nativeDeviceModeIcon(String name, String sourcePackage) {
+        String resourceName = deviceModeNativeName(name);
+        if (resourceName == null || !PLUGIN_PACKAGE.equals(sourcePackage)) return null;
+        Drawable drawable = drawableFromPackage(PLUGIN_PACKAGE, resourceName, "drawable");
+        if (drawable == null || !"android.graphics.drawable.VectorDrawable".equals(
+                drawable.getClass().getName())) {
+            if (BuildConfig.DEBUG) diag("icon native-static rejected name=" + resourceName
+                    + " drawable=" + (drawable == null ? "null" : drawable.getClass().getName()));
+            return null;
+        }
+        Bitmap bitmap = rasterize(drawable);
+        if (bitmap == null) return null;
+        if (BuildConfig.DEBUG) diag("icon native-static source=" + PLUGIN_PACKAGE
+                + " name=" + resourceName + " drawable=" + drawable.getClass().getName());
+        return Icon.createWithBitmap(bitmap);
+    }
+
+    static String deviceModeNativeName(String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "disturb_mode_on":
+            case "miui_statusbar_dnd_mode_on":
+                return "miui_statusbar_dnd_mode_on";
+            case "disturb_mode_off":
+            case "miui_statusbar_dnd_mode_off":
+                return "miui_statusbar_dnd_mode_off";
+            case "silent_mode_on":
+            case "miui_statusbar_silent_mode_on":
+                return "miui_statusbar_silent_mode_on";
+            case "silent_mode_off":
+            case "miui_statuebar_silent_mode_off":
+                return "miui_statuebar_silent_mode_off";
+            default:
+                return null;
+        }
+    }
+
+    static String deviceModeFallbackName(String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "silent_mode_on":
+            case "miui_statusbar_silent_mode_on":
+                return "ic_device_silent_on";
+            case "silent_mode_off":
+            case "miui_statuebar_silent_mode_off":
+                return "ic_device_silent_off";
+            case "disturb_mode_on":
+            case "miui_statusbar_dnd_mode_on":
+                return "ic_device_dnd_on";
+            case "disturb_mode_off":
+            case "miui_statusbar_dnd_mode_off":
+                return "ic_device_dnd_off";
+            default:
+                return null;
+        }
     }
 
     /** 框架位图也失败时由构造阶段 setSmallIcon(int) 保证有效的小图标。 */
