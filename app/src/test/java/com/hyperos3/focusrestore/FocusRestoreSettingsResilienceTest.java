@@ -112,10 +112,14 @@ public class FocusRestoreSettingsResilienceTest {
         FocusRestoreSettings defaults = FocusRestoreSettings.defaults();
         assertEquals(0, defaults.focusIconSizeDp);
         assertEquals(-1, defaults.focusIconTextGapDp);
+        assertFalse(defaults.showDesktopIcon);
+        assertFalse(defaults.useLegacyLogo);
         FocusRestoreSettings missingKeys = FocusRestoreSettings.fromPreferences(
                 snapshotPreferences(new HashMap<>()));
         assertEquals(0, missingKeys.focusIconSizeDp);
         assertEquals(-1, missingKeys.focusIconTextGapDp);
+        assertFalse(missingKeys.showDesktopIcon);
+        assertFalse(missingKeys.useLegacyLogo);
         assertEquals(8, FocusRestoreSettings.edit().focusIconSizeDp(8).build().focusIconSizeDp);
         assertEquals(-1, FocusRestoreSettings.normalizeFocusIconTextGapDp(-2));
         assertEquals(-1, FocusRestoreSettings.normalizeFocusIconTextGapDp(-1));
@@ -124,19 +128,26 @@ public class FocusRestoreSettingsResilienceTest {
         assertEquals(24, FocusRestoreSettings.normalizeFocusIconTextGapDp(25));
 
         FocusRestoreSettings configured = FocusRestoreSettings.edit()
-                .focusIconSizeDp(8).focusIconTextGapDp(13).build();
+                .focusIconSizeDp(8).focusIconTextGapDp(13)
+                .showDesktopIcon(true).useLegacyLogo(true).build();
         FocusRestoreSettings copied = FocusRestoreSettings.edit(configured).build();
         assertEquals(8, copied.focusIconSizeDp);
         assertEquals(13, copied.focusIconTextGapDp);
+        assertTrue(copied.showDesktopIcon);
+        assertTrue(copied.useLegacyLogo);
         assertTrue(configured.describe().contains("focusIconTextGapDp=13"));
 
         Map<String, Object> values = new HashMap<>();
         SharedPreferences preferences = writablePreferences(values);
         assertTrue(configured.save(preferences, 4L));
         assertEquals(13, values.get(FocusRestoreSettings.KEY_FOCUS_ICON_TEXT_GAP_DP));
+        assertEquals(true, values.get(FocusRestoreSettings.KEY_SHOW_DESKTOP_ICON));
+        assertEquals(true, values.get(FocusRestoreSettings.KEY_USE_LEGACY_LOGO));
         FocusRestoreSettings restored = FocusRestoreSettings.fromPreferences(preferences);
         assertEquals(8, restored.focusIconSizeDp);
         assertEquals(13, restored.focusIconTextGapDp);
+        assertTrue(restored.showDesktopIcon);
+        assertTrue(restored.useLegacyLogo);
     }
 
     @Test
