@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
-    <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="FocusRestore" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false">
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="FocusRestore" android:description="@string/module_description" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false">
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
@@ -44,9 +44,5 @@
             android:directBootAware="false"
             android:exported="true"
             android:grantUriPermissions="false" />
-        <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
-        <meta-data android:name="xposeddescription" android:value="恢复 HyperOS 3/4 的焦点通知状态栏显示" />
-        <meta-data android:name="xposedminversion" android:value="93" />
     </application>
 </manifest>

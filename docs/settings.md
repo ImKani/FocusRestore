@@ -265,3 +265,6 @@ OS4 媒体焦点跟随系统当前媒体卡片：首次出现或切换媒体时�
 | 导入后原有某些设置被重置 | 导入为覆盖操作，缺少字段会采用兼容默认值；需要时导回事先保存的完整备份。 |
 
 本文根据当前设置界面与配置实现整理；ROM 运行效果仍以实际设备为准。源码核对入口：[设置界面](../app/src/main/java/com/hyperos3/focusrestore/SettingsActivity.java)、[默认值与兼容读取](../app/src/main/java/com/hyperos3/focusrestore/FocusRestoreSettings.java)、[备份格式](../app/src/main/java/com/hyperos3/focusrestore/SettingsBackupCodec.java)。
+## 从旧版 Debug 迁移设置
+
+从 0.56.14 升级时，先安装旧 API 过渡版 0.56.15，并至少打开一次设置页。过渡版会自动把当前设置保存到应用私有快照，离开设置页时等待快照写入完成。随后安装 API 102 版本并打开设置。新版首次读取快照并保存到新设置存储；若新存储已有不同值，会询问恢复旧设置还是保留当前设置。规则库仍保留在原位置。完成后按设备平时的方式重启系统界面。已跳过过渡版且没有快照的设备仍需用已有设置备份恢复。

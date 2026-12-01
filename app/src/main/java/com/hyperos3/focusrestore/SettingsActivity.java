@@ -121,6 +121,8 @@ public final class SettingsActivity extends Activity {
     static final int DEFAULT_MARQUEE_DELAY_MS = FocusRestoreSettings.DEFAULT_MARQUEE_DELAY_MS;
 
     private static final Object STORE_WRITE_LOCK = new Object();
+    private FocusRestoreSettings legacyMigration;
+    private android.app.AlertDialog legacyMigrationDialog;
     private static long lastAllocatedGeneration;
 
     private SharedPreferences preferences;
@@ -397,7 +399,7 @@ public final class SettingsActivity extends Activity {
         configureSystemBars(getWindow());
         preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         hookPreferences = FocusRestoreSettings.hookPreferences(this);
-        reconcileSettingsStores();
+        if (!prepareLegacySettingsMigration()) reconcileSettingsStores();
         setContentView(createContent());
         loadSettings();
         if (savedInstanceState != null) {
@@ -430,10 +432,12 @@ public final class SettingsActivity extends Activity {
         rulePackUi.resume();
         islandCaptureUi.resume();
         maybeRequestArchiveAuthorization();
+        confirmLegacySettingsMigration();
     }
 
     @Override
     protected void onPause() {
+        if (legacyMigrationDialog != null) legacyMigrationDialog.dismiss();
         ruleImportUi.pause();
         rulePackUi.pause();
         islandCaptureUi.pause();
@@ -498,6 +502,83 @@ public final class SettingsActivity extends Activity {
         // 已确认的设置提交继续排空；文件 IO 的取消不撤销已经接受的设置保存。
         saveExecutor.shutdown();
         super.onDestroy();
+    }
+
+    private boolean prepareLegacySettingsMigration() {
+        if (!userUnlocked()) return false;
+        synchronized (STORE_WRITE_LOCK) {
+            try {
+                legacyMigration = LegacySettingsMigration.read(this);
+                if (legacyMigration == null) return false;
+                if (LegacySettingsMigration.conflicts(legacyMigration, preferences)
+                        || LegacySettingsMigration.conflicts(legacyMigration, hookPreferences)) {
+                    if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG settings migration result=confirmation-required");
+                    return false;
+                }
+                if (!applyLegacySettingsLocked()) legacyMigration = null;
+                return true;
+            } catch (java.io.IOException | RuntimeException failure) {
+                android.util.Log.w(TAG, "settings migration read failed", failure);
+                return false;
+            }
+        }
+    }
+
+    private void confirmLegacySettingsMigration() {
+        if (legacyMigration == null || legacyMigrationDialog != null) return;
+        final FocusRestoreSettings incoming = legacyMigration;
+        final long expectedGeneration = settingsGeneration;
+        final long expectedPersisted = persistedGeneration();
+        legacyMigrationDialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("迁移 FocusRestore 旧版设置")
+                .setMessage("找到旧版保存的设置。恢复旧设置会替换当前设置，已保存的规则会保留。")
+                .setNegativeButton("稍后处理", null)
+                .setNeutralButton("保留当前设置", (dialog, which) -> {
+                    synchronized (STORE_WRITE_LOCK) {
+                        if (legacyMigration == incoming) removeLegacySnapshot();
+                    }
+                })
+                .setPositiveButton("恢复旧设置", (dialog, which) -> {
+                    boolean applied;
+                    synchronized (STORE_WRITE_LOCK) {
+                        // 对话框打开期间，已排队的 UI 保存或恢复也可能推进代次。
+                        if (legacyMigration != incoming || settingsGeneration != expectedGeneration
+                                || persistedGeneration() != expectedPersisted) {
+                            showFeedback("设置已有变化，请重新确认迁移");
+                            getWindow().getDecorView().post(this::confirmLegacySettingsMigration);
+                            return;
+                        }
+                        applied = applyLegacySettingsLocked();
+                    }
+                    if (applied) recreate();
+                    else showFeedback("旧设置保存未完成，下次打开时可重试");
+                }).create();
+        legacyMigrationDialog.setOnDismissListener(dialog -> legacyMigrationDialog = null);
+        legacyMigrationDialog.show();
+    }
+
+    private boolean applyLegacySettingsLocked() {
+        long generation = nextSettingsGenerationLocked();
+        boolean credentialSaved = saveSnapshotToStore(legacyMigration, preferences, generation, "credential");
+        boolean deviceSaved = saveSnapshotToStore(legacyMigration, hookPreferences, generation, "deviceProtected");
+        if (BuildConfig.DEBUG || !credentialSaved || !deviceSaved) {
+            android.util.Log.i(TAG, "DIAG settings migration stage=save generation=" + generation
+                    + " credential=" + credentialSaved + " deviceProtected=" + deviceSaved);
+        }
+        if (!credentialSaved || !deviceSaved) return false;
+        settingsGeneration = generation;
+        removeLegacySnapshot();
+        return true;
+    }
+
+    private void removeLegacySnapshot() {
+        try {
+            LegacySettingsMigration.discard(this);
+            legacyMigration = null;
+        } catch (java.io.IOException | RuntimeException failure) {
+            android.util.Log.w(TAG, "settings migration snapshot cleanup failed", failure);
+            showFeedback("迁移文件清理失败，下次打开时可重试");
+        }
     }
 
     private void reconcileSettingsStores() {

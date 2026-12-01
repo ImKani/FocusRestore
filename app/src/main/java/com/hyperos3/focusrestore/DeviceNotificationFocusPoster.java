@@ -140,14 +140,15 @@ final class DeviceNotificationFocusPoster {
 
     boolean post(String text, String iconResName, long visibleMs, PendingIntent target,
                  boolean updateExisting) {
-        return post(text, iconResName, visibleMs, target, updateExisting, null, null, null);
+        return post(text, iconResName, visibleMs, target, updateExisting, null, null, null, null);
     }
 
     // 此处运行在 SystemUI 宿主并使用其通知权限，不以模块 Manifest 判断；isAvailable 检查宿主开关，
     // notify 的权限竞态仍由下方带阶段的异常处理降级，不向设置进程增加通知权限。
     @SuppressLint("NotificationPermission")
     boolean post(String text, String iconResName, long visibleMs, PendingIntent target,
-                 boolean updateExisting, String sourcePackage, String category, String format) {
+                 boolean updateExisting, String sourcePackage, String category, String format,
+                 String eventId) {
         if (notificationManager == null || text == null || text.trim().isEmpty()) {
             diag("post rejected service=" + (notificationManager != null)
                     + " text=" + DebugText.preview(text));
@@ -166,14 +167,12 @@ final class DeviceNotificationFocusPoster {
             stage = "icon";
             // 同一请求只解析一次；smallIcon 与焦点提示复用位图，避免重复解码 ROM 资源。
             Icon icon = tickerIcon(iconResName, sourcePackage, category, format);
-            Notification.Builder builder = new Notification.Builder(context, CHANNEL_ID);
-            if (icon != null) {
-                builder.setSmallIcon(icon);
-            } else {
-                // setSmallIcon(null) 不满足系统校验；框架 id 不依赖模块或外包资源。
-                builder.setSmallIcon(android.R.drawable.ic_lock_idle_charging);
-                diag("icon fallback=framework-resource id=" + android.R.drawable.ic_lock_idle_charging);
+            if (icon == null) {
+                int fallback = "charge".equals(eventId) ? android.R.drawable.ic_lock_idle_charging
+                        : android.R.drawable.ic_dialog_info;
+                icon = frameworkFallbackIcon(fallback);
             }
+            Notification.Builder builder = new Notification.Builder(context, CHANNEL_ID).setSmallIcon(icon);
             stage = "build";
             builder.setContentTitle(text)
                     .setContentText(text)
@@ -193,14 +192,12 @@ final class DeviceNotificationFocusPoster {
             extras.putString(EXTRA_TICKER, text);
             extras.putBoolean(EXTRA_MODULE_MARKER, true);
             extras.putLong(EXTRA_POST_SEQUENCE, sequence);
-            if (icon != null) {
-                Bundle pictures = new Bundle();
-                pictures.putParcelable(PIC_TICKER_NAME, icon);
-                extras.putBundle(EXTRA_PICS, pictures);
-                // 保留旧契约与暗色选择键，不凭单个 dex 搜索结果删除动态/插件读取的字段。
-                extras.putString(EXTRA_PIC_TICKER, PIC_TICKER_NAME);
-                extras.putString(EXTRA_PIC_TICKER_DARK, PIC_TICKER_NAME);
-            }
+            Bundle pictures = new Bundle();
+            pictures.putParcelable(PIC_TICKER_NAME, icon);
+            extras.putBundle(EXTRA_PICS, pictures);
+            // 保留旧契约与暗色选择键，不凭单个 dex 搜索结果删除动态/插件读取的字段。
+            extras.putString(EXTRA_PIC_TICKER, PIC_TICKER_NAME);
+            extras.putString(EXTRA_PIC_TICKER_DARK, PIC_TICKER_NAME);
             diag("build id=" + id + " sequence=" + sequence + " update=" + updating
                     + " extras=" + DebugText.escapeNonAscii(extras.keySet().toString())
                     + " smallIcon=" + iconDescription(notification.getSmallIcon())
@@ -291,7 +288,7 @@ final class DeviceNotificationFocusPoster {
                 && !"svg".equalsIgnoreCase(format)) {
             diag("icon animation-fallback format=" + DebugText.preview(format)
                     + " source=" + DebugText.preview(sourcePackage));
-            return chargingFallbackIcon();
+            return deviceModeFallbackIcon(name);
         }
         String packageName = "android.miui".equals(sourcePackage) ? "android" : sourcePackage;
         String resourceType = category == null || category.isEmpty() ? "drawable" : category;
@@ -313,21 +310,53 @@ final class DeviceNotificationFocusPoster {
         }
         Bitmap bitmap = drawable == null ? null : rasterize(drawable);
         if (bitmap != null) return Icon.createWithBitmap(bitmap);
-        diag("icon fallback=framework-bitmap name=" + DebugText.preview(name));
-        return chargingFallbackIcon();
+        return deviceModeFallbackIcon(name);
     }
 
-    /** 框架位图也失败时由构造阶段 setSmallIcon(int) 保证有效的小图标。 */
-    private Icon chargingFallbackIcon() {
+    private Icon deviceModeFallbackIcon(String name) {
+        String drawableName = deviceModeFallbackName(name);
+        if (drawableName == null) return null;
+        Drawable drawable = drawableFromPackage(BuildConfig.APPLICATION_ID, drawableName, "drawable");
+        Bitmap bitmap = drawable == null ? null : rasterize(drawable);
+        if (BuildConfig.DEBUG) diag("icon fallback=mode-static source=" + DebugText.preview(name)
+                + " drawable=" + drawableName + " resolved=" + (bitmap != null));
+        return bitmap == null ? null : Icon.createWithBitmap(bitmap);
+    }
+
+    private Icon frameworkFallbackIcon(int id) {
         try {
-            Drawable drawable = context.getDrawable(android.R.drawable.ic_lock_idle_charging);
-            diag("icon framework-load id=" + android.R.drawable.ic_lock_idle_charging
-                    + " loaded=" + (drawable != null));
+            Drawable drawable = context.getDrawable(id);
             Bitmap bitmap = drawable == null ? null : rasterize(drawable);
-            return bitmap == null ? null : Icon.createWithBitmap(bitmap);
+            if (bitmap != null) {
+                diag("icon fallback=framework-bitmap id=" + id);
+                return Icon.createWithBitmap(bitmap);
+            }
         } catch (Throwable error) {
-            failure("icon framework-fallback", error);
-            return null;
+            failure("icon framework-fallback id=" + id, error);
+        }
+        diag("icon fallback=framework-resource id=" + id);
+        return Icon.createWithResource("android", id);
+    }
+
+    // 别名来自 OS4 17.03.260226.r 和 OS3 16.03.251211.r 的设备通知模型实机日志。
+    // 小米私有协议许可未确认，使用项目自绘静态图标，兼容 ROM 动画无法位图化的场景。
+    static String deviceModeFallbackName(String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "silent_mode_on":
+            case "miui_statusbar_silent_mode_on":
+                return "ic_device_silent_on";
+            case "silent_mode_off":
+            case "miui_statuebar_silent_mode_off":
+                return "ic_device_silent_off";
+            case "disturb_mode_on":
+            case "miui_statusbar_dnd_mode_on":
+                return "ic_device_dnd_on";
+            case "disturb_mode_off":
+            case "miui_statusbar_dnd_mode_off":
+                return "ic_device_dnd_off";
+            default:
+                return null;
         }
     }
 

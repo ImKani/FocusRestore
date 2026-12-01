@@ -510,6 +510,10 @@ public final class FocusRestoreSettings {
                 KEY_HOOK_SETTINGS_READY, false);
     }
 
+    static boolean hasUserSettings(SharedPreferences preferences) {
+        return new PreferenceReader(preferences).hasUserSettings();
+    }
+
     static long generation(SharedPreferences preferences) {
         return Math.max(0L, new PreferenceReader(preferences).getLong(
                 KEY_SETTINGS_GENERATION, 0L));

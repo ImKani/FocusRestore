@@ -38,7 +38,6 @@ import java.util.function.Supplier;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-import de.robv.android.xposed.XposedHelpers;
 
 /** 活动通知回调和捕获进程边界。 */
 final class IslandCaptureSystemUi {
@@ -167,12 +166,12 @@ final class IslandCaptureSystemUi {
     private int confirmedMainUser() {
         // AOSP android-15.0.0_r1 UserManager.isMainUser() 的结果只适用于该 Context 对应的用户。
         try {
-            Object mainUser = XposedHelpers.callMethod(users, "isMainUser");
+            Object mainUser = FocusReflection.callMethod(users, "isMainUser");
             if (!Boolean.TRUE.equals(mainUser)) return -1;
-            Object contextUser = XposedHelpers.callMethod(context, "getUserId");
+            Object contextUser = FocusReflection.callMethod(context, "getUserId");
             int user = userId(Process.myUserHandle());
             return user >= 0 && Integer.valueOf(user).equals(contextUser) ? user : -1;
-        } catch (RuntimeException | LinkageError | XposedHelpers.InvocationTargetError unavailable) {
+        } catch (RuntimeException | LinkageError | FocusReflection.InvocationTargetError unavailable) {
             return -1;
         }
     }
@@ -288,7 +287,7 @@ final class IslandCaptureSystemUi {
     }
 
     private static Object liveMember(Object pipeline, Object entry) {
-        Object all = XposedHelpers.callMethod(pipeline, "getAllNotifs");
+        Object all = FocusReflection.callMethod(pipeline, "getAllNotifs");
         if (!(all instanceof Collection) || ((Collection<?>) all).size() > 2048) return null;
         for (Object member : (Collection<?>) all) if (member == entry) return entry;
         return null;
@@ -317,7 +316,7 @@ final class IslandCaptureSystemUi {
     }
 
     private static int userId(UserHandle user) {
-        Object result = XposedHelpers.callMethod(user, "getIdentifier");
+        Object result = FocusReflection.callMethod(user, "getIdentifier");
         return result instanceof Integer ? (Integer) result : -1;
     }
 

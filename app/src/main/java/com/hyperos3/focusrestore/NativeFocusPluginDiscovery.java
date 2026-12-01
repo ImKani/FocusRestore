@@ -11,9 +11,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /** Observes the real plugin loader before Plugin.onCreate; never loads another APK instance. */
 final class NativeFocusPluginDiscovery {
@@ -38,14 +35,14 @@ final class NativeFocusPluginDiscovery {
             return;
         }
         // OS4: createPlugin() obtains this loader before loading/constructing the plugin class.
-        int loaderHooks = hook(factory, "createClassLoader", new XC_MethodHook() {
+        int loaderHooks = hook(factory, "createClassLoader", new FocusHookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable() || !isFocusPlugin(param.thisObject)) return;
                 notifyLoader(param.getResult(), "createClassLoader");
             }
         });
         // Both verified ROMs create the plugin Context before calling Plugin.onCreate().
-        int contextHooks = hook(factory, "createPluginContext", new XC_MethodHook() {
+        int contextHooks = hook(factory, "createPluginContext", new FocusHookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable() || !isFocusPlugin(param.thisObject)) return;
                 Object value = param.getResult();
@@ -57,7 +54,7 @@ final class NativeFocusPluginDiscovery {
         // OS3's loader is a Supplier rather than a named method on PluginFactory.
         Class<?> supplier = FocusReflection.findClass(systemUiLoader,
                 "com.android.systemui.shared.plugins.PluginInstance$Factory$$ExternalSyntheticLambda0");
-        int supplierHooks = hook(supplier, "get", new XC_MethodHook() {
+        int supplierHooks = hook(supplier, "get", new FocusHookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable() || !isFocusPlugin(param.thisObject)) return;
                 notifyLoader(param.getResult(), "OS3-loader-supplier");
@@ -65,7 +62,7 @@ final class NativeFocusPluginDiscovery {
         });
         Class<?> instance = FocusReflection.findClass(systemUiLoader,
                 "com.android.systemui.shared.plugins.PluginInstance");
-        int unloadHooks = hook(instance, "unloadPlugin", new XC_MethodHook() {
+        int unloadHooks = hook(instance, "unloadPlugin", new FocusHookCallback() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 try {
                     Object pluginFactory = field(param.thisObject, "pluginFactory", "mPluginFactory");
@@ -98,10 +95,10 @@ final class NativeFocusPluginDiscovery {
         }
     }
 
-    private int hook(Class<?> owner, String method, XC_MethodHook callback) {
+    private int hook(Class<?> owner, String method, FocusHookCallback callback) {
         if (owner == null) return 0;
         try {
-            return XposedBridge.hookAllMethods(owner, method, callback).size();
+            return FocusHookBridge.hookAllMethods(owner, method, callback).size();
         } catch (Throwable error) {
             listener.error("native plugin discovery " + owner.getName() + "#" + method, error);
             return 0;
@@ -126,7 +123,7 @@ final class NativeFocusPluginDiscovery {
         if (owner == null) return null;
         for (String name : names) {
             try {
-                Object value = XposedHelpers.getObjectField(owner, name);
+                Object value = FocusReflection.getObjectField(owner, name);
                 if (value != null) return value;
             } catch (Throwable ignored) {
                 // Known OS3/OS4 field alternatives; missing fields are expected here.

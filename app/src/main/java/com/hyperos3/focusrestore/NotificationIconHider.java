@@ -10,15 +10,13 @@ package com.hyperos3.focusrestore;
 import android.view.View;
 import android.view.ViewGroup;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Hides the notificationIcons container and restores its latest requested visibility.
  *
- * Source facts: Android View#setVisibility/onAttachedToWindow and Xposed method hooks are
- * public API contracts from https://developer.android.com/reference/android/view/View and
- * https://api.xposed.info/. The notificationIcons resource belongs to the observed
+ * Source facts: Android View#setVisibility/onAttachedToWindow and libxposed/api 102.0.0 method
+ * hooks are public API contracts from https://developer.android.com/reference/android/view/View and
+ * https://github.com/libxposed/api (Apache-2.0). The notificationIcons resource belongs to the observed
  * HyperOS/SystemUI private view hierarchy; exact ROM version, owner license, and
  * implementation details are unconfirmed. This project independently hooks the observed
  * interface and does not copy SystemUI implementation.
@@ -41,8 +39,8 @@ final class NotificationIconHider {
         if (installed) return;
         installed = true;
         try {
-            XposedHelpers.findAndHookMethod(View.class, "setVisibility", int.class,
-                    new XC_MethodHook() {
+            FocusReflection.findAndHookMethod(View.class, "setVisibility", int.class,
+                    new FocusHookCallback() {
                         @Override protected void beforeHookedMethod(MethodHookParam param) {
                             if (internalWrite || !requested || !(param.thisObject instanceof View)
                                     || param.args == null || param.args.length == 0
@@ -63,8 +61,8 @@ final class NotificationIconHider {
                             }
                         }
                     });
-            XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow",
-                    new XC_MethodHook() {
+            FocusReflection.findAndHookMethod(View.class, "onAttachedToWindow",
+                    new FocusHookCallback() {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
                             if (requested && param.thisObject == root) apply();
                         }

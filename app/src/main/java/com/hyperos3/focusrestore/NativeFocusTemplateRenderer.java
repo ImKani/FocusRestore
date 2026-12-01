@@ -49,8 +49,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.json.JSONObject;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * Observes the plugin's normal V3 production and builds an independently owned native view tree.
@@ -146,14 +144,14 @@ final class NativeFocusTemplateRenderer {
                 debug("native renderer contract resolved " + FACTORY + "#createStandardTemplateView("
                         + TEMPLATE + ",StatusBarNotification,boolean," + CONTENT + "," + CALLBACK
                         + ") loader=" + identity(pluginLoader));
-                installation.hooks.addAll(XposedBridge.hookAllConstructors(factoryClass,
-                        new XC_MethodHook() {
+                installation.hooks.addAll(FocusHookBridge.hookAllConstructors(factoryClass,
+                        new FocusHookCallback() {
                             @Override protected void afterHookedMethod(MethodHookParam param) {
                                 if (param.hasThrowable()) return;
                                 rememberFactory(installation, param.thisObject);
                             }
                         }));
-                installation.hooks.add(XposedBridge.hookMethod(standard, new XC_MethodHook() {
+                installation.hooks.add(FocusHookBridge.hookMethod(standard, new FocusHookCallback() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (param.hasThrowable()) return;
                         try {
@@ -195,7 +193,7 @@ final class NativeFocusTemplateRenderer {
                     "miui.systemui.notification.focus.template.FocusTemplate");
             Method wrap = template.getDeclaredMethod("wrapNotification", Context.class,
                     StatusBarNotification.class, load(installation.loader, CONTENT));
-            installation.hooks.add(XposedBridge.hookMethod(wrap, new XC_MethodHook() {
+            installation.hooks.add(FocusHookBridge.hookMethod(wrap, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || param.thisObject == null) return;
                     String templateClass = param.thisObject.getClass().getName();
@@ -991,7 +989,7 @@ final class NativeFocusTemplateRenderer {
 
     private static final class Installation {
         final ClassLoader loader;
-        final List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
+        final List<FocusHookHandle> hooks = new ArrayList<>();
         final List<WeakReference<Object>> factories = new ArrayList<>();
         volatile boolean connected = true;
         Installation(ClassLoader loader) { this.loader = loader; }
@@ -1336,7 +1334,7 @@ final class NativeFocusTemplateRenderer {
     }
 
     private void unhook(Installation installation) {
-        for (XC_MethodHook.Unhook hook : installation.hooks) {
+        for (FocusHookHandle hook : installation.hooks) {
             try { hook.unhook(); }
             catch (Throwable error) { report("remove native renderer observer", error); }
         }

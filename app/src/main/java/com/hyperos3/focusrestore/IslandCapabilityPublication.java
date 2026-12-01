@@ -6,8 +6,6 @@
  */
 package com.hyperos3.focusrestore;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 保留 ROM 对外公布的设备能力，SystemUI 内部的两层岛屏蔽和视图屏蔽继续生效。
@@ -37,12 +35,12 @@ final class IslandCapabilityPublication {
 
     void install(ClassLoader loader) {
         try {
-            properties = XposedHelpers.findClass("android.os.SystemProperties", loader);
+            properties = FocusReflection.findClass("android.os.SystemProperties", loader);
             // 必须先于模块的 getBoolean 覆盖和字段禁用读取，不能拿已被模块改过的 false 当原生值。
-            Class<?> config = XposedHelpers.findClass(
+            Class<?> config = FocusReflection.findClass(
                     "com.android.systemui.statusbar.notification.DynamicFeatureConfig", loader);
-            nativeCapability = XposedHelpers.getStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND");
-            XposedHelpers.findAndHookMethod(properties, "set", String.class, String.class, new XC_MethodHook() {
+            nativeCapability = FocusReflection.getStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND");
+            FocusReflection.findAndHookMethod(properties, "set", String.class, String.class, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (!IslandCapabilityPolicy.DEVICE_CAPABILITY.equals(param.args[0])) return;
                     boolean publisher = IslandCapabilityPolicy.isPublisher(new Throwable().getStackTrace());
@@ -78,7 +76,7 @@ final class IslandCapabilityPublication {
         if (!BuildConfig.DEBUG) return;
         String persisted = "unavailable";
         if (properties != null) try {
-            persisted = String.valueOf(XposedHelpers.callStaticMethod(properties, "get",
+            persisted = String.valueOf(FocusReflection.callStaticMethod(properties, "get",
                     IslandCapabilityPolicy.DEVICE_CAPABILITY, "absent"));
         } catch (Throwable failure) {
             host.error("island-capability read published value", failure);

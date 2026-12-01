@@ -15,8 +15,6 @@ import android.os.PowerManager;
 import android.service.notification.StatusBarNotification;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 来源：作者提供的OS3 16.03.251211.r、OS4 17.03.260226.r SystemUI，
@@ -107,7 +105,7 @@ final class RomFocusVisibility {
     int failedHooks() { return installer.failedCount(); }
     private void captureOnCall(String name, String method, Owner receiver) {
         try {
-            installer.allMethods(FocusReflection.findClass(loader,name),method,new XC_MethodHook() {
+            installer.allMethods(FocusReflection.findClass(loader,name),method,new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) receiver.accept(param.thisObject);
                 }
@@ -116,7 +114,7 @@ final class RomFocusVisibility {
     }
     private void capture(String name, Owner receiver) {
         try {
-            installer.constructors(FocusReflection.findClass(loader,name), new XC_MethodHook() {
+            installer.constructors(FocusReflection.findClass(loader,name), new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable()) return;
                     receiver.accept(param.thisObject); changed();
@@ -127,7 +125,7 @@ final class RomFocusVisibility {
 
     private void observe(String name, String method) {
         try {
-            installer.allMethods(FocusReflection.findClass(loader,name),method,new XC_MethodHook() {
+            installer.allMethods(FocusReflection.findClass(loader,name),method,new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) changed();
                 }
@@ -164,23 +162,23 @@ final class RomFocusVisibility {
                 @Override public boolean hasUserManager() { return manager != null; }
                 @Override public int notificationUser() { return sbn.getUserId(); }
                 @Override public Object currentUser() {
-                    if (os4) return XposedHelpers.getObjectField(manager,"mCurrentUserId");
-                    return XposedHelpers.getIntField(manager,"mCurrentUserId");
+                    if (os4) return FocusReflection.getObjectField(manager,"mCurrentUserId");
+                    return FocusReflection.getIntField(manager,"mCurrentUserId");
                 }
                 @Override public Object profile(String method, int user) {
-                    return XposedHelpers.callMethod(manager,method,user);
+                    return FocusReflection.callMethod(manager,method,user);
                 }
                 @Override public boolean hasNativePolicy() {
                     return visibility != null && protection != null && filter != null;
                 }
                 @Override public Object shouldHide() {
-                    return XposedHelpers.callMethod(visibility,"shouldHideNotification",entry);
+                    return FocusReflection.callMethod(visibility,"shouldHideNotification",entry);
                 }
                 @Override public Object shouldProtect() {
-                    return XposedHelpers.callMethod(protection,"shouldProtectNotification",entry);
+                    return FocusReflection.callMethod(protection,"shouldProtectNotification",entry);
                 }
                 @Override public Object shouldFilterOut() {
-                    return XposedHelpers.callMethod(filter,"shouldFilterOut",entry,0L);
+                    return FocusReflection.callMethod(filter,"shouldFilterOut",entry,0L);
                 }
             });
         } catch (Throwable error) {
@@ -279,7 +277,7 @@ final class RomFocusVisibility {
 
     private static Object field(Object owner,String name) {
         if (owner == null) return null;
-        try { return XposedHelpers.getObjectField(owner,name); }
+        try { return FocusReflection.getObjectField(owner,name); }
         catch (Throwable ignored) { return null; } // 缺少必要对象由blocked显式拒绝。
     }
 }

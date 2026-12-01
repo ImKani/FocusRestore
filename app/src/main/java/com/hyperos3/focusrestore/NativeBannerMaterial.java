@@ -15,8 +15,6 @@ import android.view.ViewOutlineProvider;
 import java.util.Arrays;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 独立横幅外壳的可选材质适配，不接管通知栏 View 或更改系统材质策略。
@@ -37,9 +35,9 @@ final class NativeBannerMaterial {
 
     static void install(ClassLoader loader) {
         try {
-            compat = XposedHelpers.findClass("com.miui.systemui.util.MiBlurCompat", loader);
-            Class<?> owner = XposedHelpers.findClass("com.miui.systemui.statusbar.policy.BlurUtilsExt", loader);
-            HOOKS.constructors(owner, new XC_MethodHook() {
+            compat = FocusReflection.findClass("com.miui.systemui.util.MiBlurCompat", loader);
+            Class<?> owner = FocusReflection.findClass("com.miui.systemui.statusbar.policy.BlurUtilsExt", loader);
+            HOOKS.constructors(owner, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) state = new WeakReference<>(param.thisObject);
                 }
@@ -116,16 +114,16 @@ final class NativeBannerMaterial {
 
     /** OS3无materialInteractor；OS4只认通知门控后的Flow，不读取原始material_style。 */
     private static String readMaterialType(Object current) throws Exception {
-        if (!Boolean.TRUE.equals(XposedHelpers.callMethod(current, "getUseBlendBlur"))
-                || !XposedHelpers.getBooleanField(current, "blurFeatureSupportedOnDevice")
-                || XposedHelpers.getBooleanField(current, "blurDisabledBySettings")) return "NONE";
+        if (!Boolean.TRUE.equals(FocusReflection.callMethod(current, "getUseBlendBlur"))
+                || !FocusReflection.getBooleanField(current, "blurFeatureSupportedOnDevice")
+                || FocusReflection.getBooleanField(current, "blurDisabledBySettings")) return "NONE";
         String name = "BLUR";
-        java.lang.reflect.Field interactorField = XposedHelpers.findFieldIfExists(
+        java.lang.reflect.Field interactorField = FocusReflection.findFieldIfExists(
                 current.getClass(), "materialInteractor");
         if (interactorField != null) {
             Object interactor = interactorField.get(current);
-            Object flow = XposedHelpers.getObjectField(interactor, "materialTypeState");
-            Object type = XposedHelpers.callMethod(flow, "getValue");
+            Object flow = FocusReflection.getObjectField(interactor, "materialTypeState");
+            Object type = FocusReflection.callMethod(flow, "getValue");
             if (!(type instanceof Enum)) throw new IllegalStateException("unknown material type");
             name = ((Enum<?>) type).name();
             if (!"NONE".equals(name) && !"BLUR".equals(name) && !"GLASS".equals(name)) {
@@ -133,7 +131,7 @@ final class NativeBannerMaterial {
             }
         }
         if ("NONE".equals(name)) return name;
-        int radius = XposedHelpers.getIntField(current,
+        int radius = FocusReflection.getIntField(current,
                 "GLASS".equals(name) ? "modalMaxGlassBlurRadius" : "miBlurMaxRadius");
         return radius > 0 ? name : "NONE";
     }
@@ -159,6 +157,7 @@ final class NativeBannerMaterial {
         private Configuration hunConfiguration;
         private String fallbackReason;
         private boolean glassReadyLogged;
+        private boolean passCleanupReported;
         private boolean glassOutlineFailed, glassOutlineTouched;
         private boolean resolved, failed, touched;
         private int appliedRadius = -1;
@@ -226,7 +225,7 @@ final class NativeBannerMaterial {
                 String type = readMaterialType(current);
                 if ("NONE".equals(type)) { clear(); return; }
                 boolean useGlass = "GLASS".equals(type);
-                int value = XposedHelpers.getIntField(current,
+                int value = FocusReflection.getIntField(current,
                         useGlass ? "modalMaxGlassBlurRadius" : "miBlurMaxRadius");
                 if (value <= 0) { clear(); return; }
                 boolean useHun = NativeFocusAppearance.useOs4GlassHunBlend(useGlass);
@@ -326,7 +325,7 @@ final class NativeBannerMaterial {
 
         /** 混色仍读取系统日夜资源；GLASS文字独立选Dark Modal，不强制背景Context。 */
         private int[] loadNotificationBlendColors(Object current, boolean hun, boolean focusHun) {
-            Object owner = XposedHelpers.getObjectField(current, "context");
+            Object owner = FocusReflection.getObjectField(current, "context");
             if (!(owner instanceof Context)) throw new IllegalStateException("SystemUI blend context unavailable");
             Context context = (Context) owner;
             Context app = context.getApplicationContext();
@@ -358,7 +357,7 @@ final class NativeBannerMaterial {
         }
 
         private Context liveContext(Object current) {
-            Object owner = XposedHelpers.getObjectField(current, "context");
+            Object owner = FocusReflection.getObjectField(current, "context");
             if (!(owner instanceof Context)) throw new IllegalStateException("SystemUI material context unavailable");
             Context context = (Context) owner;
             Context app = context.getApplicationContext();
@@ -394,7 +393,7 @@ final class NativeBannerMaterial {
 
         /** 只使用BlurUtilsExt持有的SystemUI Context，RemoteViews的target可能属于通知应用。 */
         private void loadGlassParameters(Object current) {
-            Object ownerContext = XposedHelpers.getObjectField(current, "context");
+            Object ownerContext = FocusReflection.getObjectField(current, "context");
             if (!(ownerContext instanceof Context)) {
                 throw new IllegalStateException("SystemUI material context unavailable");
             }
@@ -525,8 +524,8 @@ final class NativeBannerMaterial {
         }
 
         private Method delegate(String name) throws Exception {
-            Object lazy = XposedHelpers.getStaticObjectField(compat, name);
-            Object method = XposedHelpers.callMethod(lazy, "getValue");
+            Object lazy = FocusReflection.getStaticObjectField(compat, name);
+            Object method = FocusReflection.callMethod(lazy, "getValue");
             if (!(method instanceof Method)) throw new NoSuchMethodException(name);
             return (Method) method;
         }
@@ -604,7 +603,14 @@ final class NativeBannerMaterial {
             success &= reset(glass, 0, 0);
             success &= reset(radius, 0);
             success &= reset(mode, 0);
-            success &= reset(pass, false);
+            boolean passCleared = reset(pass, false);
+            success &= passCleared;
+            if (BuildConfig.DEBUG && !passCleared && !passCleanupReported) {
+                passCleanupReported = true;
+                Log.d(TAG, "DIAG material stage=cleanup method=setPassWindowBlurEnabled value=false"
+                        + " attached=" + target.isAttachedToWindow()
+                        + " windowToken=" + (target.getWindowToken() != null));
+            }
             if (appearanceOwned && originalBackground != null) {
                 try {
                     originalBackground.setAlpha(originalAlpha);

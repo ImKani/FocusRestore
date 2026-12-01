@@ -10,7 +10,6 @@ import android.content.Context;
 import android.os.Looper;
 import android.view.View;
 
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 复用 ROM 的妙播入口，不创建面板、复制状态机或移动通知栏已有视图。
@@ -56,29 +55,29 @@ final class NativeMediaTransferEntry {
                         ? "null" : applicationContext.getPackageName()));
                 return false;
             }
-            Object lazy = XposedHelpers.getObjectField(mediaViewController, "mediaTransferManager");
-            Object manager = lazy == null ? null : XposedHelpers.callMethod(lazy, "get");
-            if (manager == null || !XposedHelpers.getBooleanField(manager, "mSupportMiPlayAudio")) {
+            Object lazy = FocusReflection.getObjectField(mediaViewController, "mediaTransferManager");
+            Object manager = lazy == null ? null : FocusReflection.callMethod(lazy, "get");
+            if (manager == null || !FocusReflection.getBooleanField(manager, "mSupportMiPlayAudio")) {
                 logger.log("native MiPlay unavailable reason=transfer-manager-or-audio-support");
                 return false;
             }
-            modal = XposedHelpers.getObjectField(manager, "mModalController");
+            modal = FocusReflection.getObjectField(manager, "mModalController");
             if (modal == null) {
                 logger.log("native MiPlay unavailable reason=modal-controller");
                 return false;
             }
             // 忙碌时不再启动其他面板，避免原生 modal 与安卓回退窗口重叠。
-            if (XposedHelpers.getBooleanField(modal, "isModal")
-                    || XposedHelpers.getBooleanField(modal, "isAnimating")) {
+            if (FocusReflection.getBooleanField(modal, "isModal")
+                    || FocusReflection.getBooleanField(modal, "isAnimating")) {
                 logger.log("native MiPlay request handled reason=modal-busy; visibility unverified");
                 return true;
             }
-            if (XposedHelpers.getObjectField(modal, "modalWindowView") == null
-                    || XposedHelpers.getObjectField(modal, "modalWindowManager") == null) {
+            if (FocusReflection.getObjectField(modal, "modalWindowView") == null
+                    || FocusReflection.getObjectField(modal, "modalWindowManager") == null) {
                 logger.log("native MiPlay unavailable reason=modal-window-not-ready");
                 return false;
             }
-            Object listener = XposedHelpers.getObjectField(manager, "mOnClickHandler");
+            Object listener = FocusReflection.getObjectField(manager, "mOnClickHandler");
             if (!(listener instanceof View.OnClickListener)) {
                 logger.log("native MiPlay unavailable reason=click-listener");
                 return false;
@@ -94,9 +93,9 @@ final class NativeMediaTransferEntry {
             // 原生 listener 可能先进入 modal 状态再抛异常，不能继续叠加安卓回退窗口。
             if (dispatchStarted && modal != null) {
                 try {
-                    if (XposedHelpers.getBooleanField(modal, "isModal")
-                            || XposedHelpers.getBooleanField(modal, "isAnimating")
-                            || XposedHelpers.getBooleanField(modal, "isMiPlayModal")) {
+                    if (FocusReflection.getBooleanField(modal, "isModal")
+                            || FocusReflection.getBooleanField(modal, "isAnimating")
+                            || FocusReflection.getBooleanField(modal, "isMiPlayModal")) {
                         logger.log("native MiPlay partial dispatch reason=modal-state-active; visibility unverified");
                         return true;
                     }

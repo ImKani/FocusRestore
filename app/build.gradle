@@ -35,8 +35,8 @@ android {
         applicationId 'com.hyperos3.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 389
-        versionName '0.56.14'
+        versionCode 393
+        versionName '0.57.3'
     }
 
     signingConfigs {
@@ -77,8 +77,10 @@ android {
 }
 
 dependencies {
-    compileOnly 'de.robv.android.xposed:api:82'
-    testImplementation 'de.robv.android.xposed:api:82'
+    // API source: libxposed/api 102.0.0, Apache-2.0. Compile-only keeps framework classes out of the APK.
+    // https://github.com/libxposed/api
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    testImplementation 'io.github.libxposed:api:102.0.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }

@@ -1,3 +1,3 @@
 <resources>
-    <color name="ic_launcher_background">@android:color/system_accent1_100</color>
+    <color name="ic_launcher_background">#C7DCEB</color>
 </resources>

@@ -16,8 +16,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * 为被模块屏蔽的岛补齐小爱使用的“未展开 / 收起完成”协议，不恢复原生岛视图。
@@ -69,7 +67,7 @@ final class SuppressedIslandLifecycle {
                 continue;
             }
             try {
-                int count = XposedBridge.hookAllMethods(provider, "call", new XC_MethodHook() {
+                int count = FocusHookBridge.hookAllMethods(provider, "call", new FocusHookCallback() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         // 先运行原 Provider，保留其他方法及其调用方检查，也不吞掉原异常。
                         if (param.hasThrowable() || !host.isSuppressed()

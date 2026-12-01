@@ -13,6 +13,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DeviceNotificationPayloadTest {
+    @Test
+    public void os4ModeAnimationsHaveDistinctStaticFallbacks() {
+        assertEquals("ic_device_silent_on", DeviceNotificationFocusPoster.deviceModeFallbackName("silent_mode_on"));
+        assertEquals("ic_device_silent_off", DeviceNotificationFocusPoster.deviceModeFallbackName("silent_mode_off"));
+        assertEquals("ic_device_dnd_on", DeviceNotificationFocusPoster.deviceModeFallbackName("disturb_mode_on"));
+        assertEquals("ic_device_dnd_off", DeviceNotificationFocusPoster.deviceModeFallbackName("disturb_mode_off"));
+        assertNull(DeviceNotificationFocusPoster.deviceModeFallbackName("quick_charger_mode"));
+        assertNull(DeviceNotificationFocusPoster.deviceModeFallbackName(null));
+    }
     private final StringBuilder diagnostics = new StringBuilder();
     private DeviceNotificationPayload read(Object model, Map<String, Object> metadata, boolean os4) {
         return DeviceNotificationPayload.read(model, metadata, os4,

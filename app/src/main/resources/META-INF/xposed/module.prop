@@ -1,0 +1,5 @@
+# libxposed/api 102.0.0 metadata, Apache-2.0 API; project module metadata for API 102 targeting.
+# https://github.com/libxposed/api
+minApiVersion=102
+targetApiVersion=102
+staticScope=true

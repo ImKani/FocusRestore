@@ -52,10 +52,10 @@ public class OS3IslandPromptRuleTest {
         assertFalse(renderer.contains("scheduleIslandRuleText("));
         assertFalse(renderer.contains("scheduleOS3BeanRule("));
         String owner = hook.substring(hook.indexOf("private void patchBean("), hook.indexOf("private boolean applyConvertedBeanIcon("));
-        int write = owner.indexOf("XposedHelpers.setObjectField(bean, \"content\", islandText.text)");
+        int write = owner.indexOf("FocusReflection.setObjectField(bean, \"content\", islandText.text)");
         assertTrue(write >= 0 && owner.indexOf("scheduleOS3BeanRule(bean, data)") > write);
         assertFalse(owner.contains("displayIslandContent(data)"));
-        String finish = hook.substring(hook.indexOf("private void finishIslandRuleText("), hook.indexOf("private void debugRuleMatch("));
+        String finish = hook.substring(hook.indexOf("private void finishIslandRuleText("), hook.indexOf("private void debugRuleResult("));
         assertFalse(finish.contains("setObjectField(owner"));
         assertFalse(finish.contains("lastConvertedContent"));
         assertTrue(finish.indexOf("isIslandRuleRequestCurrent(state)") < finish.indexOf("islandRuleTextCache.put("));

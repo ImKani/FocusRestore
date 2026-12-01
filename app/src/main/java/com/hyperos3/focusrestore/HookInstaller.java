@@ -11,58 +11,55 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Function;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /** 每个安装器拥有自己的句柄，不改变其他功能对同一方法的独立Hook。 */
 final class HookInstaller {
-    private final HookRegistration<XC_MethodHook.Unhook> registrations = new HookRegistration<>();
+    private final HookRegistration<FocusHookHandle> registrations = new HookRegistration<>();
     private final Set<Member> targets = new LinkedHashSet<>();
 
-    synchronized XC_MethodHook.Unhook method(Member target, XC_MethodHook callback) {
+    synchronized FocusHookHandle method(Member target, FocusHookCallback callback) {
         // Class对象参与身份，避免插件重载后相同类名沿用旧ClassLoader的句柄。
         Object identity = Arrays.asList(target, callback.getClass());
-        XC_MethodHook.Unhook handle = registrations.obtain(identity,
-                () -> XposedBridge.hookMethod(target, callback));
+        FocusHookHandle handle = registrations.obtain(identity,
+                () -> FocusHookBridge.hookMethod(target, callback));
         targets.add(target);
         return handle;
     }
 
-    XC_MethodHook.Unhook exact(Class<?> owner, String name, Object... parametersAndCallback) {
+    FocusHookHandle exact(Class<?> owner, String name, Object... parametersAndCallback) {
         if (owner == null) throw missing("missing class for " + name);
-        XC_MethodHook callback = (XC_MethodHook) parametersAndCallback[parametersAndCallback.length - 1];
+        FocusHookCallback callback = (FocusHookCallback) parametersAndCallback[parametersAndCallback.length - 1];
         String key = owner.getName() + "#" + name;
         Method target;
         try {
-            target = XposedHelpers.findMethodExact(owner, name,
+            target = FocusReflection.findMethodExact(owner, name,
                     Arrays.copyOf(parametersAndCallback, parametersAndCallback.length - 1));
         } catch (Throwable failure) {
             registrations.missing(key);
             throw new IllegalStateException("missing exact Hook " + key, failure);
         }
-        XC_MethodHook.Unhook handle = method(target, callback);
+        FocusHookHandle handle = method(target, callback);
         registrations.resolved(key);
         return handle;
     }
 
-    XC_MethodHook.Unhook exact(String owner, ClassLoader loader, String name, Object... parametersAndCallback) {
-        return exact(XposedHelpers.findClass(owner, loader), name, parametersAndCallback);
+    FocusHookHandle exact(String owner, ClassLoader loader, String name, Object... parametersAndCallback) {
+        return exact(FocusReflection.findClass(owner, loader), name, parametersAndCallback);
     }
 
-    Set<XC_MethodHook.Unhook> allMethods(Class<?> owner, String name, XC_MethodHook callback) {
+    Set<FocusHookHandle> allMethods(Class<?> owner, String name, FocusHookCallback callback) {
         if (owner == null) throw missing("missing class for " + name);
         String key = owner.getName() + "#" + name;
-        Set<XC_MethodHook.Unhook> handles = installDeclaredMethods(owner, name,
+        Set<FocusHookHandle> handles = installDeclaredMethods(owner, name,
                 target -> method(target, callback));
         if (handles.isEmpty()) throw missing(key);
         registrations.resolved(key);
         return handles;
     }
 
-    Set<XC_MethodHook.Unhook> optionalAllMethods(Class<?> owner, String name,
-                                                  XC_MethodHook callback) {
-        Set<XC_MethodHook.Unhook> handles = installDeclaredMethods(owner, name,
+    Set<FocusHookHandle> optionalAllMethods(Class<?> owner, String name,
+                                                  FocusHookCallback callback) {
+        Set<FocusHookHandle> handles = installDeclaredMethods(owner, name,
                 target -> method(target, callback));
         if (!handles.isEmpty()) registrations.resolved(owner.getName() + "#" + name);
         return handles;
@@ -78,9 +75,9 @@ final class HookInstaller {
         return handles;
     }
 
-    Set<XC_MethodHook.Unhook> constructors(Class<?> owner, XC_MethodHook callback) {
+    Set<FocusHookHandle> constructors(Class<?> owner, FocusHookCallback callback) {
         if (owner == null) throw missing("missing constructor class");
-        Set<XC_MethodHook.Unhook> handles = new LinkedHashSet<>();
+        Set<FocusHookHandle> handles = new LinkedHashSet<>();
         for (Constructor<?> target : owner.getDeclaredConstructors()) handles.add(method(target, callback));
         if (handles.isEmpty()) throw missing(owner.getName() + "#<init>");
         return handles;
