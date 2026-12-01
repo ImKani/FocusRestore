@@ -9,8 +9,15 @@
  * 接口与资源来源：HyperOS 3 SystemUI APK os3系统界面_16.03.251211.r.apk 的 com.android.systemui
  * 16.03.251211.r（source go/retraceme 517ab4bb…ce5979）与系统界面组件包 miui.systemui.plugin
  * 17.1.4.71.0 的资源表；分析记录见 Notes/analysis/0.25.0-构造焦点通知方案.md。
+ * OS4 K80u SystemUI 17.03.260226.r 的 miui.systemui.plugin 18.3.2.22.0 / 18.3.2.76.0
+ * 资源表含勿扰、静音四个同名 Drawable：miui_statusbar_dnd_mode_on/off、
+ * miui_statusbar_silent_mode_on、miui_statuebar_silent_mode_off；样本来自作者提供的
+ * 只读 MT MCP 192.168.31.135:8787/mcp。资源位于 res/wsL.xml、res/d78.xml、
+ * res/y6B.xml、res/QcV.xml，均为 30dp Vector Drawable。版权所有者为小米，具体资源许可未确认。
+ * 不复制系统资源；独立实现按资源名在 ROM 插件 Resources 中动态查找，解析失败再回退项目静态图标。
+ * OS3/SystemUI 与插件来源及历史分析记录见下文原有记录。
  * 上述 SystemUI / MIUI 资源及私有协议的具体版权所有者、许可未确认。
- * 投递包含诊断、图标安全降级与请求序号；OS4 plugin 图片契约仍待验证。
+ * 投递包含诊断、图标安全降级与请求序号；OS4 通知运行时图标效果仍待设备验证。
  */
 
 package com.hyperos3.focusrestore;
@@ -288,6 +295,8 @@ final class DeviceNotificationFocusPoster {
                 && !"svg".equalsIgnoreCase(format)) {
             diag("icon animation-fallback format=" + DebugText.preview(format)
                     + " source=" + DebugText.preview(sourcePackage));
+            Icon nativeIcon = nativeDeviceModeIcon(name, sourcePackage);
+            if (nativeIcon != null) return nativeIcon;
             return deviceModeFallbackIcon(name);
         }
         String packageName = "android.miui".equals(sourcePackage) ? "android" : sourcePackage;
@@ -323,6 +332,43 @@ final class DeviceNotificationFocusPoster {
         return bitmap == null ? null : Icon.createWithBitmap(bitmap);
     }
 
+    private Icon nativeDeviceModeIcon(String name, String sourcePackage) {
+        String resourceName = deviceModeNativeName(name);
+        if (resourceName == null || !PLUGIN_PACKAGE.equals(sourcePackage)) return null;
+        Drawable drawable = drawableFromPackage(PLUGIN_PACKAGE, resourceName, "drawable");
+        if (drawable == null || !"android.graphics.drawable.VectorDrawable".equals(
+                drawable.getClass().getName())) {
+            if (BuildConfig.DEBUG) diag("icon native-static rejected name=" + resourceName
+                    + " drawable=" + (drawable == null ? "null" : drawable.getClass().getName()));
+            return null;
+        }
+        Bitmap bitmap = rasterize(drawable);
+        if (bitmap == null) return null;
+        if (BuildConfig.DEBUG) diag("icon native-static source=" + PLUGIN_PACKAGE
+                + " name=" + resourceName + " drawable=" + drawable.getClass().getName());
+        return Icon.createWithBitmap(bitmap);
+    }
+
+    static String deviceModeNativeName(String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "disturb_mode_on":
+            case "miui_statusbar_dnd_mode_on":
+                return "miui_statusbar_dnd_mode_on";
+            case "disturb_mode_off":
+            case "miui_statusbar_dnd_mode_off":
+                return "miui_statusbar_dnd_mode_off";
+            case "silent_mode_on":
+            case "miui_statusbar_silent_mode_on":
+                return "miui_statusbar_silent_mode_on";
+            case "silent_mode_off":
+            case "miui_statuebar_silent_mode_off":
+                return "miui_statuebar_silent_mode_off";
+            default:
+                return null;
+        }
+    }
+
     private Icon frameworkFallbackIcon(int id) {
         try {
             Drawable drawable = context.getDrawable(id);
@@ -339,7 +385,7 @@ final class DeviceNotificationFocusPoster {
     }
 
     // 别名来自 OS4 17.03.260226.r 和 OS3 16.03.251211.r 的设备通知模型实机日志。
-    // 小米私有协议许可未确认，使用项目自绘静态图标，兼容 ROM 动画无法位图化的场景。
+    // 系统资源只在已核实的模式图标解析失败时尝试，仍不可用则使用项目自绘静态图标。
     static String deviceModeFallbackName(String name) {
         if (name == null) return null;
         switch (name) {
