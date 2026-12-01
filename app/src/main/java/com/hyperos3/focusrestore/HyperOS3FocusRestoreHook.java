@@ -1807,21 +1807,43 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     entryClass, boolean.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
-                            if (!currentSettings.mediaFocusEnabled || param.args == null
-                                    || param.args.length < 2) return;
+                            if (param.args == null || param.args.length < 2
+                                    || !Boolean.TRUE.equals(param.args[1])) return;
                             Object entry = param.args[0];
+                            if (isPendingOS3DeviceEntry(entry)) {
+                                // 仅修正当前设备提示条目的标记，系统全局 heads-up 仍由 shouldShow 判断。
+                                param.args[1] = Boolean.FALSE;
+                                String key = notificationEntryKey(entry);
+                                if (BuildConfig.DEBUG && firstDiagnosis("os3-device-heads-up|" + key)) {
+                                    debug("device stage=os3-prompt result=entry-heads-up-cleared key=" + key);
+                                }
+                                return;
+                            }
+                            if (!currentSettings.mediaFocusEnabled) return;
                             String key = notificationEntryKey(entry);
-                            if (!TextUtils.isEmpty(key) && mediaNotificationKeys.contains(key)
-                                    && Boolean.TRUE.equals(param.args[1])) {
+                            if (!TextUtils.isEmpty(key) && mediaNotificationKeys.contains(key)) {
                                 param.args[1] = Boolean.FALSE;
                                 log("media heads-up suppressed for focus key=" + key);
                             }
                         }
                     });
-            log("OS3 media heads-up suppression hook installed");
+            log("OS3 focus heads-up result hook installed");
         } catch (Throwable throwable) {
             error("hookMediaHeadsUpSuppression", throwable);
         }
+    }
+
+    private boolean isPendingOS3DeviceEntry(Object entry) {
+        Object candidate = notificationEntrySbn(entry);
+        if (!(candidate instanceof StatusBarNotification)) return false;
+        StatusBarNotification sbn = (StatusBarNotification) candidate;
+        if (!SYSTEM_UI.equals(sbn.getPackageName()) || sbn.getUid() != android.os.Process.myUid()) return false;
+        Notification notification = sbn.getNotification();
+        Bundle extras = notification == null ? null : notification.extras;
+        if (extras == null || !extras.getBoolean(DeviceNotificationFocusPoster.EXTRA_MODULE_MARKER, false)) return false;
+        long sequence = extras.getLong(DeviceNotificationFocusPoster.EXTRA_POST_SEQUENCE, -1L);
+        return sequence > 0L && sbn.getId() == pendingDeviceFocusId
+                && sequence == deviceFocusPostGeneration;
     }
 
     private void hookFocusCoordinatorMediaPromotion() {

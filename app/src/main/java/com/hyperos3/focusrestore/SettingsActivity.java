@@ -153,6 +153,7 @@ public final class SettingsActivity extends Activity {
     private final Object backupStreamLock = new Object();
     private volatile long backupOperation;
     private Future<?> backupFuture;
+    private volatile Future<?> legacySnapshotFuture;
     private CancellationSignal backupCancellation;
     private Closeable backupStream;
     private Runnable backupTimeout;
@@ -400,6 +401,7 @@ public final class SettingsActivity extends Activity {
         reconcileSettingsStores();
         setContentView(createContent());
         loadSettings();
+        scheduleLegacySettingsSnapshot();
         if (savedInstanceState != null) {
             restorePendingState(savedInstanceState);
             backupRequestCode = savedInstanceState.getInt("backup.request", 0);
@@ -466,6 +468,19 @@ public final class SettingsActivity extends Activity {
                 android.util.Log.w(TAG, "settings save wait interrupted", interrupted);
             } catch (Exception failure) {
                 android.util.Log.e(TAG, "settings save wait failed", failure);
+            }
+        }
+        Future<?> pendingLegacySnapshot = legacySnapshotFuture;
+        if (pendingLegacySnapshot != null && !pendingLegacySnapshot.isDone()) {
+            try {
+                pendingLegacySnapshot.get(3000L, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException timeout) {
+                android.util.Log.w(TAG, "settings migration snapshot still pending after onStop timeout");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                android.util.Log.w(TAG, "settings migration snapshot wait interrupted", interrupted);
+            } catch (Exception failure) {
+                android.util.Log.e(TAG, "settings migration snapshot wait failed", failure);
             }
         }
         super.onStop();
@@ -4063,6 +4078,7 @@ public final class SettingsActivity extends Activity {
                     + " stale=" + stale + " credential=" + credentialSaved
                     + " deviceProtected=" + hookSaved + " " + snapshot.describe());
             final boolean success = credentialSaved && hookSaved;
+            if (success) scheduleLegacySettingsSnapshot();
             final boolean skipped = stale;
             runOnUiThread(() -> {
                 if (destroyed) return;
@@ -4114,6 +4130,17 @@ public final class SettingsActivity extends Activity {
             }
         }
         return false;
+    }
+
+    private void scheduleLegacySettingsSnapshot() {
+        if (backupExecutor.isShutdown()) return;
+        try {
+            legacySnapshotFuture = backupExecutor.submit(() -> LegacySettingsSnapshot.write(
+                    getApplicationContext(), hookPreferences,
+                    message -> android.util.Log.i(TAG, message)));
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            android.util.Log.w(TAG, "settings migration snapshot queue unavailable");
+        }
     }
 
     private void markPending() {
