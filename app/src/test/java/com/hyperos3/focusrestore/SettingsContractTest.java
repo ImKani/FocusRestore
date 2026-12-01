@@ -58,7 +58,8 @@ public class SettingsContractTest {
                 "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
                 "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
                 "intercept_element_animation",
-                "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules"
+                "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
+                "show_desktop_icon", "use_legacy_logo"
         }, SettingsContract.columnsForProjection(null));
         int[] fields = {
                 SettingsContract.HOOK_MODE, SettingsContract.COMPAT_RETRY,
@@ -87,9 +88,10 @@ public class SettingsContractTest {
                 SettingsContract.HIDE_TIME_DEVICE, SettingsContract.MEDIA_BRIEF_DISPLAY,
                 SettingsContract.MEDIA_BRIEF_FIELDS, SettingsContract.INTERCEPT_ELEMENT_ANIMATION,
                 SettingsContract.LEGACY_ISLAND_SEPARATOR, SettingsContract.EXPAND_ISLAND_ON_CLICK,
-                SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES
+                SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
+                SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(57, SettingsContract.COLUMNS.length);
+        assertEquals(59, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);
@@ -115,6 +117,20 @@ public class SettingsContractTest {
             assertEquals(1, legacy[26]);
             assertFalse(HookSettings.fromCursor(namedCursor(LEGACY_COLUMNS, legacy)).advancedMaterialEnabled);
         }
+    }
+
+    @Test
+    public void desktopIconSettingsAppendNamedProviderColumnsWithoutChangingOldFields() {
+        String[] projection = {"show_desktop_icon", "use_legacy_logo", "hook_mode"};
+        FocusRestoreSettings enabled = FocusRestoreSettings.edit()
+                .showDesktopIcon(true).useLegacyLogo(true).build();
+        assertArrayEquals(projection, SettingsContract.columnsForProjection(projection));
+        assertArrayEquals(new Object[]{1, 1, FocusRestoreSettings.DEFAULT_HOOK_MODE},
+                SettingsContract.toRow(enabled, "", projection));
+        assertEquals(0, SettingsContract.toRow(FocusRestoreSettings.defaults(), "")
+                [SettingsContract.SHOW_DESKTOP_ICON]);
+        assertEquals(0, SettingsContract.toRow(FocusRestoreSettings.defaults(), "")
+                [SettingsContract.USE_LEGACY_LOGO]);
     }
 
     @Test
@@ -461,6 +477,7 @@ public class SettingsContractTest {
                 .useSmallIconFallback(true).notificationRowClickFallback(true).independentFocusBanner(true)
                 .specialBannerNormalBackground(true).longPressNotificationRowClick(true).longPressSeconds(2.75f)
                 .islandTextMode(1).focusMaxDisplaySeconds(12.5f).islandGeneralSeparator("general").islandSideSeparator("side")
+                .showDesktopIcon(true).useLegacyLogo(true)
                 .islandForcePackages(Collections.singleton("com.example.focus"))
                 .focusTimeoutExemptPackages(Collections.singleton("com.example.travel"))
                 .mediaFocusEnabled(true).mediaFocusNativeBanner(false).mediaFocusCastPicker(2).mediaFocusCastDirect(true).build();

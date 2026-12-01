@@ -319,6 +319,8 @@ public final class SettingsActivity extends Activity {
     private Switch hideTimeDeviceSwitch;
     private Switch mediaBriefDisplaySwitch;
     private Switch interceptElementAnimationSwitch;
+    private Switch showDesktopIconSwitch;
+    private Switch useLegacyLogoSwitch;
     private LinearLayout mediaBriefFieldsContainer;
     private final LinearLayout[] mediaBriefFieldRows = new LinearLayout[MediaBriefFields.FIELD_COUNT];
     private MediaFieldDragHandler mediaFieldDragHandler;
@@ -340,7 +342,8 @@ public final class SettingsActivity extends Activity {
             pendingHideNotificationIcons, pendingShowFocusDivider,
             pendingTintIslandIcon, pendingUseSmallIconFallback,
             pendingNotificationRowClickFallback, pendingIndependentFocusBanner,
-            pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth;
+            pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth,
+            pendingShowDesktopIcon, pendingUseLegacyLogo;
     private int pendingFocusIconPriority;
     private boolean pendingAdaptiveFocusWidth;
     private int pendingFocusIconSizeDp;
@@ -1193,6 +1196,8 @@ public final class SettingsActivity extends Activity {
         hideTimeDeviceSwitch = null;
         mediaBriefDisplaySwitch = null;
         interceptElementAnimationSwitch = null;
+        showDesktopIconSwitch = null;
+        useLegacyLogoSwitch = null;
         if (mediaFieldDragHandler != null) mediaFieldDragHandler.finish(false);
         mediaFieldDragHandler = null;
         if (mediaBriefFieldsContainer != null) mediaBriefFieldsContainer.setOnTouchListener(null);
@@ -2002,6 +2007,19 @@ public final class SettingsActivity extends Activity {
         aboutPanel.addView(text("当前版本：v" + BuildConfig.VERSION_NAME, 14, COLOR_TEXT_SECONDARY), matchWrap(0));
         root.addView(aboutPanel, matchWrap(dp(12)));
 
+        root.addView(sectionHeader("桌面图标"), matchWrap(dp(8)));
+        LinearLayout launcherPanel = panel();
+        showDesktopIconSwitch = createSwitch("显示桌面图标");
+        showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
+        launcherPanel.addView(showDesktopIconSwitch, matchWrap(dp(4)));
+        addSettingSummary(launcherPanel, "开启后可从桌面打开 FocusRestore 设置；关闭后仍可从 LSPosed 进入。");
+        addSettingDivider(launcherPanel);
+        useLegacyLogoSwitch = createSwitch("使用旧版 Logo");
+        useLegacyLogoSwitch.setChecked(pendingUseLegacyLogo);
+        launcherPanel.addView(useLegacyLogoSwitch, matchWrap(dp(4)));
+        addSettingSummary(launcherPanel, "仅影响桌面图标；关闭时使用当前 Logo。需先开启桌面图标。");
+        root.addView(launcherPanel, matchWrap(dp(12)));
+
         root.addView(sectionHeader("配置文件"), matchWrap(dp(8)));
         LinearLayout backupPanel = panel();
         backupPanel.addView(text("导出用户设置和可移植规则为 ZIP（含规则示例文本）。导入 ZIP 会整库替换，规则无需逐条选择。",
@@ -2566,6 +2584,8 @@ public final class SettingsActivity extends Activity {
         outState.putInt("m3.focusDividerStyle", pendingFocusDividerStyle);
 
         outState.putBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        outState.putBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
+        outState.putBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         outState.putBoolean("m3.useSmallIconFallback", pendingUseSmallIconFallback);
         outState.putInt("m3.focusIconPriority", pendingFocusIconPriority);
         outState.putBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
@@ -2681,6 +2701,8 @@ public final class SettingsActivity extends Activity {
                 state.getBoolean("m3.showIslandIcon", false));
         pendingTintDeviceIcon = state.getBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
         pendingTintIslandIcon = state.getBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        pendingShowDesktopIcon = state.getBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
+        pendingUseLegacyLogo = state.getBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         pendingUseSmallIconFallback = state.getBoolean("m3.useSmallIconFallback",
                 pendingUseSmallIconFallback);
         pendingNotificationRowClickFallback = state.getBoolean("m3.rowClickFallback",
@@ -2937,6 +2959,18 @@ public final class SettingsActivity extends Activity {
         if (interceptElementAnimationSwitch != null) {
             interceptElementAnimationSwitch.setOnCheckedChangeListener((b, c) -> {
                 pendingInterceptElementAnimation = c;
+                markPending();
+            });
+        }
+        if (showDesktopIconSwitch != null) {
+            showDesktopIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+                pendingShowDesktopIcon = checked;
+                markPending();
+            });
+        }
+        if (useLegacyLogoSwitch != null) {
+            useLegacyLogoSwitch.setOnCheckedChangeListener((button, checked) -> {
+                pendingUseLegacyLogo = checked;
                 markPending();
             });
         }
@@ -3958,6 +3992,7 @@ public final class SettingsActivity extends Activity {
         settings = FocusRestoreSettings.fromPreferences(preferences);
         android.util.Log.i(TAG, "settings loaded " + settings.describe());
         applySettingsSnapshot(settings);
+        DesktopIconController.sync(this, settings.showDesktopIcon, settings.useLegacyLogo);
     }
 
     private void applySettingsSnapshot(FocusRestoreSettings settings) {
@@ -3985,6 +4020,12 @@ public final class SettingsActivity extends Activity {
         pendingIslandRichText = settings.islandRichText;
         pendingIslandTextMode = settings.islandTextMode;
         pendingFocusMaxDisplaySeconds = settings.focusMaxDisplaySeconds;
+        pendingShowDesktopIcon = settings.showDesktopIcon;
+        pendingUseLegacyLogo = settings.useLegacyLogo;
+        if (showDesktopIconSwitch != null) {
+            showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
+        }
+        if (useLegacyLogoSwitch != null) useLegacyLogoSwitch.setChecked(pendingUseLegacyLogo);
         pendingDisableIslandProperty = settings.disableIslandProperty;
         pendingDisableIslandFeatureCache = settings.disableIslandFeatureCache;
         pendingAllowFocusClick = settings.allowFocusClick;
@@ -4075,6 +4116,8 @@ public final class SettingsActivity extends Activity {
                 .touchWidthLandscapeDp(pendingTouchWidthLandscapeDp)
                 .islandTextMode(pendingIslandTextMode)
                 .focusMaxDisplaySeconds(pendingFocusMaxDisplaySeconds)
+                .showDesktopIcon(pendingShowDesktopIcon)
+                .useLegacyLogo(pendingUseLegacyLogo)
                 .islandGeneralSeparator(pendingGeneralSeparator)
                 .islandSideSeparator(pendingSideSeparator)
                 .islandForcePackages(pendingForcePackages)
@@ -4155,13 +4198,19 @@ public final class SettingsActivity extends Activity {
                     SettingsRestoreCoordinator.Outcome outcome = restore.settingsSaveFinished(
                             restoreToken, actual, settingsGeneration, persistedGeneration());
                     if (outcome == null) return;
+                    boolean launcherSynced = outcome.completion
+                            != SettingsRestoreCoordinator.Completion.SETTINGS_SAVED
+                            || DesktopIconController.sync(this, settings.showDesktopIcon,
+                                    settings.useLegacyLogo);
                     String message;
                     switch (outcome.completion) {
                         case SETTINGS_SUPERSEDED:
                             message = "导入配置已被更新的设置替代，请检查当前配置。";
                             break;
                         case SETTINGS_SAVED:
-                            message = "配置已导入并保存，请重启系统界面生效。";
+                            message = launcherSynced
+                                    ? "配置已导入并保存，请重启系统界面生效。"
+                                    : "配置已保存，但桌面图标更新失败；请重新打开设置页重试。";
                             break;
                         default:
                             message = "配置保存失败，可能部分生效。请检查存储状态后重试。";
@@ -4178,8 +4227,16 @@ public final class SettingsActivity extends Activity {
                 synchronized (saveLock) {
                     if (generation != settingsGeneration || queuedSettings != null) return;
                 }
-                if (!skipped) showFeedback(success ? "设置已保存，请重启系统界面生效"
-                        : "设置保存失败，请检查存储状态后重试");
+                if (!skipped) {
+                    if (success) {
+                        boolean launcherSynced = DesktopIconController.sync(this,
+                                snapshot.showDesktopIcon, snapshot.useLegacyLogo);
+                        showFeedback(launcherSynced ? "设置已保存，请重启系统界面生效"
+                                : "设置已保存，但桌面图标更新失败；请重新打开设置页重试");
+                    } else {
+                        showFeedback("设置保存失败，请检查存储状态后重试");
+                    }
+                }
             });
         }
     }

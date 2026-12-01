@@ -87,6 +87,8 @@ final class SettingsContract {
     static final int EXPAND_ISLAND_ON_CLICK = 54;
     static final int NOTIFICATION_ICON_HIDE_MODE = 55;
     static final int ISLAND_CUSTOM_RULES = 56;
+    static final int SHOW_DESKTOP_ICON = 57;
+    static final int USE_LEGACY_LOGO = 58;
 
     static final String[] COLUMNS = {
             "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
@@ -105,7 +107,8 @@ final class SettingsContract {
             "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
             "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
             "intercept_element_animation",
-            "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules"
+            "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
+            "show_desktop_icon", "use_legacy_logo"
     };
 
     /** Null requests the grouped schema; explicit projections retain their requested order. */
@@ -196,6 +199,8 @@ final class SettingsContract {
         row[EXPAND_ISLAND_ON_CLICK] = 0;
         row[NOTIFICATION_ICON_HIDE_MODE] = 0;
         row[ISLAND_CUSTOM_RULES] = "";
+        row[SHOW_DESKTOP_ICON] = settings.showDesktopIcon ? 1 : 0;
+        row[USE_LEGACY_LOGO] = settings.useLegacyLogo ? 1 : 0;
         return row;
     }
 

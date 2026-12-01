@@ -98,7 +98,7 @@ final class SettingsBackupCodec {
             }
             JSONObject groups = object(root, "settings", false);
             keys(groups, "settings", "system", "island", "focus", "media", "interaction",
-                    "icons", "marquee", "compatibility");
+                    "icons", "marquee", "compatibility", "application");
             JSONObject system = group(groups, "system", "hook_mode");
             JSONObject island = group(groups, "island", "island_compat", "island_text_mode",
                     "island_rich_text", "island_general_separator", "island_side_separator",
@@ -123,6 +123,8 @@ final class SettingsBackupCodec {
             JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms");
             JSONObject compatibility = group(groups, "compatibility", "compat_retry",
                     "disable_island_property", "disable_island_feature_cache");
+            JSONObject application = group(groups, "application", "show_desktop_icon",
+                    "use_legacy_logo");
             FocusRestoreSettings defaults = FocusRestoreSettings.defaults();
             int mode = integer(system, "hook_mode", defaults.hookMode);
             int picker = integer(media, "media_focus_cast_picker", defaults.mediaFocusCastPicker);
@@ -197,6 +199,9 @@ final class SettingsBackupCodec {
                     .touchWidthLandscapeDp(integer(interaction, "touch_width_landscape_dp", defaults.touchWidthLandscapeDp))
                     .focusIconPriority(FocusIconPriority.migrate(iconPriority,
                             bool(icons, "show_island_icon", false)))
+                    .showDesktopIcon(bool(application, "show_desktop_icon",
+                            defaults.showDesktopIcon))
+                    .useLegacyLogo(bool(application, "use_legacy_logo", defaults.useLegacyLogo))
                     .tintDeviceIcon(bool(icons, "tint_device_icon", defaults.tintDeviceIcon))
                     .tintIslandIcon(bool(icons, "tint_island_icon", defaults.tintIslandIcon))
                     .useSmallIconFallback(bool(icons, "use_small_icon_fallback", defaults.useSmallIconFallback))
@@ -260,7 +265,9 @@ final class SettingsBackupCodec {
                         "marquee_delay_ms", settings.marqueeDelayMs),
                 "compatibility", entries("compat_retry", settings.compatRetry,
                         "disable_island_property", settings.disableIslandProperty,
-                        "disable_island_feature_cache", settings.disableIslandFeatureCache));
+                        "disable_island_feature_cache", settings.disableIslandFeatureCache),
+                "application", entries("show_desktop_icon", settings.showDesktopIcon,
+                        "use_legacy_logo", settings.useLegacyLogo));
         String appVersion = encodedAppVersion();
         StringBuilder text = new StringBuilder();
         append(text, entries("format", FORMAT, "formatVersion", FORMAT_VERSION,

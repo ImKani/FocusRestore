@@ -101,6 +101,8 @@ final class SettingsSearchIndex {
         add(entries, "elementAnimation", "拦截应用退出/点击时的元素动画（OS3）", 1, "滚动与兼容", "OS3 HyperOS3 转场 图标残留");
         add(entries, "export", "导出配置压缩包", 2, "配置文件", "备份 保存 ZIP JSON 规则");
         add(entries, "import", "导入配置压缩包", 2, "配置文件", "备份 恢复 ZIP 规则");
+        add(entries, "showDesktopIcon", "显示桌面图标", 2, "桌面图标", "启动器 launcher 桌面入口 隐藏");
+        add(entries, "legacyLogo", "使用旧版 Logo", 2, "桌面图标", "旧图标 旧版图标 徽标");
         entries.add(new Entry("debugProperty", "覆盖 feature.island.debug", 1, "内部兼容开关", "Debug 超级岛 属性", true));
         entries.add(new Entry("debugFeature", "禁用 FEATURE_DYNAMIC_ISLAND", 1, "内部兼容开关", "Debug 超级岛 特性缓存", true));
         ENTRIES = Collections.unmodifiableList(entries);
