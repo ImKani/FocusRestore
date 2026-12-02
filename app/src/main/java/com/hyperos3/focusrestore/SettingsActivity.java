@@ -1945,11 +1945,19 @@ public final class SettingsActivity extends Activity {
         LinearLayout launcherPanel = panel();
         showDesktopIconSwitch = createSwitch("显示桌面图标");
         showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
+        showDesktopIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingShowDesktopIcon = checked;
+            markPending();
+        });
         launcherPanel.addView(showDesktopIconSwitch, matchWrap(dp(4)));
         addSettingSummary(launcherPanel, "开启后可从桌面打开 FocusRestore 设置；关闭后仍可从 LSPosed 进入。");
         addSettingDivider(launcherPanel);
         useLegacyLogoSwitch = createSwitch("使用旧版 Logo");
         useLegacyLogoSwitch.setChecked(pendingUseLegacyLogo);
+        useLegacyLogoSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingUseLegacyLogo = checked;
+            markPending();
+        });
         launcherPanel.addView(useLegacyLogoSwitch, matchWrap(dp(4)));
         addSettingSummary(launcherPanel, "仅影响桌面图标；关闭时使用当前 Logo。需先开启桌面图标。");
         root.addView(launcherPanel, matchWrap(dp(12)));
@@ -2893,18 +2901,6 @@ public final class SettingsActivity extends Activity {
         if (interceptElementAnimationSwitch != null) {
             interceptElementAnimationSwitch.setOnCheckedChangeListener((b, c) -> {
                 pendingInterceptElementAnimation = c;
-                markPending();
-            });
-        }
-        if (showDesktopIconSwitch != null) {
-            showDesktopIconSwitch.setOnCheckedChangeListener((button, checked) -> {
-                pendingShowDesktopIcon = checked;
-                markPending();
-            });
-        }
-        if (useLegacyLogoSwitch != null) {
-            useLegacyLogoSwitch.setOnCheckedChangeListener((button, checked) -> {
-                pendingUseLegacyLogo = checked;
                 markPending();
             });
         }

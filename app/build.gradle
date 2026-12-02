@@ -35,8 +35,8 @@ android {
         applicationId 'com.hyperos3.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 398
-        versionName '0.56.18'
+        versionCode 400
+        versionName '0.56.19'
     }
 
     signingConfigs {
