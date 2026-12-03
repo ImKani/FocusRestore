@@ -11,6 +11,32 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class FocusIconPixelsTest {
+    @Test
+    public void onlyUniformOpaqueWhiteQualifies() {
+        assertTrue(FocusIconPixels.isSolidWhite(new int[]{0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff}));
+        assertFalse(FocusIconPixels.isSolidWhite(new int[]{0xffffffff, 0xffffffff, 0, 0xffffffff}));
+        assertFalse(FocusIconPixels.isSolidWhite(new int[]{0xffffffff, 0xffffffff, 0xfeffffff, 0xffffffff}));
+        assertFalse(FocusIconPixels.isSolidWhite(new int[]{0xffffffff, 0xffffffff, 0xfffefefe, 0xffffffff}));
+        assertFalse(FocusIconPixels.isSolidWhite(new int[]{0xff665544, 0xff665544, 0xff665544, 0xff665544}));
+        assertFalse(FocusIconPixels.isSolidWhite(new int[0]));
+    }
+
+    @Test
+    public void deferredSmallIconUsesTheNextAvailableSourceInTheConfiguredOrder() {
+        int order = FocusIconPriority.indexOf(new int[]{
+                FocusIconPriority.SMALL, FocusIconPriority.ISLAND, FocusIconPriority.FOCUS, FocusIconPriority.APP
+        });
+        assertEquals(Integer.valueOf(FocusIconPriority.ISLAND), FocusIconPriority.select(order, true,
+                source -> source, candidate -> true));
+        assertEquals(Integer.valueOf(FocusIconPriority.FOCUS), FocusIconPriority.select(order, true,
+                source -> source == FocusIconPriority.ISLAND ? null : source, candidate -> true));
+        assertEquals(Integer.valueOf(FocusIconPriority.SMALL), FocusIconPriority.select(order, true,
+                source -> source == FocusIconPriority.SMALL ? source : null, candidate -> true));
+        assertEquals(Integer.valueOf(FocusIconPriority.SMALL), FocusIconPriority.select(order, true,
+                source -> source, candidate -> false));
+        assertEquals(Integer.valueOf(FocusIconPriority.ISLAND), FocusIconPriority.select(order, false,
+                source -> source, candidate -> { throw new AssertionError("small icon should not be inspected"); }));
+    }
     @Test public void recoloringPreservesHoleAndAntialiasAlpha() {
         assertEquals(0, FocusIconPixels.recolor(0, 0xff000000) >>> 24);
         assertEquals(0, FocusIconPixels.recolor(0, 0xffffffff) >>> 24);

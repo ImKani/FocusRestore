@@ -41,10 +41,20 @@ public class SettingsActivityStateTest {
     private static final String FIELD_BLOCK_END = "private Set<String> pendingTimeoutExemptPackages";
 
     @Test
-    public void initialDetectionIsLimitedToEmptyStoresAndExpandedGroupsAreUiState() throws Exception {
+    public void modeInitializationIsLimitedToEmptyStoresAndExpandedGroupsAreUiState() throws Exception {
         String source = readSettingsActivitySource();
-        assertTrue(source.contains("preferences.getAll().isEmpty() && hookPreferences.getAll().isEmpty()"));
-        assertEquals(1, source.split("InitialHookMode\\.detect\\(\\)", -1).length - 1);
+        int emptyStores = source.indexOf("if (preferences.getAll().isEmpty() && hookPreferences.getAll().isEmpty()) {");
+        assertTrue(emptyStores >= 0);
+        String initialization = source.substring(emptyStores, source.indexOf("\n                }", emptyStores));
+        assertTrue(initialization.contains("detectedSystemVersion = InitialHookMode.detect();"));
+        assertTrue(initialization.contains(".hookMode(initialMode)"));
+
+        int noticeStart = source.indexOf("private void loadOsCompatibilityNotice() {");
+        assertTrue(noticeStart >= 0);
+        String noticeLoader = source.substring(noticeStart, source.indexOf("\n    }", noticeStart));
+        assertTrue(noticeLoader.contains("saveExecutor.execute("));
+        assertTrue(noticeLoader.contains("initialVersion < 0 ? InitialHookMode.detect() : initialVersion"));
+        assertFalse(noticeLoader.contains(".hookMode("));
         assertTrue(source.contains("outState.putStringArrayList(\"ui.expandedSections\""));
         assertTrue(source.contains("state.getStringArrayList(\"ui.expandedSections\")"));
         assertTrue(source.contains("content.setVisibility(expanded ? View.VISIBLE : View.GONE)"));

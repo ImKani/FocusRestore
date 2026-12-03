@@ -27,6 +27,13 @@ import static org.junit.Assert.*;
 /** Runtime codec tests; Android document UI and lifecycle still require device verification. */
 public class SettingsBackupCodecTest {
     @Test
+    public void autoFallbackSmallIconRoundTripsAndOldBackupDefaultsToOff() throws Exception {
+        FocusRestoreSettings enabled = FocusRestoreSettings.edit().autoFallbackSmallIcon(true).build();
+        assertTrue(SettingsBackupCodec.read(new ByteArrayInputStream(SettingsBackupCodec.encode(enabled)))
+                .autoFallbackSmallIcon);
+        assertFalse(decodeGroups("{\"icons\":{}}").autoFallbackSmallIcon);
+    }
+    @Test
     public void allUserFieldsRoundTripWithNonDefaultValues() throws Exception {
         FocusRestoreSettings original = allSettings(false);
         FocusRestoreSettings decoded = SettingsBackupCodec.decode(SettingsBackupCodec.encode(original));
@@ -110,7 +117,7 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(51, fields);
+        assertEquals(52, fields);
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
                 "focus_divider_start_dp", "focus_divider_end_dp"}) {
@@ -661,7 +668,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 53, count);
+        assertEquals("current user snapshot field count", 54, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 仅无用户配置的首次初始化使用，不参与 SystemUI Hook 的运行时模式选择。 */
+/** 设置进程读取 HyperOS 主版本。未知时返回 0，由首次初始化决定是否采用默认模式。 */
 final class InitialHookMode {
     private static final String TAG = "HyperOS3FocusRestore";
     private static final Pattern VERSION = Pattern.compile(
@@ -27,11 +27,6 @@ final class InitialHookMode {
         // https://github.com/1812z/HyperIsland 。参考快照版本未确认，仅独立读取属性，未复制实现。
         int mode = parse(readProperty("ro.mi.os.version.name"));
         if (mode == 0) mode = parse(readProperty("ro.mi.os.version.code"));
-        if (mode == 0) {
-            Log.w(TAG, "initial HyperOS version unavailable or unsupported; keeping OS3 default");
-            return FocusRestoreSettings.DEFAULT_HOOK_MODE;
-        }
-        Log.i(TAG, "initial HyperOS version detected: OS" + mode);
         return mode;
     }
 

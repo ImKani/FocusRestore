@@ -12,6 +12,7 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.VectorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 
@@ -72,6 +73,32 @@ final class FocusIconStyler {
         if (context == null) return null;
         return loadAtSize(context, source, islandIcon, tint, tintColor,
                 Math.round(sizeDp * context.getResources().getDisplayMetrics().density));
+    }
+
+    static boolean isSolidWhiteSmallIcon(Context context, Icon source) {
+        Drawable drawable = source.loadDrawable(context);
+        if (!(drawable instanceof BitmapDrawable) && !(drawable instanceof VectorDrawable)) return false;
+        int width = drawable.getIntrinsicWidth();
+        int height = drawable.getIntrinsicHeight();
+        if (drawable instanceof BitmapDrawable) {
+            Bitmap original = ((BitmapDrawable) drawable).getBitmap();
+            if (original == null || original.isRecycled()) return false;
+            // 保留位图原始采样分辨率，避免缩小后丢掉透明边缘或细节。
+            width = original.getWidth();
+            height = original.getHeight();
+        }
+        if (width <= 0 || width != height || width > 256) return false;
+        Bitmap sample = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        try {
+            sample.setDensity(Bitmap.DENSITY_NONE);
+            drawable.setBounds(0, 0, width, height);
+            drawable.draw(new Canvas(sample));
+            int[] pixels = new int[width * height];
+            sample.getPixels(pixels, 0, width, 0, 0, width, height);
+            return FocusIconPixels.isSolidWhite(pixels);
+        } finally {
+            sample.recycle();
+        }
     }
 
     static Result loadAtSize(Context context, Icon source, boolean islandIcon,

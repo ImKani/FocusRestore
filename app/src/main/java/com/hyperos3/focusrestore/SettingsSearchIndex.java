@@ -58,6 +58,7 @@ final class SettingsSearchIndex {
         add(entries, "timeoutExempt", "最大显示时间豁免应用", 1, "显示宽度与时长", "名单 白名单 超时 不限制");
         add(entries, "iconOrder", "焦点图标优先级", 1, "图标与分隔线", "图标排序 图标顺序 图标来源排序 拖动 应用图标 焦点专用图标 超级岛解析图标 岛图标 通知小图标 smallIcon ticker");
         add(entries, "iconTint", "超级岛解析图标与通知小图标跟随状态栏反色", 1, "图标与分隔线", "颜色 反色 着色 smallIcon");
+        add(entries, "autoFallbackSmallIcon", "自动跳过白块小图标", 1, "图标与分隔线", "图标降级 未适配 通知小图标 smallIcon 白块");
         add(entries, "deviceTint", "设备通知图标跟随状态栏反色", 1, "图标与分隔线", "颜色 着色 设备图标");
         add(entries, "iconSize", "焦点图标尺寸", 1, "图标与分隔线", "图标大小 宽高 缩放");
         add(entries, "iconGap", "图标与文字间距", 1, "图标与分隔线", "图文距离 空隙 左右间距");

@@ -9,6 +9,12 @@ package com.hyperos3.focusrestore;
 
 /** 与 Android 无关的图标像素与等比尺寸规则。 */
 final class FocusIconPixels {
+    static boolean isSolidWhite(int[] pixels) {
+        if (pixels.length == 0) return false;
+        for (int pixel : pixels) if (pixel != 0xffffffff) return false;
+        return true;
+    }
+
     private FocusIconPixels() { }
 
     static int recolor(int pixel, int color) {

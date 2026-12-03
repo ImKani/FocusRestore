@@ -50,6 +50,7 @@ public class SettingsContractTest {
                 "focus_icon_size_dp", "focus_icon_text_gap_dp", "focus_divider_start_offset_dp", "focus_divider_end_offset_dp", "focus_divider_width_dp", "focus_divider_style",
                 "show_island_icon", "tint_island_icon",
                 "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon",
+                "auto_fallback_small_icon",
                 "independent_focus_banner", "special_banner_normal_background", "advanced_material_enabled", "os4_glass_hun_blend_enabled", "allow_focus_click",
                 "notification_row_click_fallback", "long_press_notification_row_click", "long_press_seconds",
                 "focus_swipe_enabled", "adaptive_focus_width",
@@ -74,6 +75,7 @@ public class SettingsContractTest {
                 SettingsContract.SHOW_ISLAND_ICON,
                 SettingsContract.TINT_ISLAND_ICON, SettingsContract.USE_SMALL_ICON_FALLBACK,
                 SettingsContract.FOCUS_ICON_PRIORITY, SettingsContract.TINT_DEVICE_ICON,
+                SettingsContract.AUTO_FALLBACK_SMALL_ICON,
                 SettingsContract.INDEPENDENT_FOCUS_BANNER, SettingsContract.SPECIAL_BANNER_NORMAL_BACKGROUND,
                 SettingsContract.ADVANCED_MATERIAL_ENABLED, SettingsContract.OS4_GLASS_HUN_BLEND_ENABLED,
                 SettingsContract.ALLOW_FOCUS_CLICK, SettingsContract.NOTIFICATION_ROW_CLICK_FALLBACK,
@@ -91,7 +93,7 @@ public class SettingsContractTest {
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(59, SettingsContract.COLUMNS.length);
+        assertEquals(60, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);
@@ -183,6 +185,17 @@ public class SettingsContractTest {
             assertEquals(244, oldHookCursor.getInt(1));
             assertEquals(1700, oldHookCursor.getInt(2));
         }
+    }
+
+    @Test
+    public void autoFallbackIsEncodedAndMissingLegacyColumnDefaultsToOff() throws Exception {
+        FocusRestoreSettings settings = FocusRestoreSettings.edit().autoFallbackSmallIcon(true).build();
+        Object[] row = SettingsContract.toRow(settings, "");
+        assertEquals(1, row[SettingsContract.AUTO_FALLBACK_SMALL_ICON]);
+        assertTrue(HookSettings.fromCursor(namedCursor(SettingsContract.COLUMNS, row)).autoFallbackSmallIcon);
+        assertTrue(HookSettings.fromSettings(settings).autoFallbackSmallIcon);
+        assertFalse(HookSettings.fromCursor(namedCursor(LEGACY_COLUMNS,
+                SettingsContract.toRow(settings, "", LEGACY_COLUMNS))).autoFallbackSmallIcon);
     }
 
     @Test

@@ -75,6 +75,7 @@ public final class FocusRestoreSettings {
     public static final String KEY_SHOW_FOCUS_DIVIDER = "show_focus_divider";
     public static final String KEY_SHOW_ISLAND_ICON = "show_island_icon";
     public static final String KEY_TINT_ISLAND_ICON = "tint_island_icon";
+    public static final String KEY_AUTO_FALLBACK_SMALL_ICON = "auto_fallback_small_icon";
     public static final String KEY_EXPAND_ISLAND_ON_CLICK = "expand_island_on_click";
     public static final String KEY_FOCUS_ICON_PRIORITY = "focus_icon_priority";
     public static final String KEY_TINT_DEVICE_ICON = "tint_device_icon";
@@ -140,6 +141,7 @@ public final class FocusRestoreSettings {
     public static final int DEFAULT_FOCUS_DIVIDER_STYLE = 0;
     public static final boolean DEFAULT_SHOW_FOCUS_DIVIDER = true;
     public static final boolean DEFAULT_TINT_ISLAND_ICON = true;
+    public static final boolean DEFAULT_AUTO_FALLBACK_SMALL_ICON = false;
     public static final int ICON_APP_FIRST = 0;
     public static final int ICON_FOCUS_FIRST = 1;
     public static final int ICON_SMALL_FIRST = 2;
@@ -203,6 +205,7 @@ public final class FocusRestoreSettings {
     public final int focusDividerStyle;
 
     public final boolean tintIslandIcon;
+    public final boolean autoFallbackSmallIcon;
     public final int focusIconPriority;
     public final boolean tintDeviceIcon;
     public final boolean useSmallIconFallback;
@@ -261,6 +264,7 @@ public final class FocusRestoreSettings {
         this.focusDividerStyle = normalizeFocusDividerStyle(editor.focusDividerStyle);
 
         this.tintIslandIcon = editor.tintIslandIcon;
+        this.autoFallbackSmallIcon = editor.autoFallbackSmallIcon;
         // 旧开关只在读取旧数据时迁移位置，当前模型不再保存启用状态。
         this.focusIconPriority = editor.focusIconPriority == null
                 ? editor.useSmallIconFallback ? FocusIconPriority.migrate(ICON_SMALL_FIRST, false)
@@ -330,6 +334,7 @@ public final class FocusRestoreSettings {
         private int focusDividerStyle = DEFAULT_FOCUS_DIVIDER_STYLE;
 
         private boolean tintIslandIcon = DEFAULT_TINT_ISLAND_ICON;
+        private boolean autoFallbackSmallIcon = DEFAULT_AUTO_FALLBACK_SMALL_ICON;
         private Integer focusIconPriority;
         private boolean tintDeviceIcon = DEFAULT_TINT_DEVICE_ICON;
         private boolean useSmallIconFallback = DEFAULT_USE_SMALL_ICON_FALLBACK;
@@ -389,6 +394,7 @@ public final class FocusRestoreSettings {
             this.focusDividerStyle = source.focusDividerStyle;
 
             this.tintIslandIcon = source.tintIslandIcon;
+            this.autoFallbackSmallIcon = source.autoFallbackSmallIcon;
             this.focusIconPriority = source.focusIconPriority;
             this.tintDeviceIcon = source.tintDeviceIcon;
             this.useSmallIconFallback = source.useSmallIconFallback;
@@ -456,6 +462,7 @@ public final class FocusRestoreSettings {
         public Editor focusDividerStyle(int value) { this.focusDividerStyle = value; return this; }
         public Editor showFocusDivider(boolean value) { this.showFocusDivider = value; return this; }
         public Editor tintIslandIcon(boolean value) { this.tintIslandIcon = value; return this; }
+        public Editor autoFallbackSmallIcon(boolean value) { this.autoFallbackSmallIcon = value; return this; }
         public Editor focusIconPriority(int value) { this.focusIconPriority = value; return this; }
         public Editor tintDeviceIcon(boolean value) { this.tintDeviceIcon = value; return this; }
         public Editor useSmallIconFallback(boolean value) {
@@ -768,6 +775,8 @@ public final class FocusRestoreSettings {
                         DEFAULT_FOCUS_DIVIDER_STYLE))
                 .showFocusDivider(values.getBoolean(KEY_SHOW_FOCUS_DIVIDER,
                         DEFAULT_SHOW_FOCUS_DIVIDER))
+                .autoFallbackSmallIcon(values.getBoolean(KEY_AUTO_FALLBACK_SMALL_ICON,
+                        DEFAULT_AUTO_FALLBACK_SMALL_ICON))
                 .tintIslandIcon(values.getBoolean(KEY_TINT_ISLAND_ICON,
                         DEFAULT_TINT_ISLAND_ICON))
                 .useSmallIconFallback(useSmallIconFallback)
@@ -900,6 +909,7 @@ public final class FocusRestoreSettings {
                 .putInt(KEY_FOCUS_DIVIDER_STYLE, focusDividerStyle)
                 .remove(KEY_SHOW_ISLAND_ICON)
                 .putBoolean(KEY_TINT_ISLAND_ICON, tintIslandIcon)
+                .putBoolean(KEY_AUTO_FALLBACK_SMALL_ICON, autoFallbackSmallIcon)
                 .putBoolean(KEY_EXPAND_ISLAND_ON_CLICK, false)
                 .putInt(KEY_FOCUS_ICON_PRIORITY, focusIconPriority)
                 .putBoolean(KEY_TINT_DEVICE_ICON, tintDeviceIcon)

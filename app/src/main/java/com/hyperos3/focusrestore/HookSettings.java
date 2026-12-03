@@ -49,6 +49,7 @@ final class HookSettings {
     final int focusDividerStyle;
 
     final boolean tintIslandIcon;
+    final boolean autoFallbackSmallIcon;
     final boolean useSmallIconFallback;
     final int focusIconPriority;
     final boolean tintDeviceIcon;
@@ -78,7 +79,7 @@ final class HookSettings {
                          boolean showFocusDivider,
                          int focusIconSizeDp, int focusIconTextGapDp, int focusDividerStartDp, int focusDividerEndDp,
                          int focusDividerWidthDp, int focusDividerStyle,
-                         boolean tintIslandIcon, boolean useSmallIconFallback,
+                         boolean tintIslandIcon, boolean autoFallbackSmallIcon, boolean useSmallIconFallback,
                          int focusIconPriority, boolean tintDeviceIcon,
                          boolean notificationRowClickFallback, boolean independentFocusBanner,
                           boolean longPressNotificationRowClick, float longPressSeconds, boolean focusSwipeEnabled, boolean adaptiveFocusWidth,
@@ -121,6 +122,7 @@ final class HookSettings {
         this.focusDividerStyle = FocusRestoreSettings.normalizeFocusDividerStyle(focusDividerStyle);
 
         this.tintIslandIcon = tintIslandIcon;
+        this.autoFallbackSmallIcon = autoFallbackSmallIcon;
         this.useSmallIconFallback = useSmallIconFallback;
         this.focusIconPriority = FocusIconPriority.migrate(focusIconPriority, false);
         this.tintDeviceIcon = tintDeviceIcon;
@@ -171,7 +173,7 @@ final class HookSettings {
                 source.hideNotificationIcons, source.showFocusDivider,
                 source.focusIconSizeDp, source.focusIconTextGapDp, source.focusDividerStartDp, source.focusDividerEndDp,
                 source.focusDividerWidthDp, source.focusDividerStyle,
-                source.tintIslandIcon, source.useSmallIconFallback,
+                source.tintIslandIcon, source.autoFallbackSmallIcon, source.useSmallIconFallback,
                 source.focusIconPriority, source.tintDeviceIcon,
                 source.notificationRowClickFallback, source.independentFocusBanner,
                 source.longPressNotificationRowClick, source.longPressSeconds, source.focusSwipeEnabled, source.adaptiveFocusWidth,
@@ -241,6 +243,8 @@ final class HookSettings {
                 readInt(cursor, SettingsContract.FOCUS_DIVIDER_STYLE, FocusRestoreSettings.DEFAULT_FOCUS_DIVIDER_STYLE),
                 readBoolean(cursor, SettingsContract.TINT_ISLAND_ICON,
                         FocusRestoreSettings.DEFAULT_TINT_ISLAND_ICON),
+                readBoolean(cursor, SettingsContract.AUTO_FALLBACK_SMALL_ICON,
+                        FocusRestoreSettings.DEFAULT_AUTO_FALLBACK_SMALL_ICON),
                 readBoolean(cursor, SettingsContract.USE_SMALL_ICON_FALLBACK,
                         FocusRestoreSettings.DEFAULT_USE_SMALL_ICON_FALLBACK),
                 FocusIconPriority.migrate(readInt(cursor, SettingsContract.FOCUS_ICON_PRIORITY,

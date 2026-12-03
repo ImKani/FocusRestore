@@ -213,6 +213,13 @@ public final class SettingsActivity extends Activity {
     private boolean appearanceResourceFailureLogged;
     private TextView loadedStatusText;
     private boolean loadedStatusPending, loadedStatusDirty;
+    private LinearLayout osCompatibilityPanel;
+    private TextView osCompatibilityText;
+    private int detectedSystemVersion = -1;
+    private int savedHookMode;
+    private OsCompatibilityNotice osCompatibilityNotice;
+    private boolean osCompatibilityDismissed;
+    private boolean savingOsCompatibilityDismissal;
     private final android.database.ContentObserver loadedStatusObserver = new android.database.ContentObserver(textSaveHandler) {
         @Override public void onChange(boolean selfChange) { refreshLoadedStatus(); }
     };
@@ -249,6 +256,73 @@ public final class SettingsActivity extends Activity {
         });
     }
 
+    private void loadOsCompatibilityNotice() {
+        // 首次初始化如果已探测过就复用结果。已有配置的属性读取与文件检查在后台执行。
+        final int initialVersion = detectedSystemVersion;
+        saveExecutor.execute(() -> {
+            if (destroyed) return;
+            int version = initialVersion < 0 ? InitialHookMode.detect() : initialVersion;
+            OsCompatibilityNotice notice = OsCompatibilityNotice.forSystemVersion(version);
+            boolean dismissed = false;
+            if (notice != null) {
+                try {
+                    dismissed = notice.isDismissed(getNoBackupFilesDir());
+                } catch (IOException | RuntimeException failure) {
+                    android.util.Log.w(TAG, "read OS compatibility notice dismissal", failure);
+                }
+            }
+            final boolean storedDismissal = dismissed;
+            textSaveHandler.post(() -> {
+                if (destroyed) return;
+                osCompatibilityNotice = notice;
+                osCompatibilityDismissed = storedDismissal;
+                refreshOsCompatibilityNotice();
+            });
+        });
+    }
+
+    private void refreshOsCompatibilityNotice() {
+        if (osCompatibilityPanel == null) return;
+        OsCompatibilityNotice notice = osCompatibilityNotice;
+        boolean show = notice != null && !savingOsCompatibilityDismissal
+                && notice.shouldShow(savedHookMode, osCompatibilityDismissed);
+        if (show) {
+            osCompatibilityText.setText("本机为 HyperOS " + notice.systemVersion
+                    + "，已保存的适配模式为 HyperOS " + notice.configuredMode
+                    + "。可在上方手动选择对应模式。");
+        }
+        osCompatibilityPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void dismissOsCompatibilityNotice() {
+        final OsCompatibilityNotice notice = osCompatibilityNotice;
+        if (notice == null || savingOsCompatibilityDismissal
+                || !notice.shouldShow(savedHookMode, osCompatibilityDismissed)) return;
+        savingOsCompatibilityDismissal = true;
+        refreshOsCompatibilityNotice();
+        Future<?> write = saveExecutor.submit(() -> {
+            boolean saved = false;
+            try {
+                notice.dismiss(getNoBackupFilesDir());
+                saved = true;
+            } catch (IOException | RuntimeException failure) {
+                android.util.Log.e(TAG, "save OS compatibility notice dismissal", failure);
+            }
+            final boolean stored = saved;
+            textSaveHandler.post(() -> {
+                if (destroyed) return;
+                osCompatibilityDismissed = stored;
+                savingOsCompatibilityDismissal = false;
+                refreshOsCompatibilityNotice();
+                if (!stored && backupUiResumed) showFeedback("未能保存忽略记录，请重试。");
+            });
+        });
+        synchronized (saveLock) {
+            // 与设置保存共用队列，离开页面时沿用 onStop 的有限等待。
+            saveFuture = write;
+        }
+    }
+
     private LinearLayout modeGroup;
     private TextView os3ModeButton;
     private TextView os4ModeButton;
@@ -282,6 +356,7 @@ public final class SettingsActivity extends Activity {
     private ChoiceButton focusDividerStyleField;
     private LinearLayout focusDividerOptionsPanel;
     private Switch tintIslandIconSwitch;
+    private Switch autoFallbackSmallIconSwitch;
     private static final String[] ICON_TYPE_LABELS = {"应用图标", "焦点专用图标", "通知小图标", "超级岛解析图标"};
     private LinearLayout focusIconOrderContainer;
     private SettingsSortRows focusIconDragHandler;
@@ -340,7 +415,7 @@ public final class SettingsActivity extends Activity {
     private boolean pendingManual, pendingCompatRetry, pendingMarqueeBounce, pendingIslandCompat,
             pendingIslandRichText, pendingDisableIslandProperty, pendingDisableIslandFeatureCache, pendingAllowFocusClick,
             pendingHideNotificationIcons, pendingShowFocusDivider,
-            pendingTintIslandIcon, pendingUseSmallIconFallback,
+            pendingTintIslandIcon, pendingAutoFallbackSmallIcon, pendingUseSmallIconFallback,
             pendingNotificationRowClickFallback, pendingIndependentFocusBanner,
             pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth,
             pendingShowDesktopIcon, pendingUseLegacyLogo;
@@ -416,6 +491,7 @@ public final class SettingsActivity extends Activity {
             }
         }
         showPage(currentPage);
+        loadOsCompatibilityNotice();
         if (savedInstanceState != null && savedInstanceState.getBoolean("ui.settingsSearchOpen", false)) {
             settingsSearchQuery = savedInstanceState.getString("ui.settingsSearchQuery", "");
             showSettingsSearch();
@@ -600,7 +676,12 @@ public final class SettingsActivity extends Activity {
                     return;
                 }
                 if (preferences.getAll().isEmpty() && hookPreferences.getAll().isEmpty()) {
-                    initial = FocusRestoreSettings.edit(initial).hookMode(InitialHookMode.detect()).build();
+                    detectedSystemVersion = InitialHookMode.detect();
+                    int initialMode = detectedSystemVersion == 0
+                            ? FocusRestoreSettings.DEFAULT_HOOK_MODE : detectedSystemVersion;
+                    initial = FocusRestoreSettings.edit(initial).hookMode(initialMode).build();
+                    android.util.Log.i(TAG, "initial HyperOS version=" + detectedSystemVersion
+                            + " configuredMode=OS" + initialMode);
                 }
                 settingsGeneration = nextSettingsGenerationLocked();
                 boolean credentialSaved = initial.save(preferences, settingsGeneration);
@@ -940,6 +1021,7 @@ public final class SettingsActivity extends Activity {
         searchTarget("timeoutExempt", timeoutExemptButton);
         searchTarget("iconOrder", focusIconOrderContainer);
         searchTarget("iconTint", tintIslandIconSwitch);
+        searchTarget("autoFallbackSmallIcon", autoFallbackSmallIconSwitch);
         searchTarget("deviceTint", tintDeviceIconSwitch);
         searchTarget("iconSize", focusIconSizeSeekBar);
         searchTarget("iconGap", focusIconTextGapSeekBar);
@@ -1130,6 +1212,8 @@ public final class SettingsActivity extends Activity {
         os3ModeButton = null;
         os4ModeButton = null;
         loadedStatusText = null;
+        osCompatibilityPanel = null;
+        osCompatibilityText = null;
         manualWidthSwitch = null;
         widthSeekBar = null;
         landscapeWidthSeekBar = null;
@@ -1159,6 +1243,7 @@ public final class SettingsActivity extends Activity {
         focusDividerStyleField = null;
         focusDividerOptionsPanel = null;
         tintIslandIconSwitch = null;
+        autoFallbackSmallIconSwitch = null;
         if (focusIconDragHandler != null) focusIconDragHandler.unbind();
         focusIconDragHandler = null;
         focusIconOrderContainer = null;
@@ -1377,6 +1462,15 @@ public final class SettingsActivity extends Activity {
         root.addView(modePanel, matchWrap(dp(12)));
         refreshLoadedStatus();
 
+        osCompatibilityPanel = panel();
+        osCompatibilityText = text("", 14, COLOR_TEXT_PRIMARY);
+        osCompatibilityPanel.addView(osCompatibilityText, matchWrap(0));
+        Button dismiss = actionButton("忽略此提示", COLOR_SURFACE_HIGH, COLOR_TEXT_PRIMARY);
+        dismiss.setMinHeight(dp(48));
+        dismiss.setOnClickListener(view -> dismissOsCompatibilityNotice());
+        osCompatibilityPanel.addView(dismiss, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(osCompatibilityPanel, matchWrap(dp(12)));
+        refreshOsCompatibilityNotice();
         updateModeButtons();
 
         root.addView(sectionHeader("设备信息"), matchWrap(dp(8)));
@@ -1695,6 +1789,9 @@ public final class SettingsActivity extends Activity {
         focusIconDragHandler = new SettingsSortRows(this, focusIconOrderContainer, this::moveFocusIcon);
         iconPanel.addView(text("通知小图标（smallIcon）依赖应用自行适配。国内不少应用未提供适合状态栏的单色透明图标，反色后可能显示为大白块；遇到这种情况，建议选择应用图标或焦点专用图标优先。",
                 13, COLOR_TEXT_SECONDARY), matchWrap(dp(8)));
+        autoFallbackSmallIconSwitch = createSwitch("自动跳过白块小图标");
+        iconPanel.addView(autoFallbackSmallIconSwitch, matchWrap(dp(4)));
+        addSettingSummary(iconPanel, "识别到纯白实心方块时，按上方顺序尝试下一个可用图标。");
         tintIslandIconSwitch = createSwitch("超级岛解析图标与通知小图标跟随状态栏反色");
         addSettingDivider(iconPanel);
         addSettingSubheading(iconPanel, "图标颜色");
@@ -1957,6 +2054,7 @@ public final class SettingsActivity extends Activity {
         islandRichTextSwitch.setChecked(pendingIslandRichText);
         syncIslandTextModeField();
         tintIslandIconSwitch.setChecked(pendingTintIslandIcon);
+        autoFallbackSmallIconSwitch.setChecked(pendingAutoFallbackSmallIcon);
         tintDeviceIconSwitch.setChecked(pendingTintDeviceIcon);
         allowFocusClickSwitch.setChecked(pendingAllowFocusClick);
         notificationRowClickFallbackSwitch.setChecked(pendingNotificationRowClickFallback);
@@ -2592,6 +2690,7 @@ public final class SettingsActivity extends Activity {
         outState.putInt("m3.focusDividerStyle", pendingFocusDividerStyle);
 
         outState.putBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        outState.putBoolean("m3.autoFallbackSmallIcon", pendingAutoFallbackSmallIcon);
         outState.putBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
         outState.putBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         outState.putBoolean("m3.useSmallIconFallback", pendingUseSmallIconFallback);
@@ -2709,6 +2808,7 @@ public final class SettingsActivity extends Activity {
                 state.getBoolean("m3.showIslandIcon", false));
         pendingTintDeviceIcon = state.getBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
         pendingTintIslandIcon = state.getBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        pendingAutoFallbackSmallIcon = state.getBoolean("m3.autoFallbackSmallIcon", pendingAutoFallbackSmallIcon);
         pendingShowDesktopIcon = state.getBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
         pendingUseLegacyLogo = state.getBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         pendingUseSmallIconFallback = state.getBoolean("m3.useSmallIconFallback",
@@ -2852,6 +2952,10 @@ public final class SettingsActivity extends Activity {
         if (disableIslandFeatureCacheSwitch != null) disableIslandFeatureCacheSwitch.setOnCheckedChangeListener((b, c) -> { pendingDisableIslandFeatureCache = c; markPending(); });
         if (tintIslandIconSwitch != null) tintIslandIconSwitch.setOnCheckedChangeListener((b, c) -> {
             pendingTintIslandIcon = c;
+            markPending();
+        });
+        if (autoFallbackSmallIconSwitch != null) autoFallbackSmallIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingAutoFallbackSmallIcon = checked;
             markPending();
         });
         if (tintDeviceIconSwitch != null) tintDeviceIconSwitch.setOnCheckedChangeListener((b, c) -> {
@@ -3986,6 +4090,7 @@ public final class SettingsActivity extends Activity {
 
     private void loadSettings() {
         settings = FocusRestoreSettings.fromPreferences(preferences);
+        savedHookMode = settings.hookMode;
         android.util.Log.i(TAG, "settings loaded " + settings.describe());
         applySettingsSnapshot(settings);
         DesktopIconController.sync(this, settings.showDesktopIcon, settings.useLegacyLogo);
@@ -4035,6 +4140,7 @@ public final class SettingsActivity extends Activity {
         pendingFocusDividerStyle = settings.focusDividerStyle;
 
         pendingTintIslandIcon = settings.tintIslandIcon;
+        pendingAutoFallbackSmallIcon = settings.autoFallbackSmallIcon;
         pendingUseSmallIconFallback = settings.useSmallIconFallback;
         pendingFocusIconPriority = settings.focusIconPriority;
         pendingTintDeviceIcon = settings.tintDeviceIcon;
@@ -4098,6 +4204,7 @@ public final class SettingsActivity extends Activity {
                 .focusDividerWidthDp(pendingFocusDividerWidthDp)
                 .focusDividerStyle(pendingFocusDividerStyle)
                 .tintIslandIcon(pendingTintIslandIcon)
+                .autoFallbackSmallIcon(pendingAutoFallbackSmallIcon)
                 .useSmallIconFallback(pendingUseSmallIconFallback)
                 .focusIconPriority(pendingFocusIconPriority)
                 .tintDeviceIcon(pendingTintDeviceIcon)
@@ -4186,6 +4293,11 @@ public final class SettingsActivity extends Activity {
             final boolean skipped = stale;
             runOnUiThread(() -> {
                 if (destroyed) return;
+                // 仅跟随双存储已保存的模式，恢复或手动切换失败时仍按原保存值提示。
+                if (success && savedHookMode != snapshot.hookMode) {
+                    savedHookMode = snapshot.hookMode;
+                    refreshOsCompatibilityNotice();
+                }
                 // 排队到主线程后必须重查代次，旧保存结果不能盖掉导入结果。
                 if (generation == importSaveGeneration) {
                     importSaveGeneration = -1L;

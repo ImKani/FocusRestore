@@ -119,6 +119,7 @@ final class SettingsBackupCodec {
                     "custom_touch_width", "touch_width_dp", "touch_width_landscape_dp",
                     "intercept_element_animation");
             JSONObject icons = group(groups, "icons", "show_island_icon", "tint_island_icon",
+                    FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON,
                     "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon", "focus_icon_size_dp", "focus_icon_text_gap_dp");
             JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms");
             JSONObject compatibility = group(groups, "compatibility", "compat_retry",
@@ -204,6 +205,8 @@ final class SettingsBackupCodec {
                     .useLegacyLogo(bool(application, "use_legacy_logo", defaults.useLegacyLogo))
                     .tintDeviceIcon(bool(icons, "tint_device_icon", defaults.tintDeviceIcon))
                     .tintIslandIcon(bool(icons, "tint_island_icon", defaults.tintIslandIcon))
+                    .autoFallbackSmallIcon(bool(icons, FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON,
+                            defaults.autoFallbackSmallIcon))
                     .useSmallIconFallback(bool(icons, "use_small_icon_fallback", defaults.useSmallIconFallback))
                     .build();
         } catch (JSONException malformed) {
@@ -257,6 +260,7 @@ final class SettingsBackupCodec {
                         "touch_width_landscape_dp", settings.touchWidthLandscapeDp,
                         "intercept_element_animation", settings.interceptElementAnimation),
                 "icons", entries("tint_island_icon", settings.tintIslandIcon,
+                        FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON, settings.autoFallbackSmallIcon,
                         "use_small_icon_fallback", settings.useSmallIconFallback,
                         "focus_icon_priority", settings.focusIconPriority,
                         "tint_device_icon", settings.tintDeviceIcon, "focus_icon_size_dp", settings.focusIconSizeDp,

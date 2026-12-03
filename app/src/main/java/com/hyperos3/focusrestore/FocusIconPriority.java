@@ -6,6 +6,9 @@
  */
 package com.hyperos3.focusrestore;
 
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
+
 /** 图标来源顺序；设备图标在调用此策略前独立处理。 */
 final class FocusIconPriority {
     static final int APP = 0;
@@ -59,6 +62,23 @@ final class FocusIconPriority {
     static boolean smallFirst(int priority) {
         for (int source : order(priority)) if (source != ISLAND) return source == SMALL;
         return false;
+    }
+
+    static <T> T select(int priority, boolean allowFallback, IntFunction<T> load,
+                        Predicate<T> isUnadaptedSmallIcon) {
+        T deferredSmallIcon = null;
+        for (int source : order(priority)) {
+            if (!allowFallback && source != ISLAND) continue;
+            T candidate = load.apply(source);
+            if (candidate == null) continue;
+            if (source == SMALL && isUnadaptedSmallIcon.test(candidate)) {
+                // 只有后续来源可用时才替换已能显示的小图标。
+                deferredSmallIcon = candidate;
+            } else {
+                return candidate;
+            }
+        }
+        return deferredSmallIcon;
     }
 
     private FocusIconPriority() { }
