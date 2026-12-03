@@ -16,7 +16,6 @@ import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
 
-import de.robv.android.xposed.XposedHelpers;
 
 /** Owns a native time keeper for one private View tree; never registers a global SBN key. */
 final class NativeFocusTimerSession {
@@ -75,25 +74,25 @@ final class NativeFocusTimerSession {
             return;
         }
         try {
-            Class<?> keeperClass = XposedHelpers.findClass(
+            Class<?> keeperClass = FocusReflection.findClass(
                     "miui.systemui.notification.NotificationTimeKeeper", pluginLoader);
-            Class<?> typeClass = XposedHelpers.findClass(
+            Class<?> typeClass = FocusReflection.findClass(
                     "miui.systemui.notification.NotificationTimeKeeper$ChronometerType", pluginLoader);
-            Class<?> infoClass = XposedHelpers.findClass(
+            Class<?> infoClass = FocusReflection.findClass(
                     "miui.systemui.notification.NotificationChronometerManager$TimerInfo", pluginLoader);
-            Object regular = XposedHelpers.getStaticObjectField(typeClass, "REGULAR");
-            keeper = XposedHelpers.newInstance(keeperClass, context, handler);
-            XposedHelpers.callMethod(keeper, "setChronometerId", id);
+            Object regular = FocusReflection.getStaticObjectField(typeClass, "REGULAR");
+            keeper = FocusReflection.newInstance(keeperClass, context, handler);
+            FocusReflection.callMethod(keeper, "setChronometerId", id);
             boolean progress = extras.getBoolean("isAutoProgress", false);
             int progressId = progress ? extras.getInt("StatusProgressLayout", 0) : 0;
-            XposedHelpers.callMethod(keeper, "addChronometerFromView", root, id,
+            FocusReflection.callMethod(keeper, "addChronometerFromView", root, id,
                     regular, progress, progressId);
-            XposedHelpers.callMethod(keeper, "setFocusNotificationIn", true);
-            Object info = XposedHelpers.newInstance(infoClass, type,
+            FocusReflection.callMethod(keeper, "setFocusNotificationIn", true);
+            Object info = FocusReflection.newInstance(infoClass, type,
                     Long.valueOf(extras.getLong("timerWhen")),
                     extras.getLong("timerTotal", 0L),
                     Long.valueOf(extras.getLong("timerSystemCurrent")));
-            XposedHelpers.callMethod(keeper, "updateInfo", info);
+            FocusReflection.callMethod(keeper, "updateInfo", info);
             logger.log("native timer attached key=" + bindingSbn.getKey()
                     + " type=" + type + " owner=private-view-tree");
         } catch (Throwable error) {
@@ -108,7 +107,7 @@ final class NativeFocusTimerSession {
         Object current = keeper;
         keeper = null;
         try {
-            if (current != null) XposedHelpers.callMethod(current, "reset");
+            if (current != null) FocusReflection.callMethod(current, "reset");
         } catch (Throwable error) {
             logger.error("native timer reset key=" + bindingSbn.getKey(), error);
         } finally {

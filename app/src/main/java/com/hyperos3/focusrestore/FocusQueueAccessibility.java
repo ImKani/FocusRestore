@@ -6,7 +6,6 @@ package com.hyperos3.focusrestore;
 import android.os.Bundle;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
-import de.robv.android.xposed.XC_MethodHook;
 
 /** 复用队列，保留原生点击和delegate；操作时重新捕获当前目标。 */
 final class FocusQueueAccessibility {
@@ -14,7 +13,7 @@ final class FocusQueueAccessibility {
     interface Target { boolean current(); void swipe(boolean previous); void automatic(); String description(); }
     private static final int PREVIOUS=View.generateViewId(), NEXT=View.generateViewId(), AUTO=View.generateViewId();
     static void install(HookInstaller installer,Factory factory) throws Throwable {
-        installer.exact(View.class,"onInitializeAccessibilityNodeInfo",AccessibilityNodeInfo.class,new XC_MethodHook() {
+        installer.exact(View.class,"onInitializeAccessibilityNodeInfo",AccessibilityNodeInfo.class,new FocusHookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable()) return;
                 Target target=factory.capture((View)param.thisObject);
@@ -26,7 +25,7 @@ final class FocusQueueAccessibility {
                 node.setStateDescription(target.description());
             }
         });
-        installer.exact(View.class,"performAccessibilityAction",int.class,Bundle.class,new XC_MethodHook() {
+        installer.exact(View.class,"performAccessibilityAction",int.class,Bundle.class,new FocusHookCallback() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 int action=(Integer)param.args[0];
                 if (action != PREVIOUS && action != NEXT && action != AUTO) return;

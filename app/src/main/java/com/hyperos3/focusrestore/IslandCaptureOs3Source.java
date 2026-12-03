@@ -13,7 +13,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
-import de.robv.android.xposed.XC_MethodHook;
 
 /** 仅接入已核对的 OS3 活动通知事件。接口依据见 docs/capture-export-spec.md。 */
 final class IslandCaptureOs3Source {
@@ -74,7 +73,7 @@ final class IslandCaptureOs3Source {
     }
 
     private void hook(HookInstaller hooks) {
-        hooks.method(dispatch, new XC_MethodHook() {
+        hooks.method(dispatch, new FocusHookCallback() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 register(param.thisObject);
             }

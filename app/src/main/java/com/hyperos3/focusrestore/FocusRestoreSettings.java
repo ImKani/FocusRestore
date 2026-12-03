@@ -90,6 +90,8 @@ public final class FocusRestoreSettings {
     public static final String KEY_TOUCH_WIDTH_LANDSCAPE_DP = "touch_width_landscape_dp";
     public static final String KEY_ISLAND_TEXT_MODE = "island_text_mode";
     public static final String KEY_FOCUS_MAX_DISPLAY_SECONDS = "focus_max_display_seconds";
+    public static final String KEY_SHOW_DESKTOP_ICON = "show_desktop_icon";
+    public static final String KEY_USE_LEGACY_LOGO = "use_legacy_logo";
     static final String KEY_HOOK_SETTINGS_READY = "hook_settings_ready";
     static final String KEY_SETTINGS_GENERATION = "settings_generation";
     public static final String PACKAGE_SET_SEPARATOR = "\u001f";
@@ -164,6 +166,8 @@ public final class FocusRestoreSettings {
     public static final int ISLAND_TEXT_MODE_FULL = 0;
     public static final int ISLAND_TEXT_MODE_COMPACT = 1;
     public static final int DEFAULT_ISLAND_TEXT_MODE = ISLAND_TEXT_MODE_FULL;
+    public static final boolean DEFAULT_SHOW_DESKTOP_ICON = false;
+    public static final boolean DEFAULT_USE_LEGACY_LOGO = false;
 
     public final int hookMode;
     public final boolean limitWidth;
@@ -213,6 +217,8 @@ public final class FocusRestoreSettings {
     public final int touchWidthLandscapeDp;
     public final int islandTextMode;
     public final float focusMaxDisplaySeconds;
+    public final boolean showDesktopIcon;
+    public final boolean useLegacyLogo;
     public final String islandGeneralSeparator;
     public final String islandSideSeparator;
     public final Set<String> islandForcePackages;
@@ -274,6 +280,8 @@ public final class FocusRestoreSettings {
                 MAX_LANDSCAPE_WIDTH_DP);
         this.islandTextMode = normalizeIslandTextMode(editor.islandTextMode);
         this.focusMaxDisplaySeconds = normalizeMaxDisplaySeconds(editor.focusMaxDisplaySeconds);
+        this.showDesktopIcon = editor.showDesktopIcon;
+        this.useLegacyLogo = editor.useLegacyLogo;
         this.islandGeneralSeparator = valueOrDefault(editor.islandGeneralSeparator);
         this.islandSideSeparator = valueOrDefault(editor.islandSideSeparator);
         this.islandForcePackages = immutablePackages(editor.islandForcePackages);
@@ -336,6 +344,8 @@ public final class FocusRestoreSettings {
         private int touchWidthLandscapeDp = DEFAULT_TOUCH_WIDTH_LANDSCAPE_DP;
         private int islandTextMode = DEFAULT_ISLAND_TEXT_MODE;
         private float focusMaxDisplaySeconds = DEFAULT_FOCUS_MAX_DISPLAY_SECONDS;
+        private boolean showDesktopIcon = DEFAULT_SHOW_DESKTOP_ICON;
+        private boolean useLegacyLogo = DEFAULT_USE_LEGACY_LOGO;
         private String islandGeneralSeparator = DEFAULT_ISLAND_SEPARATOR;
         private String islandSideSeparator = DEFAULT_ISLAND_SEPARATOR;
         private Set<String> islandForcePackages = Collections.emptySet();
@@ -393,6 +403,8 @@ public final class FocusRestoreSettings {
             this.touchWidthLandscapeDp = source.touchWidthLandscapeDp;
             this.islandTextMode = source.islandTextMode;
             this.focusMaxDisplaySeconds = source.focusMaxDisplaySeconds;
+            this.showDesktopIcon = source.showDesktopIcon;
+            this.useLegacyLogo = source.useLegacyLogo;
             this.islandGeneralSeparator = source.islandGeneralSeparator;
             this.islandSideSeparator = source.islandSideSeparator;
             this.islandForcePackages = source.islandForcePackages;
@@ -468,6 +480,8 @@ public final class FocusRestoreSettings {
         public Editor focusMaxDisplaySeconds(float value) {
             this.focusMaxDisplaySeconds = value; return this;
         }
+        public Editor showDesktopIcon(boolean value) { this.showDesktopIcon = value; return this; }
+        public Editor useLegacyLogo(boolean value) { this.useLegacyLogo = value; return this; }
         public Editor islandGeneralSeparator(String value) {
             this.islandGeneralSeparator = value; return this;
         }
@@ -508,6 +522,10 @@ public final class FocusRestoreSettings {
     static boolean hasHookSettings(SharedPreferences preferences) {
         return new PreferenceReader(preferences).getBoolean(
                 KEY_HOOK_SETTINGS_READY, false);
+    }
+
+    static boolean hasUserSettings(SharedPreferences preferences) {
+        return new PreferenceReader(preferences).hasUserSettings();
     }
 
     static long generation(SharedPreferences preferences) {
@@ -778,6 +796,9 @@ public final class FocusRestoreSettings {
                         DEFAULT_TOUCH_WIDTH_LANDSCAPE_DP))
                 .islandTextMode(values.getInt(KEY_ISLAND_TEXT_MODE, DEFAULT_ISLAND_TEXT_MODE))
                 .focusMaxDisplaySeconds(values.readMaxDisplaySeconds())
+                .showDesktopIcon(values.getBoolean(KEY_SHOW_DESKTOP_ICON,
+                        DEFAULT_SHOW_DESKTOP_ICON))
+                .useLegacyLogo(values.getBoolean(KEY_USE_LEGACY_LOGO, DEFAULT_USE_LEGACY_LOGO))
                 .islandGeneralSeparator(values.getString(KEY_ISLAND_GENERAL_SEPARATOR, legacy))
                 .islandSideSeparator(values.getString(KEY_ISLAND_SIDE_SEPARATOR, legacy))
                 .islandForcePackages(values.getStringSet(KEY_ISLAND_FORCE_PACKAGES,
@@ -829,6 +850,8 @@ public final class FocusRestoreSettings {
                 + " interceptElementAnimation=" + interceptElementAnimation
                 + " islandTextMode=" + islandTextMode
                 + " focusMaxDisplaySeconds=" + focusMaxDisplaySeconds
+                + " showDesktopIcon=" + showDesktopIcon
+                + " useLegacyLogo=" + useLegacyLogo
                 + " forcePackages=" + islandForcePackages
                 + " timeoutExemptPackages=" + focusTimeoutExemptPackages
                 + " islandSeparator=" + displaySeparator(islandGeneralSeparator)
@@ -892,6 +915,8 @@ public final class FocusRestoreSettings {
                 .putInt(KEY_TOUCH_WIDTH_LANDSCAPE_DP, touchWidthLandscapeDp)
                 .putInt(KEY_ISLAND_TEXT_MODE, islandTextMode)
                 .putFloat(KEY_FOCUS_MAX_DISPLAY_SECONDS, focusMaxDisplaySeconds)
+                .putBoolean(KEY_SHOW_DESKTOP_ICON, showDesktopIcon)
+                .putBoolean(KEY_USE_LEGACY_LOGO, useLegacyLogo)
                 .putString(KEY_ISLAND_GENERAL_SEPARATOR, islandGeneralSeparator)
                 .putString(KEY_ISLAND_SIDE_SEPARATOR, islandSideSeparator)
                 .putString(KEY_ISLAND_SEPARATOR, islandGeneralSeparator)

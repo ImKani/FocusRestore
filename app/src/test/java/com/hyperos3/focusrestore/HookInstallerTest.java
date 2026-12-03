@@ -4,7 +4,6 @@
  */
 package com.hyperos3.focusrestore;
 
-import de.robv.android.xposed.XC_MethodHook;
 import org.junit.Test;
 
 import java.lang.reflect.Method;
@@ -24,8 +23,8 @@ public class HookInstallerTest {
 
     @Test public void optionalAllMethodsTreatsNoMatchAsAbsentAndStrictPathStillFails() {
         HookInstaller installer = new HookInstaller();
-        // 零匹配路径不能触及 Xposed 后端；其 API jar 的构造器在纯 JVM 中只会抛 Stub!。
-        XC_MethodHook callback = null;
+        // 零匹配路径不需要连接 Hook 后端，因此保持纯 JVM 可测。
+        FocusHookCallback callback = null;
 
         assertTrue(installer.optionalAllMethods(OverloadedMethods.class, "missing", callback).isEmpty());
         assertTrue(installer.optionalAllMethods(null, "target", callback).isEmpty());

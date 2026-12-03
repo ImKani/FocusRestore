@@ -16,9 +16,6 @@ import android.view.ViewParent;
 
 import java.lang.reflect.Method;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /** Suppresses only the ROM's scroll-to-top side effect for gestures starting over visible Focus. */
 final class FocusScrollToTopGuard {
@@ -61,7 +58,7 @@ final class FocusScrollToTopGuard {
             Class<?> type = Class.forName(owner, false, loader);
             Method target = type.getDeclaredMethod(method, args);
             target.setAccessible(true);
-            XposedBridge.hookMethod(target, new XC_MethodHook() {
+            FocusHookBridge.hookMethod(target, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     // 参数缺失时不进入自身 try，索引越界会污染诊断日志；先做与手势通路一致的防护。
                     if (param.args == null || param.args.length == 0
@@ -92,7 +89,7 @@ final class FocusScrollToTopGuard {
             Method target = type.getDeclaredMethod(method, MotionEvent.class);
             if (target.getReturnType() != boolean.class) throw new NoSuchMethodException("boolean tap expected");
             target.setAccessible(true);
-            XposedBridge.hookMethod(target, new XC_MethodHook() {
+            FocusHookBridge.hookMethod(target, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args == null || param.args.length == 0
                             || !(param.args[0] instanceof MotionEvent)) return;
@@ -121,7 +118,7 @@ final class FocusScrollToTopGuard {
 
     private static int displayId(MotionEvent event) {
         // Hidden on some compile SDKs, but present on the target ROMs' InputEvent.
-        try { return ((Number) XposedHelpers.callMethod(event, "getDisplayId")).intValue(); }
+        try { return ((Number) FocusReflection.callMethod(event, "getDisplayId")).intValue(); }
         catch (Throwable ignored) { return -1; }
     }
 

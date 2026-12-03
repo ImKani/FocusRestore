@@ -41,9 +41,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * HyperOS 4 notification state and status-bar rendering bridge.
@@ -157,6 +154,8 @@ final class HyperOS4FocusController {
     private FocusHostView focusHost;
     private long statusBarGeneration;
     private long renderGeneration;
+    private long hostMissingDiagnosticGeneration = -1L;
+    private int hostMissingDiagnosticCandidates = -1;
     private boolean renderPosted;
     private FocusHostView renderPostHost;
     private TextView statusBarClock;
@@ -209,7 +208,7 @@ final class HyperOS4FocusController {
 
     private void hookVisibilityWrites() {
         try {
-            hookInstaller.exact(View.class, "setVisibility", int.class, new XC_MethodHook() {
+            hookInstaller.exact(View.class, "setVisibility", int.class, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     param.args[0] = visibilityOwner.nativeWrite((View) param.thisObject, (Integer) param.args[0]);
                 }
@@ -236,7 +235,7 @@ final class HyperOS4FocusController {
         try {
             Class<?> factory = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt$$ExternalSyntheticLambda3");
-            hookInstaller.exact(factory, "invoke", Object.class, new XC_MethodHook() {
+            hookInstaller.exact(factory, "invoke", Object.class, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || !(param.getResult() instanceof ViewGroup)) return;
                     Object model = field(param.thisObject, "f$3");
@@ -248,7 +247,7 @@ final class HyperOS4FocusController {
             });
             Class<?> composer = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt$$ExternalSyntheticLambda6");
-            hookInstaller.exact(composer, "invoke", Object.class, Object.class, new XC_MethodHook() {
+            hookInstaller.exact(composer, "invoke", Object.class, Object.class, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable() && field(param.thisObject, "f$0") == nativeHomeModel) scheduleNativeChipRead();
                 }
@@ -264,20 +263,20 @@ final class HyperOS4FocusController {
             if (nativeHomeModel == null || statusBarRoot == null) return;
             NativeChipPolicy next;
             try {
-                Object delegate = XposedHelpers.getObjectField(nativeHomeModel, "ongoingActivityChips$delegate");
-                Object state = XposedHelpers.getObjectField(delegate, "$internalState");
-                Object model = XposedHelpers.callMethod(state, "getValue");
-                boolean allowed = XposedHelpers.getBooleanField(model, "areChipsAllowed");
-                Object chips = XposedHelpers.getObjectField(model, "chips");
-                Object raw = XposedHelpers.getObjectField(chips, "active");
+                Object delegate = FocusReflection.getObjectField(nativeHomeModel, "ongoingActivityChips$delegate");
+                Object state = FocusReflection.getObjectField(delegate, "$internalState");
+                Object model = FocusReflection.callMethod(state, "getValue");
+                boolean allowed = FocusReflection.getBooleanField(model, "areChipsAllowed");
+                Object chips = FocusReflection.getObjectField(model, "chips");
+                Object raw = FocusReflection.getObjectField(chips, "active");
                 if (!(raw instanceof Collection)) throw new IllegalStateException("Native active chips unavailable");
                 Set<String> keys = new java.util.HashSet<>();
                 boolean important = false;
                 for (Object chip : (Collection<?>) raw) {
-                    if (XposedHelpers.getBooleanField(chip, "isHidden")) continue;
-                    important |= XposedHelpers.getBooleanField(chip, "isImportantForPrivacy")
-                            || XposedHelpers.getBooleanField(chip, "isScreenShareNotification");
-                    Object key = XposedHelpers.getObjectField(chip, "notificationKey");
+                    if (FocusReflection.getBooleanField(chip, "isHidden")) continue;
+                    important |= FocusReflection.getBooleanField(chip, "isImportantForPrivacy")
+                            || FocusReflection.getBooleanField(chip, "isScreenShareNotification");
+                    Object key = FocusReflection.getObjectField(chip, "notificationKey");
                     if (key instanceof String) keys.add((String) key);
                 }
                 next = new NativeChipPolicy(true, allowed, important, keys);
@@ -303,7 +302,7 @@ final class HyperOS4FocusController {
         try {
             Class<?> pipelineClass = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.notification.collection.NotifPipeline");
-            hookInstaller.constructors(pipelineClass, new XC_MethodHook() {
+            hookInstaller.constructors(pipelineClass, new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     registerPipeline(param.thisObject);
@@ -362,7 +361,7 @@ final class HyperOS4FocusController {
                 + System.identityHashCode(pipeline));
         renderBest();
         try {
-            Object existing = XposedHelpers.callMethod(pipeline, "getAllNotifs");
+            Object existing = FocusReflection.callMethod(pipeline, "getAllNotifs");
             if (existing instanceof Collection) {
                 for (Object entry : new ArrayList<>((Collection<?>) existing)) {
                     updateEntry(entry, "initial", pipeline);
@@ -498,7 +497,7 @@ final class HyperOS4FocusController {
             if (owner == null) return;
             try {
                 // 在执行时查真实集合，兼顾弱引用缓存容量上限和排队期间 Entry 移除/替换。
-                Object existing = XposedHelpers.callMethod(owner, "getAllNotifs");
+                Object existing = FocusReflection.callMethod(owner, "getAllNotifs");
                 if (!(existing instanceof Collection)) return;
                 for (Object candidate : new ArrayList<>((Collection<?>) existing)) {
                     if (key.equals(entryKey(candidate))) {
@@ -540,7 +539,7 @@ final class HyperOS4FocusController {
         try {
             Class<?> statusBarView = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView");
-            hookInstaller.allMethods(statusBarView, "onFinishInflate", new XC_MethodHook() {
+            hookInstaller.allMethods(statusBarView, "onFinishInflate", new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (param.thisObject instanceof ViewGroup) {
@@ -548,7 +547,7 @@ final class HyperOS4FocusController {
                     }
                 }
             });
-            hookInstaller.allMethods(statusBarView, "onConfigurationChanged", new XC_MethodHook() {
+            hookInstaller.allMethods(statusBarView, "onConfigurationChanged", new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     renderBest();
@@ -564,8 +563,8 @@ final class HyperOS4FocusController {
         try {
             Class<?> clockClass = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.views.MiuiClock");
-            Set<XC_MethodHook.Unhook> hooks = hookInstaller.allMethods(
-                    clockClass, "onDarkChanged", new XC_MethodHook() {
+            Set<FocusHookHandle> hooks = hookInstaller.allMethods(
+                    clockClass, "onDarkChanged", new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.thisObject == statusBarClock) {
@@ -688,7 +687,15 @@ final class HyperOS4FocusController {
         renderGeneration++;
         FocusHostView host = focusHost;
         if (host == null) {
-            if (BuildConfig.DEBUG) logger.log("DIAG device stage=os4-render result=host-missing candidates=" + items.size());
+            if (BuildConfig.DEBUG && (hostMissingDiagnosticGeneration != statusBarGeneration
+                    || hostMissingDiagnosticCandidates != items.size())) {
+                hostMissingDiagnosticGeneration = statusBarGeneration;
+                hostMissingDiagnosticCandidates = items.size();
+                logger.log("DIAG device stage=os4-render result=host-missing candidates=" + items.size()
+                        + " hostGeneration=" + statusBarGeneration
+                        + " root=" + (statusBarRoot != null) + " slot=" + (primarySlot != null)
+                        + " pipeline=" + (activePipeline != null));
+            }
             return;
         }
         if (renderPosted && renderPostHost == host) return;
@@ -972,7 +979,7 @@ final class HyperOS4FocusController {
                 getter.setAccessible(true);
                 darkDispatcher = getter.invoke(null, darkDispatcherClass);
             } else {
-                Object dependency = XposedHelpers.getStaticObjectField(dependencyClass, "sDependency");
+                Object dependency = FocusReflection.getStaticObjectField(dependencyClass, "sDependency");
                 if (dependency == null) throw new IllegalStateException("Dependency.sDependency unavailable");
                 Method getter = dependencyClass.getDeclaredMethod("getDependencyInner", Object.class);
                 getter.setAccessible(true);
@@ -1004,9 +1011,9 @@ final class HyperOS4FocusController {
                             return null;
                         }
                     });
-            XposedHelpers.callMethod(darkDispatcher, "addDarkReceiver", darkReceiver);
+            FocusReflection.callMethod(darkDispatcher, "addDarkReceiver", darkReceiver);
             try {
-                XposedHelpers.callMethod(darkDispatcher, "applyDark", darkReceiver);
+                FocusReflection.callMethod(darkDispatcher, "applyDark", darkReceiver);
             } catch (Throwable throwable) {
                 logger.error("OS4 applyInitialDark", throwable);
             }
@@ -1024,7 +1031,7 @@ final class HyperOS4FocusController {
         View tintReference = statusBarClock != null ? statusBarClock : focusHost;
         if (tintReference == null || darkDispatcherClass == null) return fallbackTint;
         try {
-            Object value = XposedHelpers.callStaticMethod(
+            Object value = FocusReflection.callStaticMethod(
                     darkDispatcherClass, "getTint", areas, tintReference, fallbackTint);
             return value instanceof Integer ? (Integer) value : fallbackTint;
         } catch (Throwable throwable) {
@@ -1036,7 +1043,7 @@ final class HyperOS4FocusController {
     private void unregisterDarkReceiver() {
         if (darkDispatcher == null || darkReceiver == null) return;
         try {
-            XposedHelpers.callMethod(darkDispatcher, "removeDarkReceiver", darkReceiver);
+            FocusReflection.callMethod(darkDispatcher, "removeDarkReceiver", darkReceiver);
         } catch (Throwable throwable) {
             logger.error("OS4 unregisterDarkReceiver", throwable);
         } finally {
@@ -1116,7 +1123,7 @@ final class HyperOS4FocusController {
     private static Object field(Object target, String name) {
         if (target == null) return null;
         try {
-            return XposedHelpers.getObjectField(target, name);
+            return FocusReflection.getObjectField(target, name);
         } catch (Throwable ignored) {
             return null;
         }

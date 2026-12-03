@@ -13,6 +13,11 @@ app/build/
 *.aab
 
 # Local AI/build notes and release drafts
+docs/assets/icons/svg/
+docs/island-rules-*-report.md
+docs/island-rules-c1-supplement.md
+docs/os3-island-capture-report.md
+docs/os4-island-capture-report.md
 PROJECT_ENVIRONMENT.md
 release-notes-*.md
 

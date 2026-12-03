@@ -62,13 +62,15 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface;
 
-public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
+/**
+ * libxposed/api 102.0.0 (Apache-2.0) entry using XposedModule.onPackageLoaded and
+ * PackageLoadedParam. Framework lifecycle and class-loader contract:
+ * https://libxposed.github.io/api/io/github/libxposed/api/XposedModuleInterface.PackageLoadedParam.html
+ */
+public final class HyperOS3FocusRestoreHook extends XposedModule {
     private static final String TAG = "HyperOS3FocusRestore";
     private static final String SYSTEM_UI = "com.android.systemui";
 
@@ -129,10 +131,12 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private IslandCapabilityPublication islandCapabilityPublication;
     /** 设备通知的构造焦点通知通路；首次使用时创建。 */
     private DeviceNotificationFocusPoster deviceNotificationFocusPoster;
-    /** 每次设备通知请求的代次与已确认投递的代次，只用于把投递结果按次记录，不参与任何呈现决策。 */
+    /** 跟踪设备通知投递代次，OS3 仅对仍有效的本次投递重试显示。 */
     private long deviceFocusPostGeneration;
     private long deviceFocusDeliveredGeneration = -1;
     private int pendingDeviceFocusId = -1;
+    // 主线程负责重试，同代只排一次；新的设备事件仍由原投递生命周期推进。
+    private long os3DevicePromptRetrySequence = -1L;
     private String activeDeviceEventId;
     private long deviceChargeDeadline;
     private long lastDeviceChargeUpdate;
@@ -240,25 +244,30 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private final Runnable os3ExpiryCheck = () -> {
         Object controller = os3PromptControllerRef.get();
         if (controller != null) {
-            try { XposedHelpers.callMethod(controller, "updateVisibilityCore"); }
+            try { FocusReflection.callMethod(controller, "updateVisibilityCore"); }
             catch (Throwable failure) { error("OS3 display expiry", failure); }
         }
     };
 
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (!SYSTEM_UI.equals(lpparam.packageName)
-                || !SYSTEM_UI.equals(lpparam.processName)) {
+    public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam lpparam) {
+        FocusHookBridge.attach(this);
+        String processName = Application.getProcessName();
+        if (!SYSTEM_UI.equals(lpparam.getPackageName())
+                || !SYSTEM_UI.equals(processName)) {
             return;
         }
 
+        ClassLoader loadedClassLoader = lpparam.getDefaultClassLoader();
+        if (loadedClassLoader == null) return;
+
         synchronized (INSTALL_LOCK) {
-            if (!INSTALLED_CLASS_LOADERS.add(lpparam.classLoader)) {
+            if (!INSTALLED_CLASS_LOADERS.add(loadedClassLoader)) {
                 return;
             }
         }
-        classLoader = lpparam.classLoader;
-        log("entry loaded in " + lpparam.packageName + "/" + lpparam.processName
+        classLoader = loadedClassLoader;
+        log("entry loaded in " + lpparam.getPackageName() + "/" + processName
                 + " version=" + BuildConfig.VERSION_NAME + " code=" + BuildConfig.VERSION_CODE
                 + " debug=" + BuildConfig.DEBUG + " pid=" + android.os.Process.myPid()
                 + " bannerEngine=native-template-v1");
@@ -283,7 +292,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             hookDeviceNotificationConversion();
             if (BuildConfig.DEBUG) hookStatusBarTreeDump();
         }
-        log("loading in " + lpparam.packageName + "/" + lpparam.processName
+        log("loading in " + lpparam.getPackageName() + "/" + processName
                 + " awaiting persisted hook mode; default=OS"
                 + FocusRestoreSettings.DEFAULT_HOOK_MODE);
     }
@@ -509,7 +518,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         }
         Object controller = os3PromptControllerRef.get();
         if (controller != null && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3) {
-            try { XposedHelpers.callMethod(controller, "updateVisibilityCore"); }
+            try { FocusReflection.callMethod(controller, "updateVisibilityCore"); }
             catch (Throwable failure) { error("OS3 visibility policy refresh", failure); }
         }
     }
@@ -629,7 +638,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             final float[] downRaw = new float[2];
             final boolean[] downSeen = new boolean[1];
             hookInstaller.method(promptView.getDeclaredMethod("handleTouchEvent",
-                            MotionEvent.class), new XC_MethodHook() {
+                            MotionEvent.class), new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             MotionEvent event = param.args != null && param.args.length > 0
@@ -704,7 +713,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         for (StackTraceElement frame : frames) {
             String owner = frame.getClassName();
             if (owner.startsWith("com.hyperos3.focusrestore")) continue;
-            if (owner.startsWith("de.robv.android.xposed")) continue;
+            if (owner.startsWith("io.github.libxposed")) continue;
             if (appended > 0) text.append('<');
             text.append(owner).append('#').append(frame.getMethodName());
             if (++appended >= 3) break;
@@ -795,6 +804,17 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         debug("rule snapshot state=" + (snapshot != null && snapshot.loaded ? "loaded" : "unavailable")
                 + " generation=" + (snapshot == null ? -1L : snapshot.generation)
                 + " activeRules=" + (snapshot == null ? 0 : snapshot.orderedActiveEntries.size()));
+        if (BuildConfig.DEBUG && snapshot != null && snapshot.loaded) {
+            debug("rule snapshot detail generation=" + snapshot.generation
+                    + " revision=" + snapshot.ruleSet.revision + " entries=" + snapshot.ruleSet.entries.size()
+                    + " rejected=" + snapshot.failures.size());
+            for (IslandRuleSetLoader.Failure failure : snapshot.failures) {
+                debug("rule snapshot rejected index=" + failure.declarationIndex
+                        + " rule=" + safeRuleId(failure.ruleId) + " code=" + failure.code
+                        + " decode=" + (failure.decodeError == null ? "none"
+                        : failure.decodeError.code + " path=" + failure.decodeError.path));
+            }
+        }
     }
 
     private IslandCaptureOs3Source os3CaptureSource;
@@ -816,7 +836,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         hookOS3SwipeSelection();
         hookMediaFocusYield();
         hookMediaNotificationLifecycle();
-        hookMediaHeadsUpSuppression();
+        hookOS3FocusHeadsUpResult();
         hookMediaOutputEntry();
         hookMiPlayProbe();
         hookFocusedParentParams();
@@ -951,7 +971,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void hookApplicationAttach() {
         try {
             hookInstaller.exact(Application.class, "attach", Context.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.args[0] instanceof Context) {
@@ -982,13 +1002,13 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             Class<?> entryClass = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.notification.collection.NotificationEntry");
-            hookInstaller.constructors(entryClass, new XC_MethodHook() {
+            hookInstaller.constructors(entryClass, new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     rememberNotificationEntry(param.thisObject);
                 }
             });
-            hookInstaller.allMethods(entryClass, "setSbn", new XC_MethodHook() {
+            hookInstaller.allMethods(entryClass, "setSbn", new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     rememberNotificationEntry(param.thisObject);
@@ -1081,7 +1101,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> controller = FocusReflection.findClass(
                     "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaViewControllerImpl",
                     classLoader);
-            hookInstaller.allMethods(controller, "bindMediaData", new XC_MethodHook() {
+            hookInstaller.allMethods(controller, "bindMediaData", new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     mediaViewControllerRef = new WeakReference<>(param.thisObject);
@@ -1107,7 +1127,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 log("media output picker unavailable key=" + key + " reason=manager-field");
                 return false;
             }
-            Object manager = XposedHelpers.callMethod(lazy, "get");
+            Object manager = FocusReflection.callMethod(lazy, "get");
             if (manager == null) return false;
             String packageName = stringValue(getField(mediaData, "packageName"));
             Object token = getField(mediaData, "token");
@@ -1128,13 +1148,13 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             // OS4 接口多一个布尔参数，ROM 自身传 false；按已安装模式选择，保留 OS3 的旧接口。
             Method createAndShow;
             if (installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4) {
-                createAndShow = XposedHelpers.findMethodExact(manager.getClass(),
+                createAndShow = FocusReflection.findMethodExact(manager.getClass(),
                         "createAndShow", String.class, boolean.class, View.class,
                         android.os.UserHandle.class, android.media.session.MediaSession.Token.class,
                         boolean.class);
                 createAndShow.invoke(manager, packageName, true, anchorView, userHandle, token, false);
             } else {
-                createAndShow = XposedHelpers.findMethodExact(manager.getClass(),
+                createAndShow = FocusReflection.findMethodExact(manager.getClass(),
                         "createAndShow", String.class, boolean.class, View.class,
                         android.os.UserHandle.class, android.media.session.MediaSession.Token.class);
                 createAndShow.invoke(manager, packageName, true, anchorView, userHandle, token);
@@ -1166,7 +1186,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> manager = FocusReflection.findClass(
                     "com.android.systemui.controlcenter.phone.controls.MiPlayPluginManager",
                     classLoader);
-            hookInstaller.allMethods(manager, "onPluginConnected", new XC_MethodHook() {
+            hookInstaller.allMethods(manager, "onPluginConnected", new FocusHookCallback() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     miPlayPluginManagerRef = new WeakReference<>(param.thisObject);
@@ -1177,7 +1197,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.notification.modal.ModalQSControlDetail",
                     classLoader);
             hookInstaller.exact(modal, "setMiPlayPluginManager", manager,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             Object candidate = param.args == null || param.args.length == 0
@@ -1247,7 +1267,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private static Object callQuietly(Object target, String method, Object... args) {
         try {
-            return XposedHelpers.callMethod(target, method, args);
+            return FocusReflection.callMethod(target, method, args);
         } catch (Throwable throwable) {
             return "error:" + throwable.getClass().getSimpleName();
         }
@@ -1265,7 +1285,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> controller = FocusReflection.findClass(
                     "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaNotificationControllerImpl",
                     classLoader);
-            hookInstaller.allMethods(controller, "access$setTopMediaData", new XC_MethodHook() {
+            hookInstaller.allMethods(controller, "access$setTopMediaData", new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     try {
                         if (param.args == null || param.args.length < 2) return;
@@ -1292,7 +1312,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaDismissRepository",
                     classLoader);
             hookInstaller.exact(repository, "setLastDismissPkg", String.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
                             try {
                                 String pkg = stringValue(param.args[0]);
@@ -1333,7 +1353,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     classLoader);
             Class<?> mediaData = FocusReflection.findClass(
                     "com.android.systemui.media.controls.shared.model.MediaData", classLoader);
-            XC_MethodHook mediaDataLoadedHook = new XC_MethodHook() {
+            FocusHookCallback mediaDataLoadedHook = new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             String key = param.args == null || param.args.length == 0
@@ -1388,7 +1408,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 log("media data loaded hook signature=OS4");
             }
             hookInstaller.exact(listener, "onMediaDataRemoved", String.class,
-                    boolean.class, new XC_MethodHook() {
+                    boolean.class, new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             String key = param.args == null || param.args.length == 0
@@ -1454,7 +1474,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                         Object entry = reference == null ? null : reference.get();
                         if (controller == null || controllerClass == null || entry == null) continue;
                         try {
-                            XposedHelpers.callStaticMethod(controllerClass,
+                            FocusReflection.callStaticMethod(controllerClass,
                                     "-$$Nest$mremoveFocusedNotifBean", controller, entry);
                         } catch (Throwable throwable) {
                             error("hideDismissedMediaFocus removeFocusedNotifBean key=" + key,
@@ -1479,7 +1499,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     classLoader);
             os3PromptControllerClass = controller;
             hookInstaller.allMethods(controller,
-                    "-$$Nest$mremoveFocusedNotifBean", new XC_MethodHook() {
+                    "-$$Nest$mremoveFocusedNotifBean", new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             if (param.args != null && param.args.length >= 2) {
@@ -1515,7 +1535,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> controller = FocusReflection.findClass(
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptController",
                     classLoader);
-            hookInstaller.allMethods(controller, "update", new XC_MethodHook() {
+            hookInstaller.allMethods(controller, "update", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!currentSettings.mediaFocusEnabled) return;
@@ -1574,7 +1594,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             Class<?> controller = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptController");
-            hookInstaller.exact(controller, "getBeanMap", int.class, new XC_MethodHook() {
+            hookInstaller.exact(controller, "getBeanMap", int.class, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     OS3SwipeScope scope = os3SwipeScope.get();
                     if (scope != null && scope.owner == param.thisObject
@@ -1584,7 +1604,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 }
             });
             // 先于媒体让位取得完整候选，after 最后释放，避免临时表泄漏到下一轮 ROM 更新。
-            hookInstaller.allMethods(controller, "update", new XC_MethodHook(1000) {
+            hookInstaller.allMethods(controller, "update", new FocusHookCallback(1000) {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     OS3SwipeScope previous = os3SwipeScope.get();
                     param.setObjectExtra("focusRestoreSwipePrevious", previous);
@@ -1617,7 +1637,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                                     // ROM 原 update 会清全表的 prompting 标记；隐藏候选留在真实表中，
                                     // 因此副本筛选时也清它的旧标记，避免通知图标仍认为旧焦点在显示。
                                     Object expanded = getField(entry.getValue(), "sbn");
-                                    if (expanded != null) XposedHelpers.setBooleanField(expanded, "statusBarPrompting", false);
+                                    if (expanded != null) FocusReflection.setBooleanField(expanded, "statusBarPrompting", false);
                                 }
                             }
                         }
@@ -1740,11 +1760,11 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 log("OS3 focus swipe direction=" + (towardsEnd ? "right" : "left")
                         + " from=" + key + " to=" + os3SwipeSelection.selected()
                         + " notificationRetained=true");
-                try { XposedHelpers.callMethod(controller, "update", 0); }
+                try { FocusReflection.callMethod(controller, "update", 0); }
                 catch (Throwable failure) {
                     os3SwipeSelection.clear();
                     error("OS3 focus swipe update; restoring ROM selection", failure);
-                    try { XposedHelpers.callMethod(controller, "update", 0); }
+                    try { FocusReflection.callMethod(controller, "update", 0); }
                     catch (Throwable restoreFailure) { error("OS3 focus swipe restore", restoreFailure); }
                 }
             }
@@ -1772,7 +1792,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 if (!current() || !os3SwipeSelection.automatic(revision)) return;
                 FocusBannerController banner = bannerController;
                 if (banner != null) banner.dismiss("queue-automatic");
-                try { XposedHelpers.callMethod(owner, "update", 0); }
+                try { FocusReflection.callMethod(owner, "update", 0); }
                 catch (Throwable failure) { error("OS3 accessible automatic selection", failure); }
             }
         };
@@ -1783,19 +1803,18 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             Object userIdValue = getField(promptController, "mCurrentUserId");
             int userId = userIdValue instanceof Integer ? (Integer) userIdValue : 0;
-            return XposedHelpers.callMethod(promptController, "getBeanMap", userId);
+            return FocusReflection.callMethod(promptController, "getBeanMap", userId);
         } catch (Throwable throwable) {
             return null;
         }
     }
 
     /**
-     * Media beans carry {@code headsUp=true} because the media notification itself is heads-up.
-     * The ROM then skips {@code notifyNotifBeanChanged} in {@code update()} while any heads-up
-     * bean exists, so the media Focus would only render after the media banner expired. Treating
-     * media entries as non-heads-up makes the media Focus appear together with the media banner.
+     * SystemUI 16.03.251211.r 的 FocusedNotifPromptController 按条目 headsUp 门控焦点
+     * 交接。接口来源见 Knowledge/rom/os3-prompt-gates-and-ownership.md；小米私有实现
+     * 许可未确认。沿用媒体处理入口，另识别本模块当前构造的设备提示。
      */
-    private void hookMediaHeadsUpSuppression() {
+    private void hookOS3FocusHeadsUpResult() {
         try {
             Class<?> controller = FocusReflection.findClass(
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptController",
@@ -1804,24 +1823,45 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.notification.collection.NotificationEntry",
                     classLoader);
             hookInstaller.exact(controller, "onNotifHeadsUpResult",
-                    entryClass, boolean.class, new XC_MethodHook() {
+                    entryClass, boolean.class, new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
-                            if (!currentSettings.mediaFocusEnabled || param.args == null
-                                    || param.args.length < 2) return;
+                            if (!Boolean.TRUE.equals(param.args[1])) return;
                             Object entry = param.args[0];
+                            if (isPendingOS3DeviceEntry(entry)) {
+                                // 仅归正当前设备提示条目的标记。全局 heads-up 和动画门控仍由 shouldShow 处理。
+                                param.args[1] = Boolean.FALSE;
+                                String key = notificationEntryKey(entry);
+                                if (BuildConfig.DEBUG && firstDiagnosis("os3-device-heads-up|" + key)) {
+                                    debug("device stage=os3-prompt result=entry-heads-up-cleared key=" + key);
+                                }
+                                return;
+                            }
+                            if (!currentSettings.mediaFocusEnabled) return;
                             String key = notificationEntryKey(entry);
-                            if (!TextUtils.isEmpty(key) && mediaNotificationKeys.contains(key)
-                                    && Boolean.TRUE.equals(param.args[1])) {
+                            if (!TextUtils.isEmpty(key) && mediaNotificationKeys.contains(key)) {
                                 param.args[1] = Boolean.FALSE;
                                 log("media heads-up suppressed for focus key=" + key);
                             }
                         }
                     });
-            log("OS3 media heads-up suppression hook installed");
+            log("OS3 focus heads-up result hook installed");
         } catch (Throwable throwable) {
-            error("hookMediaHeadsUpSuppression", throwable);
+            error("hookOS3FocusHeadsUpResult", throwable);
         }
+    }
+
+    private boolean isPendingOS3DeviceEntry(Object entry) {
+        Object candidate = notificationEntrySbn(entry);
+        if (!(candidate instanceof android.service.notification.StatusBarNotification)) return false;
+        android.service.notification.StatusBarNotification sbn =
+                (android.service.notification.StatusBarNotification) candidate;
+        if (!SYSTEM_UI.equals(sbn.getPackageName()) || sbn.getUid() != android.os.Process.myUid()) return false;
+        Notification notification = sbn.getNotification();
+        Bundle extras = notification == null ? null : notification.extras;
+        if (extras == null || !extras.getBoolean(DeviceNotificationFocusPoster.EXTRA_MODULE_MARKER, false)) return false;
+        long sequence = extras.getLong(DeviceNotificationFocusPoster.EXTRA_POST_SEQUENCE, -1L);
+        return sequence > 0L && isPendingDeviceFocus(sbn.getId(), sequence);
     }
 
     private void hookFocusCoordinatorMediaPromotion() {
@@ -1829,7 +1869,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> listener = FocusReflection.findClass(
                     "com.android.systemui.statusbar.notification.focus.FocusCoordinator$3",
                     classLoader);
-            hookInstaller.allMethods(listener, "onEntryAdded", new XC_MethodHook() {
+            hookInstaller.allMethods(listener, "onEntryAdded", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (Boolean.TRUE.equals(replayingFocusEntry.get())) return;
@@ -1838,7 +1878,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     promoteMediaEntry(param.thisObject, entry, "onEntryAdded");
                 }
             });
-            hookInstaller.allMethods(listener, "onEntryUpdated", new XC_MethodHook() {
+            hookInstaller.allMethods(listener, "onEntryUpdated", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (Boolean.TRUE.equals(replayingFocusEntry.get())) return;
@@ -1847,7 +1887,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     promoteMediaEntry(param.thisObject, entry, "onEntryUpdated");
                 }
             });
-            hookInstaller.allMethods(listener, "onEntryRemoved", new XC_MethodHook() {
+            hookInstaller.allMethods(listener, "onEntryRemoved", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     Object entry = param.args == null || param.args.length == 0
@@ -1876,7 +1916,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "onEntryAdded", entry.getClass());
             onEntryAdded.setAccessible(true);
             replayingFocusEntry.set(Boolean.TRUE);
-            XposedBridge.invokeOriginalMethod(onEntryAdded, listener, new Object[]{entry});
+            FocusHookBridge.invokeOriginalMethod(onEntryAdded, listener, new Object[]{entry});
             log("replayed FocusCoordinator.onEntryAdded for media key=" + key);
         } catch (Throwable throwable) {
             error("replay FocusCoordinator.onEntryAdded key=" + key, throwable);
@@ -1910,7 +1950,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             if (originalFocus) return;
             preMarkedOriginalFocus.put(expanded, false);
             preMarkedIslands.add(expanded);
-            XposedHelpers.setBooleanField(expanded, "mIsFocusNotification", true);
+            FocusReflection.setBooleanField(expanded, "mIsFocusNotification", true);
             if ("onEntryUpdated".equals(stage) && listener != null) {
                 replayFocusEntryAdded(listener, entry, data.key);
             }
@@ -1926,7 +1966,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> eventClass = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.notification.collection.notifcollection.EntryRemovedEvent");
             Set<?> hooks = hookInstaller.allMethods(eventClass, "dispatchToListener",
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             Object entry = getField(param.thisObject, "entry");
@@ -2098,7 +2138,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             // OS4 getEntry() delegates to the row injector; OS3 may still expose mEntry.
             Object boundEntry;
-            try { boundEntry = XposedHelpers.callMethod(row, "getEntry"); }
+            try { boundEntry = FocusReflection.callMethod(row, "getEntry"); }
             catch (NoSuchMethodError missing) { boundEntry = getField(row, "mEntry"); }
             if (boundEntry != entry) {
                 log("banner body click rejected key=" + key + " reason=row-rebound");
@@ -2221,7 +2261,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "getBoolean",
                     String.class,
                     boolean.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             if ((!com.hyperos3.focusrestore.BuildConfig.DEBUG || currentSettings.disableIslandProperty)
@@ -2242,7 +2282,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> config = FocusReflection.findClass(
                     "com.android.systemui.statusbar.notification.DynamicFeatureConfig",
                     classLoader);
-            XposedHelpers.setStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND", false);
+            FocusReflection.setStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND", false);
             log("Dynamic Island feature cache disabled: FEATURE_DYNAMIC_ISLAND=false");
         } catch (Throwable t) {
             // The property hook still covers initialization if this class is not loaded yet.
@@ -2267,7 +2307,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             log("status bar tree dump skipped: " + className + " missing");
             return;
         }
-        hookInstaller.allMethods(owner, "onFinishInflate", new XC_MethodHook() {
+        hookInstaller.allMethods(owner, "onFinishInflate", new FocusHookCallback() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
@@ -2341,7 +2381,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             Class<?> listener = FocusReflection.findClass(classLoader,
                     "com.android.systemui.devicenotification.listener.DeviceNotificationListenerImpl");
-            if (listener != null) hookInstaller.constructors(listener, new XC_MethodHook() {
+            if (listener != null) hookInstaller.constructors(listener, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     deviceListenerRef = new WeakReference<>(param.thisObject);
                     debug("device stage=battery listener=captured");
@@ -2352,7 +2392,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 debug("device stage=install battery result=monitor-missing");
                 return;
             }
-            int count = hookInstaller.allMethods(monitor, "handleBatteryUpdate", new XC_MethodHook() {
+            int count = hookInstaller.allMethods(monitor, "handleBatteryUpdate", new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.args.length == 0 || param.args[0] == null) return;
                     try { handleDeviceBatteryUpdate(param.args[0]); }
@@ -2480,7 +2520,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 debug("device stage=install entry=" + className + "." + methodName + " result=class-missing");
                 return;
             }
-            int count = hookInstaller.allMethods(owner, methodName, new XC_MethodHook() {
+            int count = hookInstaller.allMethods(owner, methodName, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (command && !hasStrongToastAction(param.args)) return;
                     param.setObjectExtra("focusrestore.device.previous", deviceConversionPosted.get());
@@ -2615,7 +2655,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             }
         }
         boolean posted = postDeviceFocusNotification(payload.text, payload.iconName, duration,
-                target, update, payload.iconPackage, payload.iconCategory, payload.iconFormat);
+                target, update, payload.iconPackage, payload.iconCategory, payload.iconFormat, payload.eventId);
         if (posted) {
             if ("charge".equals(activeDeviceEventId) && !"charge".equals(payload.eventId)) {
                 deviceChargeSessionClosed = true;
@@ -2637,7 +2677,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 debug("device stage=install cleanup=" + className + "." + methodName + " result=class-missing");
                 return;
             }
-            int count = hookInstaller.allMethods(owner, methodName, new XC_MethodHook() {
+            int count = hookInstaller.allMethods(owner, methodName, new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (Boolean.TRUE.equals(deviceConversionPosted.get())) {
                         debug("device stage=cleanup source=" + methodName + " result=inside-new-event");
@@ -2661,7 +2701,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 debug("device stage=install removal result=controller-missing");
                 return;
             }
-            int count = hookInstaller.allMethods(owner, "removeDynamicIslandView", new XC_MethodHook() {
+            int count = hookInstaller.allMethods(owner, "removeDynamicIslandView", new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.args.length == 0 || !"charge".equals(param.args[0])) return;
                     debug("device stage=remove event=charge active=" + activeDeviceEventId
@@ -2721,7 +2761,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private Object callGetter(Object target, String method) {
         if (target == null) return null;
         try {
-            return XposedHelpers.callMethod(target, method);
+            return FocusReflection.callMethod(target, method);
         } catch (Throwable t) {
             return null;
         }
@@ -2769,7 +2809,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         suppressStrongToastShow(toast, "showCustomStrongToast");
         suppressStrongToastShow(toast, "showStrongToast");
         if (!BuildConfig.DEBUG) return;
-        hookInstaller.allMethods(toast, "onAttachedToWindow", new XC_MethodHook() {
+        hookInstaller.allMethods(toast, "onAttachedToWindow", new FocusHookCallback() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
@@ -2784,7 +2824,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private void suppressStrongToastShow(Class<?> owner, String name) {
         try {
-            int hooked = hookInstaller.allMethods(owner, name, new XC_MethodHook() {
+            int hooked = hookInstaller.allMethods(owner, name, new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     // 先按掉窗口：横幅只是替代呈现，它自己失败不能把强提示放回屏幕。
@@ -2858,7 +2898,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private Object readField(Object target, String name) {
         if (target == null) return null;
         try {
-            return XposedHelpers.getObjectField(target, name);
+            return FocusReflection.getObjectField(target, name);
         } catch (Throwable t) {
             return null;
         }
@@ -2887,7 +2927,8 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
      */
     private synchronized boolean postDeviceFocusNotification(String text, String iconResName, long visibleMs,
                                                 PendingIntent target, boolean update,
-                                                String iconPackage, String iconCategory, String iconFormat) {
+                                                String iconPackage, String iconCategory, String iconFormat,
+                                                String eventId) {
         Context context = systemUiContext;
         if (context == null) {
             debug("device stage=post result=context-not-ready");
@@ -2903,7 +2944,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             return false;
         }
         if (!poster.post(text, iconResName, visibleMs, target, update,
-                iconPackage, iconCategory, iconFormat)) return false;
+                iconPackage, iconCategory, iconFormat, eventId)) return false;
         deviceFocusPostGeneration = poster.lastPostSequence();
         pendingDeviceFocusId = poster.lastPostedId();
         final long sequence = deviceFocusPostGeneration;
@@ -2974,12 +3015,12 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> utils = FocusReflection.findClass(classLoader,
                     "com.android.systemui.statusbar.notification.utils.FocusUtils");
             if (utils == null) return text.append(" focusUtils=missing").toString();
-            Object showOnStatusBar = XposedHelpers.callStaticMethod(utils, "showOnStatusBar", sbn);
+            Object showOnStatusBar = FocusReflection.callStaticMethod(utils, "showOnStatusBar", sbn);
             // OS4 FocusUtils 已无 getStatusBarTicker；诊断读取已构造的协议字段，不调用缺失接口。
             // 来源：小米 SystemUI 17.03.260226.r / FocusUtils，用户只读 APK MCP；私有许可未确认。
             Object ticker = installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4
                     ? sbn.getNotification().extras.getCharSequence("miui.focus.ticker", "")
-                    : XposedHelpers.callStaticMethod(utils, "getStatusBarTicker", sbn);
+                    : FocusReflection.callStaticMethod(utils, "getStatusBarTicker", sbn);
             // OS4 FocusUtils 已无 getStatusBarTickerIcon；直接按 extras 二级键读取，不猜 ROM 方法。
             SelectedFocusIcon tickerIcon = selectFocusIcon(sbn.getNotification(), null,
                     sbn.getPackageName(), false, true);
@@ -3019,7 +3060,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         for (java.lang.reflect.Method method : toast.getDeclaredMethods()) {
             if (java.lang.reflect.Modifier.isAbstract(method.getModifiers())) continue;
             try {
-                hookInstaller.method(method, new XC_MethodHook() {
+                hookInstaller.method(method, new FocusHookCallback() {
                     private boolean reported;
 
                     @Override
@@ -3063,7 +3104,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     /** 每类只记录第一次命中，避免逐帧刷屏。 */
     private void suppressCutoutDraw(Class<?> owner, String name, String label) {
-        hookInstaller.allMethods(owner, name, new XC_MethodHook() {
+        hookInstaller.allMethods(owner, name, new FocusHookCallback() {
             private boolean reported;
 
             @Override
@@ -3110,13 +3151,13 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             int controllerUpdateHooks = suppressIslandViewCall(windowController, "updateDynamicIslandView");
             int controllerHooks = islandControllerAddHooks + controllerUpdateHooks;
             // 仅原生岛背景兜底，不触碰 Focus/Compose chips、重要提示宿主或舞台视图树。
-            int drawHooks = optionalIslandHooks(background, "onDraw", new XC_MethodHook() {
+            int drawHooks = optionalIslandHooks(background, "onDraw", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     param.setResult(null);
                 }
             });
-            int visibilityHooks = optionalIslandHooks(background, "setVisibility", new XC_MethodHook() {
+            int visibilityHooks = optionalIslandHooks(background, "setVisibility", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args.length == 1 && param.args[0] instanceof Integer) {
@@ -3124,7 +3165,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            int alphaHooks = optionalIslandHooks(background, "alphaAnimation", new XC_MethodHook() {
+            int alphaHooks = optionalIslandHooks(background, "alphaAnimation", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args.length == 1 && param.args[0] instanceof Float) param.args[0] = 0f;
@@ -3156,7 +3197,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     }
 
     /** 可选接口缺失返回零；单个后端失败也不能阻断其他独立屏蔽入口。 */
-    private int optionalIslandHooks(Class<?> owner, String name, XC_MethodHook callback) {
+    private int optionalIslandHooks(Class<?> owner, String name, FocusHookCallback callback) {
         try {
             int count = hookInstaller.optionalAllMethods(owner, name, callback).size();
             debug("island-lifecycle stage=target-install owner="
@@ -3170,7 +3211,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     /** 按方法名整组拦截，避免依赖只在插件 ClassLoader 里可见的参数类型。 */
     private int suppressIslandViewCall(Class<?> owner, String name) {
-        return optionalIslandHooks(owner, name, new XC_MethodHook() {
+        return optionalIslandHooks(owner, name, new FocusHookCallback() {
             private boolean reported;
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -3184,7 +3225,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private int observeIslandCommands(Class<?> owner) {
         if (!BuildConfig.DEBUG || owner == null) return 0;
-        return optionalIslandHooks(owner, "handleDynamicIsland", new XC_MethodHook() {
+        return optionalIslandHooks(owner, "handleDynamicIsland", new FocusHookCallback() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.args.length == 0 || !(param.args[0] instanceof Bundle)) return;
                 Bundle command = (Bundle) param.args[0];
@@ -3232,7 +3273,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     classLoader);
 
             hookInstaller.exact(utils, "showOnStatusBar", expanded,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             if (!currentSettings.islandCompat && !currentSettings.mediaFocusEnabled) return;
@@ -3250,7 +3291,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                                             "mIsFocusNotification", false);
                                     preMarkedOriginalFocus.put(param.args[0], originalFocus);
                                     preMarkedIslands.add(param.args[0]);
-                                    XposedHelpers.setBooleanField(param.args[0],
+                                    FocusReflection.setBooleanField(param.args[0],
                                             "mIsFocusNotification", true);
                                     debug("media premark key=" + data.key + " package="
                                             + data.packageName);
@@ -3265,7 +3306,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                                     boolean originalFocus = getBooleanField(param.args[0],
                                             "mIsFocusNotification", false);
                                     preMarkedOriginalFocus.put(param.args[0], originalFocus);
-                                    XposedHelpers.setBooleanField(param.args[0], "mIsFocusNotification", true);
+                                    FocusReflection.setBooleanField(param.args[0], "mIsFocusNotification", true);
                                     preMarkedIslands.add(param.args[0]);
                                     log("marked island notification for focus conversion source="
                                             + islandText.source);
@@ -3291,7 +3332,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             if (currentSettings.mediaFocusEnabled
                                     && activeMediaNotificationKeys.contains(data.key)) {
                                 try {
-                                    XposedHelpers.setBooleanField(param.args[0],
+                                    FocusReflection.setBooleanField(param.args[0],
                                             "mIsFocusNotification", true);
                                 } catch (Throwable t) {
                                     error("markMediaFocus", t);
@@ -3307,7 +3348,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                                     ? extractIslandContent(data) : null;
                             if (islandText != null && !TextUtils.isEmpty(islandText.text)) {
                                 try {
-                                    XposedHelpers.setBooleanField(param.args[0], "mIsFocusNotification", true);
+                                    FocusReflection.setBooleanField(param.args[0], "mIsFocusNotification", true);
                                 } catch (Throwable t) {
                                     error("markIslandFocus", t);
                                 }
@@ -3346,7 +3387,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptView", classLoader);
             for (String method : new String[]{"onFinishInflate", "onAttachedToWindow", "setData",
                     "setIconDrawable", "onDarkChanged", "onLightDarkTintChanged"}) {
-                hookInstaller.allMethods(prompt, method, new XC_MethodHook() {
+                hookInstaller.allMethods(prompt, method, new FocusHookCallback() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (!param.hasThrowable()) {
                             applyOS3IconSize(param.thisObject);
@@ -3359,7 +3400,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> controller = FocusReflection.findClass(
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptController", classLoader);
             // OS3 updateFromConfigChanged最后重新写mIconWidth，setIconDrawable的after尚早于这次覆盖。
-            hookInstaller.allMethods(controller, "updateFromConfigChanged", new XC_MethodHook() {
+            hookInstaller.allMethods(controller, "updateFromConfigChanged", new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable()) return;
                     Object view = getField(param.thisObject, "mView");
@@ -3370,7 +3411,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     if (bean != null) {
                         try {
                             patchBean(bean, "OS3 configuration icon refresh");
-                            XposedHelpers.callMethod(view, "setIconDrawable",
+                            FocusReflection.callMethod(view, "setIconDrawable",
                                     getBooleanField(view, "mIsLight", true));
                         } catch (Throwable failure) { error("OS3 configuration icon refresh", failure); }
                     }
@@ -3398,7 +3439,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     if (margins.getMarginStart() != gap) {
                         margins.setMarginStart(gap);
                         view.setLayoutParams(margins);
-                        XposedHelpers.callMethod(prompt, "setNeedUpdateRect", true);
+                        FocusReflection.callMethod(prompt, "setNeedUpdateRect", true);
                     }
                 }
             }
@@ -3418,11 +3459,11 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             }
             Object width = getField(prompt, "mIconWidth");
             if (width instanceof Integer && (Integer) width != size) {
-                XposedHelpers.setIntField(prompt, "mIconWidth", size);
+                FocusReflection.setIntField(prompt, "mIconWidth", size);
                 changed = true;
             }
             // 布局完成后由ROM自己的定位链重读实际矩形，避免立即读取旧View尺寸。
-            if (changed) XposedHelpers.callMethod(prompt, "setNeedUpdateRect", true);
+            if (changed) FocusReflection.callMethod(prompt, "setNeedUpdateRect", true);
         } catch (Throwable failure) { error("OS3 focus icon size", failure); }
     }
 
@@ -3460,7 +3501,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
 
             hookInstaller.exact(view, "setData", bean, boolean.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             Object bean = param.args[0];
@@ -3499,10 +3540,10 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             if (param.thisObject instanceof View) {
                                 synchronized (os3PromptViews) { os3PromptViews.add((View) param.thisObject); }
                                 View displayView = (View) param.thisObject;
-                                if (XposedHelpers.getAdditionalInstanceField(displayView, "focusRestoreDisplayLayout") == null) {
+                                if (FocusReflection.getAdditionalInstanceField(displayView, "focusRestoreDisplayLayout") == null) {
                                     View.OnLayoutChangeListener listener = (v,l,t,r,b,ol,ot,or,ob) -> scheduleOS3DisplayCommit();
                                     displayView.addOnLayoutChangeListener(listener);
-                                    XposedHelpers.setAdditionalInstanceField(displayView, "focusRestoreDisplayLayout", listener);
+                                    FocusReflection.setAdditionalInstanceField(displayView, "focusRestoreDisplayLayout", listener);
                                 }
                             }
                             Object bound = getField(param.thisObject, "mData");
@@ -3570,7 +3611,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             Context context = systemUiContext;
             if (context == null) {
-                Object currentApplication = XposedHelpers.callStaticMethod(
+                Object currentApplication = FocusReflection.callStaticMethod(
                         Class.forName("android.app.ActivityThread"), "currentApplication");
                 if (currentApplication instanceof Context) {
                     Context application = (Context) currentApplication;
@@ -3679,7 +3720,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                         os3SwipeSelection.clear();
                         Object owner = os3SwipeOwner.get();
                         if (owner != null) {
-                            try { XposedHelpers.callMethod(owner, "update", 0); }
+                            try { FocusReflection.callMethod(owner, "update", 0); }
                             catch (Throwable failure) { error("OS3 swipe setting refresh", failure); }
                         }
                     }
@@ -3701,7 +3742,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             if (bean == null) continue;
                             try {
                                 patchBean(bean, "appearance setting refresh");
-                                XposedHelpers.callMethod(prompt, "setIconDrawable",
+                                FocusReflection.callMethod(prompt, "setIconDrawable",
                                         getBooleanField(prompt, "mIsLight", true));
                                 if (prompt.isShown()) applyTextWidth(prompt);
                             } catch (Throwable failure) { error("OS3 appearance refresh", failure); }
@@ -3756,7 +3797,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void applyTextWidth(Object promptView) {
         if (promptView instanceof View) applyFocusTouchWidth((View) promptView);
         try {
-            Object value = XposedHelpers.getObjectField(promptView, "mContentText");
+            Object value = FocusReflection.getObjectField(promptView, "mContentText");
             if (!(value instanceof TextView)) return;
             TextView textView = (TextView) value;
             ViewGroup.LayoutParams params = textView.getLayoutParams();
@@ -3839,7 +3880,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             if (!(contentValue instanceof View)) return;
             View content = (View) contentValue;
             String stateKey = "focusRestoreOriginalTouchWidth";
-            Object saved = XposedHelpers.getAdditionalInstanceField(content, stateKey);
+            Object saved = FocusReflection.getAdditionalInstanceField(content, stateKey);
             OriginalFocusTouchWidth original = saved instanceof OriginalFocusTouchWidth
                     ? (OriginalFocusTouchWidth) saved : null;
             if (!currentSettings.customTouchWidth) {
@@ -3850,13 +3891,13 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                         content.setOnClickListener(null);
                         content.setClickable(original.clickable);
                     }
-                    XposedHelpers.removeAdditionalInstanceField(content, stateKey);
+                    FocusReflection.removeAdditionalInstanceField(content, stateKey);
                 }
                 return;
             }
             if (original == null) {
                 original = new OriginalFocusTouchWidth(content);
-                XposedHelpers.setAdditionalInstanceField(content, stateKey, original);
+                FocusReflection.setAdditionalInstanceField(content, stateKey, original);
             }
             View icon = getField(prompt, "mIcon") instanceof View ? (View) getField(prompt, "mIcon") : null;
             int decoration = prompt.getPaddingLeft() + prompt.getPaddingRight();
@@ -3881,7 +3922,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     && (!content.hasOnClickListeners() || original.clickInstalled)) {
                 content.setOnClickListener(clicked -> {
                     if (!prompt.isShown() || getField(prompt, "mData") == null) return;
-                    try { XposedHelpers.callMethod(prompt, "onFocusNotifPromptClicked"); }
+                    try { FocusReflection.callMethod(prompt, "onFocusNotifPromptClicked"); }
                     catch (Throwable failure) { error("OS3 expanded focus click", failure); }
                 });
                 original.clickInstalled = true;
@@ -3904,7 +3945,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private void startNativeMarquee(Object promptView) {
         try {
-            Object value = XposedHelpers.getObjectField(promptView, "mContentText");
+            Object value = FocusReflection.getObjectField(promptView, "mContentText");
             if (value instanceof TextView) startNativeMarquee((TextView) value);
         } catch (Throwable t) {
             error("startNativeMarquee", t);
@@ -3943,7 +3984,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             textView.setSelected(false);
             textView.setSelected(true);
             textView.setMarqueeRepeatLimit(MARQUEE_REPEAT_LIMIT);
-            XposedHelpers.callMethod(textView, "startMarqueeLocal");
+            FocusReflection.callMethod(textView, "startMarqueeLocal");
             registerActiveMarqueeOwner(textView);
             if (hasMarqueeOverflow(textView)) {
                 stopNativeMarquee(textView);
@@ -4097,8 +4138,8 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 + " textSizePx=" + textView.getTextSize()
                 + " direction=" + textView.getLayoutDirection();
         String stateKey = "focusRestoreTextViewportDiagnostic";
-        if (geometry.equals(XposedHelpers.getAdditionalInstanceField(textView, stateKey))) return;
-        XposedHelpers.setAdditionalInstanceField(textView, stateKey, geometry);
+        if (geometry.equals(FocusReflection.getAdditionalInstanceField(textView, stateKey))) return;
+        FocusReflection.setAdditionalInstanceField(textView, stateKey, geometry);
         debug("DIAG OS3 focus layout owner=" + System.identityHashCode(textView) + " " + geometry);
     }
 
@@ -4144,7 +4185,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void stopNativeMarquee(TextView textView) {
         try {
             Object marquee = getField(textView, "mMarquee");
-            if (marquee != null) XposedHelpers.callMethod(marquee, "stop");
+            if (marquee != null) FocusReflection.callMethod(marquee, "stop");
         } catch (Throwable t) {
             error("stopNativeMarquee", t);
         }
@@ -4218,12 +4259,12 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> textClass = FocusReflection.findClass(
                     "com.android.systemui.statusbar.widget.FocusedTextView",
                     classLoader);
-            hookInstaller.allMethods(textClass, "startMarqueeLocal", new XC_MethodHook() {
+            hookInstaller.allMethods(textClass, "startMarqueeLocal", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     // The OEM method copies its private marqueeLimit into
                     // TextView immediately before starting the animator.
-                    XposedHelpers.setIntField(param.thisObject,
+                    FocusReflection.setIntField(param.thisObject,
                             "marqueeLimit", MARQUEE_REPEAT_LIMIT);
                 }
             });
@@ -4239,7 +4280,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         final long generation = ++marqueeGeneration;
         clearActiveMarqueeOwnerLocked();
         try {
-            Object value = XposedHelpers.getObjectField(promptView, "mContentText");
+            Object value = FocusReflection.getObjectField(promptView, "mContentText");
             if (!(value instanceof TextView)) return;
             final TextView textView = (TextView) value;
             textView.scrollTo(0, 0);
@@ -4358,7 +4399,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment",
                     classLoader);
             hookInstaller.exact(fragment, "updateFocusedParentParams", int.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             applyParentWidth(param.thisObject);
@@ -4373,7 +4414,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void applyParentWidth(Object fragment) {
         try {
             reloadSettings(false);
-            Object value = XposedHelpers.getObjectField(fragment, "mFocusedNotifParent");
+            Object value = FocusReflection.getObjectField(fragment, "mFocusedNotifParent");
             if (!(value instanceof View)) return;
             View parent = (View) value;
             ViewGroup.LayoutParams params = parent.getLayoutParams();
@@ -4442,7 +4483,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     classLoader);
 
             hookInstaller.exact(controller, "shouldShow", bean, boolean.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             os3PromptControllerRef = new WeakReference<>(param.thisObject);
@@ -4451,6 +4492,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable()) return;
                             Object value = param.args[0];
                             FocusData data = inspectBean(value);
                             if (currentSettings.focusSwipeEnabled && os3SwipeSelection.manual()
@@ -4461,7 +4503,18 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             boolean result = Boolean.TRUE.equals(param.getResult());
                             log("shouldShow=" + result + (data == null ? " bean=null" : " " + data.summary()));
                             if (data == null) return;
+                            boolean deviceCandidate = isConstructedDeviceFocusNotification(data);
+                            if (BuildConfig.DEBUG && data.notification != null
+                                    && isConstructedDevice(data.notification)
+                                    && firstDiagnosis("os3-device-gate|" + data.key + "|" + result)) {
+                                debug("device stage=os3-prompt native=" + result + " key=" + data.key
+                                        + " moduleCandidate=" + deviceCandidate + " sbn=" + (data.sbn != null)
+                                        + " globalHeadsUp=" + Boolean.TRUE.equals(param.args[1])
+                                        + " beanHeadsUp=" + getField(value, "headsUp")
+                                        + " topActivity=" + getField(param.thisObject, "mTopActivityPackageName"));
+                            }
                             if (isFocusDisplayExpired(data)) {
+                                if (deviceCandidate) debugOS3DevicePromptBlock(data.key, "expired");
                                 param.setResult(false);
                                 return;
                             }
@@ -4469,20 +4522,27 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             boolean mediaCandidate = currentSettings.mediaFocusEnabled
                                     && data.mediaContent != null
                                     && activeMediaNotificationKeys.contains(data.key);
-                            boolean moduleOverride = mediaCandidate || isConstructedDeviceFocusNotification(data)
+                            boolean moduleOverride = mediaCandidate || deviceCandidate
                                     || (currentSettings.islandCompat
                                     && currentSettings.islandForcePackages.contains(data.packageName));
                             if (moduleOverride && !entryAllowed(entryForKey(data.key))) {
+                                if (deviceCandidate) debugOS3DevicePromptBlock(data.key, "entry-policy");
                                 param.setResult(false);
                                 return;
                             }
                             // ROM shouldShow的第二参数就是heads-up总状态；保留原生中断动画让位。
                             if (moduleOverride && !result) {
                                 Object animator = getField(param.thisObject, "mInterruptAnimatorController");
-                                if (Boolean.TRUE.equals(param.args[1])
-                                        || Boolean.TRUE.equals(getField(value, "headsUp"))
-                                        || animator == null
-                                        || Boolean.TRUE.equals(XposedHelpers.callMethod(animator, "isInterruptState"))) {
+                                boolean headsUp = Boolean.TRUE.equals(param.args[1])
+                                        || Boolean.TRUE.equals(getField(value, "headsUp"));
+                                boolean interrupted = !headsUp && animator != null
+                                        && Boolean.TRUE.equals(FocusReflection.callMethod(animator, "isInterruptState"));
+                                if (headsUp || animator == null || interrupted) {
+                                    if (deviceCandidate) {
+                                        debugOS3DevicePromptBlock(data.key, headsUp ? "heads-up"
+                                                : interrupted ? "interrupt-animation" : "animator-missing");
+                                        if (animator != null) retryOS3DevicePrompt(param.thisObject, data);
+                                    }
                                     param.setResult(false);
                                     return;
                                 }
@@ -4509,7 +4569,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                             // 模块自己构造的设备焦点沿用已有显式放行与视图交付路径。
                             // shouldShow 还检查顶层应用/锁屏/heads-up 等条件；RemoteViews/ticker
                             // 门槛实际属于 FocusUtils.showOnStatusBar，并非这个方法。
-                            if (isConstructedDeviceFocusNotification(data)) {
+                            if (deviceCandidate) {
                                 param.setResult(true);
                                 // ROM 的 update() 先按自己当时的 mShouldShow（false）算出"提示无需
                                 // 变化"，于是走早退分支，压根不会把这次得到的 bean 交给提示视图；
@@ -4552,6 +4612,71 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         }
     }
 
+    private void debugOS3DevicePromptBlock(String key, String reason) {
+        if (BuildConfig.DEBUG && firstDiagnosis("os3-device-block|" + key + "|" + reason)) {
+            debug("device stage=os3-prompt result=blocked reason=" + reason + " key=" + key);
+        }
+    }
+
+    private void retryOS3DevicePrompt(Object controller, FocusData data) {
+        Handler handler = mainHandler;
+        if (handler == null || Looper.myLooper() != handler.getLooper()
+                || data.sbn == null || TextUtils.isEmpty(data.key)) return;
+        long sequence = data.notification.extras.getLong(DeviceNotificationFocusPoster.EXTRA_POST_SEQUENCE, -1L);
+        if (sequence <= 0 || sequence == os3DevicePromptRetrySequence) return;
+        int id = data.sbn.getId();
+        String key = data.key;
+        WeakReference<Object> owner = new WeakReference<>(controller);
+        os3DevicePromptRetrySequence = sequence;
+        Runnable retry = new Runnable() {
+            private int attempts;
+
+            @Override public void run() {
+                Object current = owner.get();
+                if (current == null || current != os3PromptControllerRef.get()) {
+                    debugOS3DevicePromptBlock(key, "retry-controller-changed");
+                    return;
+                }
+                if (!isPendingDeviceFocus(id, sequence)) {
+                    debugOS3DevicePromptBlock(key, "retry-superseded");
+                    return;
+                }
+                if (Boolean.TRUE.equals(getField(current, "mShouldShow"))) return;
+                Object bean = getField(current, "mCurrentNotifBean");
+                FocusData candidate = inspectBean(bean);
+                if (!isConstructedDeviceFocusNotification(candidate) || !key.equals(candidate.key)
+                        || candidate.notification.extras.getLong(
+                        DeviceNotificationFocusPoster.EXTRA_POST_SEQUENCE, -1L) != sequence) {
+                    debugOS3DevicePromptBlock(key, "retry-candidate-changed");
+                    return;
+                }
+                if (isFocusDisplayExpired(candidate) || !entryAllowed(entryForKey(key))) {
+                    debugOS3DevicePromptBlock(key, "retry-expired-or-entry-policy");
+                    return;
+                }
+                try {
+                    // 原生重算会再次执行 shouldShow，并在中断结束后交接仍存活的设备提示。
+                    FocusReflection.callMethod(current, "updateVisibilityCore");
+                } catch (Throwable error) {
+                    error("OS3 device prompt visibility retry", error);
+                    return;
+                }
+                if (!Boolean.TRUE.equals(getField(current, "mShouldShow"))) {
+                    if (++attempts < 4) handler.postDelayed(this, 300L);
+                    else debug("device stage=os3-prompt result=retry-exhausted key=" + key);
+                } else {
+                    debug("device stage=os3-prompt result=rechecked key=" + key);
+                }
+            }
+        };
+        handler.postDelayed(retry, 300L);
+        debug("device stage=os3-prompt result=retry-scheduled key=" + key + " sequence=" + sequence);
+    }
+
+    private synchronized boolean isPendingDeviceFocus(int id, long sequence) {
+        return id == pendingDeviceFocusId && sequence == deviceFocusPostGeneration;
+    }
+
     /**
      * OS3 隐藏时间。ROM 在焦点显示状态变化时经
      * FocusedNotifPromptController.setIsFocusedNotifPromptShowing 回调
@@ -4569,7 +4694,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptController");
             // 来源：OS3 16.03.251211.r updateVisibilityCore提交显示后调用此setter；资格判断不记时。
             for (String method : new String[]{"setIsFocusedNotifPromptShowing", "updateVisibilityCore"}) {
-                hookInstaller.allMethods(controller, method, new XC_MethodHook() {
+                hookInstaller.allMethods(controller, method, new FocusHookCallback() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (!param.hasThrowable()) {
                             os3PromptControllerRef = new WeakReference<>(param.thisObject);
@@ -4582,7 +4707,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment",
                     classLoader);
             hookInstaller.exact(fragment, "onFocusedNotifVisibilityChanged",
-                    boolean.class, new XC_MethodHook() {
+                    boolean.class, new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (!param.hasThrowable()) updateOS3ClockVisibility(param.thisObject);
@@ -4621,7 +4746,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void hookOS3ClockShowGuard(Class<?> fragment) {
         try {
             hookInstaller.exact(fragment, "showClock", boolean.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.hasThrowable()) return;
@@ -4676,8 +4801,8 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             boolean changed = os3ClockState(fragment).update(hide, new OS3ClockVisibility.Host() {
                 @Override public boolean nativeClockShown() {
-                    Object model = XposedHelpers.getObjectField(fragment, "mLastModifiedVisibility");
-                    return XposedHelpers.getBooleanField(model, "showClock");
+                    Object model = FocusReflection.getObjectField(fragment, "mLastModifiedVisibility");
+                    return FocusReflection.getBooleanField(model, "showClock");
                 }
                 @Override public void hideForFocus() { hideOS3TimeViews(fragment); }
                 @Override public void showNativeClock() {
@@ -4689,7 +4814,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 @Override public void reconcileClockVisibility() {
                     View clock = os3TimeView(fragment, 0);
                     if (clock == null) throw new IllegalStateException("OS3 clock view missing");
-                    XposedHelpers.callMethod(clock, "updateClockVisibility");
+                    FocusReflection.callMethod(clock, "updateClockVisibility");
                 }
             });
             if (changed) {
@@ -4705,14 +4830,14 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     }
 
     private void restoreOS3NativeClock(Object fragment, boolean show) {
-        boolean customAnimation = XposedHelpers.getBooleanField(fragment, "mUseCustomizedAnim");
+        boolean customAnimation = FocusReflection.getBooleanField(fragment, "mUseCustomizedAnim");
         try {
             // ROM 即使 animate=false，仍会因 mUseCustomizedAnim=true 启动透明度动画。
             // 这里只撤销模块覆盖，不延续焦点进出场动画，避免恢复后旧动画又写回透明状态。
-            XposedHelpers.setBooleanField(fragment, "mUseCustomizedAnim", false);
-            XposedHelpers.callMethod(fragment, show ? "showClock" : "hideClock", false);
+            FocusReflection.setBooleanField(fragment, "mUseCustomizedAnim", false);
+            FocusReflection.callMethod(fragment, show ? "showClock" : "hideClock", false);
         } finally {
-            XposedHelpers.setBooleanField(fragment, "mUseCustomizedAnim", customAnimation);
+            FocusReflection.setBooleanField(fragment, "mUseCustomizedAnim", customAnimation);
         }
     }
 
@@ -4740,7 +4865,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             hookInstaller.exact(
                     "com.android.systemui.statusbar.animation.AnimationUtilities", classLoader,
-                    methodName, new XC_MethodHook() {
+                    methodName, new FocusHookCallback() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.hasThrowable()) return;
@@ -4769,7 +4894,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             hookInstaller.exact(
                     "com.android.systemui.recents.LauncherProxyService", classLoader,
                     "onFocusedNotifUpdate", String.class, Icon.class, Rect.class,
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             HookSettings settings = currentSettings;
@@ -4873,10 +4998,8 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     }
 
     private FocusLongPressGesture promptLongPressGesture(Object prompt) {
-        // Xposed API 82 的 additionalFields 弱键表不能通过强 value 反向持有 View。
-        // 容器行为来源：rovo89/XposedBridge XposedHelpers.java（具体源码版本与许可证未确认）：
-        // https://github.com/rovo89/XposedBridge/blob/art/app/src/main/java/de/robv/android/xposed/XposedHelpers.java
-        Object value = XposedHelpers.getAdditionalInstanceField(prompt, "focusRestoreLongPress");
+        // WeakIdentityMap 的值不能强引用其 View 键，因此这里只保存手势对象的弱引用。
+        Object value = FocusReflection.getAdditionalInstanceField(prompt, "focusRestoreLongPress");
         Object gesture = value instanceof WeakReference ? ((WeakReference<?>) value).get() : null;
         return gesture instanceof FocusLongPressGesture ? (FocusLongPressGesture) gesture : null;
     }
@@ -4887,7 +5010,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptView", classLoader);
             // getMethod 可定位继承的 dispatchTouchEvent；只处理目标提示视图，避免干预其他通知视图。
             hookInstaller.exact(promptClass, "onConfigurationChanged",
-                    android.content.res.Configuration.class, new XC_MethodHook() {
+                    android.content.res.Configuration.class, new FocusHookCallback() {
                         @Override protected void afterHookedMethod(MethodHookParam param) {
                             // 旋转不一定触发 setData，横竖屏触控宽度须随配置更新。
                             if (!param.hasThrowable()) {
@@ -4898,7 +5021,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                         }
                     });
             Method dispatch = promptClass.getMethod("dispatchTouchEvent", MotionEvent.class);
-            hookInstaller.method(dispatch, new XC_MethodHook() {
+            hookInstaller.method(dispatch, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (!promptClass.isInstance(param.thisObject)) return;
                     View prompt = (View) param.thisObject;
@@ -4917,7 +5040,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                                 else debug("OS3 long press rejected key=" + pressedKey + " reason=focus-changed");
                             };
                         }, HyperOS3FocusRestoreHook::error);
-                        XposedHelpers.setAdditionalInstanceField(prompt, "focusRestoreLongPress",
+                        FocusReflection.setAdditionalInstanceField(prompt, "focusRestoreLongPress",
                                 new WeakReference<>(gesture));
                     }
                     // 走到这里 gesture 必然非空：上面的 null 分支要么已在长按开关关闭时返回，
@@ -4954,7 +5077,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     /**
      * OS3 短按判定入口。
      *
-     * <p>安装方式必须与已验证可用的 {@code handleTouchEvent} 一致：{@code XposedBridge.hookMethod} 配
+     * <p>安装方式必须与已验证可用的 {@code handleTouchEvent} 一致：{@code FocusHookBridge.hookMethod} 配
      * {@code getDeclaredMethod}。0.37.5–0.37.7 三轮真机日志里 {@code findAndHookMethod} 装的同一个方法
      * 一次都没有执行，而同一时刻 {@code handleTouchEvent} 的钩子每次都命中，所以这里不再用
      * {@code findAndHookMethod}。
@@ -4973,7 +5096,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             // 长按成立的通知走 FocusBannerController.onLongPressFired（静态），先把抑制对象交给它。
             FocusBannerController.useShortPressSuppression(suppression);
             hookInstaller.method(promptView.getDeclaredMethod("onFocusNotifPromptClicked"),
-                    new XC_MethodHook() {
+                    new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             // 长按成立后的抬手不得再走短按：拦截点已前移到 handleTouchEvent，
@@ -5107,7 +5230,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         }
         for (View promptView : promptViewsSnapshot()) {
             try {
-                // 直接反射调用，不用 XposedHelpers.callMethod：后者会把 boolean 装箱成 Boolean，
+                // 直接反射调用，不用 FocusReflection.callMethod：后者会把 boolean 装箱成 Boolean，
                 // 于是去找 setData(FocusedNotifBean, Boolean) 而永远找不到真正的方法
                 //（0.26.0 真机：NoSuchMethodError ...#setData[class java.lang.Class, class java.lang.Boolean]）。
                 setData.invoke(promptView, beanInstance, false);
@@ -5136,7 +5259,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     /**
      * 提示视图的 {@code setData(FocusedNotifBean, boolean)}。
      *
-     * <p>按名字 + 形参个数在类层次里查找，不用 {@code XposedHelpers.callMethod}：后者拿装箱后的
+     * <p>按名字 + 形参个数在类层次里查找，不用 {@code FocusReflection.callMethod}：后者拿装箱后的
      * {@code Boolean} 去匹配形参类型，找不到 {@code boolean} 版本，会抛
      * {@code NoSuchMethodError: …#setData[class java.lang.Class, class java.lang.Boolean]}
      * （0.26.0 真机日志）。按个数取到的唯一匹配就是它，再反射调用即可正常传基本类型。
@@ -5181,7 +5304,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                 "com.android.systemui.statusbar.phone.FocusedNotifPromptController", classLoader);
         if (controller == null) return;
         try {
-            XposedHelpers.callStaticMethod(controller, "showImmediately", contentView);
+            FocusReflection.callStaticMethod(controller, "showImmediately", contentView);
         } catch (Throwable t) {
             error("applyConstructedDevicePrompt showImmediately", t);
         }
@@ -5235,7 +5358,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> view = FocusReflection.findClass(
                     "com.android.systemui.statusbar.phone.FocusedNotifPromptView",
                     classLoader);
-            hookInstaller.allMethods(view, "updateRemoteViews", new XC_MethodHook() {
+            hookInstaller.allMethods(view, "updateRemoteViews", new FocusHookCallback() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     restoreRemoteViewsPrompt(param.thisObject);
@@ -5744,7 +5867,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         try {
             String mediaText = data.mediaContent.assembleText(currentSettings.mediaBriefDisplay,
                     currentSettings.mediaBriefFields, systemUiContext);
-            XposedHelpers.setObjectField(bean, "content", mediaText);
+            FocusReflection.setObjectField(bean, "content", mediaText);
             data.content = mediaText;
             data.isFocus = true;
             preMarkedIslands.remove(state.expanded);
@@ -5805,7 +5928,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
                     }
                     state.lastConvertedContent = islandText.text;
                 }
-                XposedHelpers.setObjectField(bean, "content", islandText.text);
+                FocusReflection.setObjectField(bean, "content", islandText.text);
                 Object expanded = state.expanded;
                 preMarkedIslands.remove(expanded);
                 preMarkedOriginalFocus.remove(expanded);
@@ -5882,14 +6005,14 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             try {
                 Object contentRv = getField(bean, "contentRemoteViews");
                 if (contentRv == null && data.mainRv != null) {
-                    XposedHelpers.setObjectField(bean, "contentRemoteViews", data.mainRv);
+                    FocusReflection.setObjectField(bean, "contentRemoteViews", data.mainRv);
                     data.contentRv = data.mainRv;
                     log(stage + " filled contentRemoteViews from miui.focus.rv");
                 }
 
                 Object nightRv = getField(bean, "contentNightRemoteViews");
                 if (nightRv == null && data.mainNightRv != null) {
-                    XposedHelpers.setObjectField(bean, "contentNightRemoteViews", data.mainNightRv);
+                    FocusReflection.setObjectField(bean, "contentNightRemoteViews", data.mainNightRv);
                     data.contentNightRv = data.mainNightRv;
                     log(stage + " filled contentNightRemoteViews from miui.focus.rvNight");
                 }
@@ -6046,7 +6169,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         boolean focusRestored = true;
         if (state.expanded != null && hasField(state.expanded, "mIsFocusNotification")) {
             try {
-                XposedHelpers.setBooleanField(state.expanded, "mIsFocusNotification",
+                FocusReflection.setBooleanField(state.expanded, "mIsFocusNotification",
                         state.originalFocus);
             } catch (Throwable throwable) {
                 focusRestored = false;
@@ -6069,7 +6192,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private static boolean hasField(Object target, String fieldName) {
         if (target == null) return false;
         try {
-            return XposedHelpers.findFieldIfExists(target.getClass(), fieldName) != null;
+            return FocusReflection.findFieldIfExists(target.getClass(), fieldName) != null;
         } catch (Throwable throwable) {
             error("probe field " + fieldName, throwable);
             return false;
@@ -6079,7 +6202,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private static boolean setObjectField(Object target, String fieldName, Object value,
                                           String stage) {
         try {
-            XposedHelpers.setObjectField(target, fieldName, value);
+            FocusReflection.setObjectField(target, fieldName, value);
             return true;
         } catch (Throwable throwable) {
             error(stage, throwable);
@@ -6281,8 +6404,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private void finishIslandRuleText(RuleRequestState state, Object owner, IslandRuleTextEngine.Result result) {
         if (result == null) return;
         if (result.outcome != IslandRuleTextEngine.Outcome.SUCCESS || TextUtils.isEmpty(result.customText)) {
-            debug("rule body outcome=" + result.reason + " key=" + state.key
-                    + " snapshot=" + state.snapshotGeneration + " winner=" + safeRuleId(result.winningRuleId));
+            debugRuleResult(state, result, result.reason.name());
             return;
         }
         if (!isIslandRuleRequestCurrent(state)) return;
@@ -6291,7 +6413,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             String currentDigest = state.payloadDigest;
             boolean applied = os4Controller != null && os4Controller.applyRuleText(state.key, owner,
                     expectedSequence, currentDigest, state.snapshotGeneration, result.customText);
-            if (applied) debugRuleMatch(state, result);
+            debugRuleResult(state, result, applied ? "MATCHED" : "OS4_APPLY_REJECTED");
             return;
         }
         FocusData current = inspectBean(owner);
@@ -6318,18 +6440,24 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             }
         }
         refreshConvertedPromptTexts();
-        debugRuleMatch(state, result);
+        debugRuleResult(state, result, "MATCHED");
     }
 
-    private void debugRuleMatch(RuleRequestState state, IslandRuleTextEngine.Result result) {
-        debug("rule body outcome=MATCHED mode=" + (state.os4 ? "OS4" : "OS3")
+    private void debugRuleResult(RuleRequestState state, IslandRuleTextEngine.Result result, String outcome) {
+        if (!BuildConfig.DEBUG || !firstDiagnosis("rule-result|" + state.key + "|"
+                + state.sbn.getPostTime() + "|" + state.payloadDigest + "|" + state.snapshotGeneration
+                + "|" + outcome)) return;
+        debug("rule body outcome=" + outcome + " mode=" + (state.os4 ? "OS4" : "OS3")
                 + " key=" + state.key + " snapshot=" + state.snapshotGeneration
+                + " revision=" + state.snapshot.ruleSet.revision
+                + " notificationGeneration=" + state.notificationGeneration
                 + " winner=" + safeRuleId(result.winningRuleId)
                 + " events=" + result.ruleEvents.size() + " inputFindings=" + result.inputFindings.size()
                 + " droppedEvents=" + result.droppedRuleEvents);
         for (IslandRuleSelection.Event event : result.ruleEvents) {
             debug("rule body event key=" + state.key + " rule=" + safeRuleId(event.ruleId)
-                    + " code=" + event.code + " path=" + event.path);
+                    + " index=" + event.entryIndex + " phase=" + event.phase
+                    + " code=" + event.code + " path=" + DebugText.escapeNonAscii(event.path));
         }
         for (IslandRuleContextAdapter.Finding finding : result.inputFindings) {
             debug("rule body input key=" + state.key + " code=" + finding.code + " path=" + finding.path);
@@ -6540,13 +6668,13 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             Class<?> interfaces = FocusReflection.findClass(
                     "com.miui.systemui.interfacesmanager.InterfacesImplManager", classLoader);
             if (managerClass != null && interfaces != null) {
-                Object manager = XposedHelpers.callStaticMethod(interfaces, "getImpl", managerClass);
+                Object manager = FocusReflection.callStaticMethod(interfaces, "getImpl", managerClass);
                 int userId = 0;
                 try {
-                    userId = ((Number) XposedHelpers.callStaticMethod(
+                    userId = ((Number) FocusReflection.callStaticMethod(
                             android.os.UserHandle.class, "myUserId")).intValue();
                 } catch (Throwable ignored) { }
-                Object value = XposedHelpers.callMethod(manager, "getAppIconBitmap", userId, packageName);
+                Object value = FocusReflection.callMethod(manager, "getAppIconBitmap", userId, packageName);
                 if (value instanceof Bitmap && !((Bitmap) value).isRecycled()) {
                     log("application icon source=systemui-theme package=" + packageName);
                     return Icon.createWithBitmap((Bitmap) value);
@@ -6917,7 +7045,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
         Notification notification = null;
         try {
-            Object value = XposedHelpers.callMethod(expanded, "getNotification");
+            Object value = FocusReflection.callMethod(expanded, "getNotification");
             if (value instanceof Notification) notification = (Notification) value;
         } catch (Throwable t) {
             error("OS4 getNotification key=" + key, t);
@@ -6975,7 +7103,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
             try {
                 Class<?> utils = FocusReflection.findClass(classLoader,
                         "com.android.systemui.statusbar.notification.utils.FocusUtils");
-                Object result = XposedHelpers.callStaticMethod(utils, "showOnStatusBar", expanded);
+                Object result = FocusReflection.callStaticMethod(utils, "showOnStatusBar", expanded);
                 showOnStatusBar = Boolean.TRUE.equals(result);
             } catch (Throwable t) {
                 error("OS4 native showOnStatusBar key=" + key, t);
@@ -7139,7 +7267,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
             Notification notification = null;
             try {
-                notification = (Notification) XposedHelpers.callMethod(expanded, "getNotification");
+                notification = (Notification) FocusReflection.callMethod(expanded, "getNotification");
             } catch (Throwable ignored) {
                 Object sbnNotification = invokeNoArg(expanded, "getNotification");
                 if (sbnNotification instanceof Notification) notification = (Notification) sbnNotification;
@@ -7240,7 +7368,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private static Object getField(Object target, String name) {
         if (target == null) return null;
         try {
-            return XposedHelpers.getObjectField(target, name);
+            return FocusReflection.getObjectField(target, name);
         } catch (Throwable ignored) {
             return null;
         }
@@ -7252,7 +7380,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
         preMarkedIslands.remove(expanded);
         if (restoreOriginal && original != null) {
             try {
-                XposedHelpers.setBooleanField(expanded, "mIsFocusNotification", original);
+                FocusReflection.setBooleanField(expanded, "mIsFocusNotification", original);
             } catch (Throwable t) {
                 error("restorePreMarkedFocus", t);
             }
@@ -7262,7 +7390,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private static boolean getBooleanField(Object target, String name, boolean fallback) {
         if (target == null) return fallback;
         try {
-            return XposedHelpers.getBooleanField(target, name);
+            return FocusReflection.getBooleanField(target, name);
         } catch (Throwable ignored) {
             return fallback;
         }
@@ -7280,7 +7408,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private static void log(String value) {
         Log.i(TAG, value);
-        XposedBridge.log(TAG + ": " + value);
+        FocusHookBridge.log(TAG + ": " + value);
     }
 
     /**
@@ -7290,7 +7418,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
     private static void debug(String value) {
         if (!VERBOSE_LOG) return;
         Log.i(TAG, "DIAG " + value);
-        XposedBridge.log(TAG + ": DIAG " + value);
+        FocusHookBridge.log(TAG + ": DIAG " + value);
     }
 
     /**
@@ -7342,7 +7470,7 @@ public final class HyperOS3FocusRestoreHook implements IXposedHookLoadPackage {
 
     private static void error(String stage, Throwable t) {
         Log.e(TAG, stage, t);
-        XposedBridge.log(TAG + " ERROR " + stage + ": " + Log.getStackTraceString(t));
+        FocusHookBridge.log(TAG + " ERROR " + stage + ": " + Log.getStackTraceString(t));
     }
 
     private static final class OriginalWidthState {

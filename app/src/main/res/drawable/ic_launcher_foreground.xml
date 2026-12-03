@@ -1,8 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="1024" android:viewportHeight="1024">
-    <path android:strokeColor="#1A2E3D" android:strokeWidth="40" android:strokeLineCap="round" android:pathData="M376,462 L376,432 A56,56,0,0,1,432,376 L462,376" />
-    <path android:strokeColor="#1A2E3D" android:strokeWidth="40" android:strokeLineCap="round" android:pathData="M648,462 L648,432 A56,56,0,0,0,592,376 L562,376" />
-    <path android:strokeColor="#1A2E3D" android:strokeWidth="40" android:strokeLineCap="round" android:pathData="M648,562 L648,592 A56,56,0,0,1,592,648 L562,648" />
-    <path android:strokeColor="#1A2E3D" android:strokeWidth="40" android:strokeLineCap="round" android:pathData="M376,562 L376,592 A56,56,0,0,0,432,648 L462,648" />
-    <path android:fillColor="#1A2E3D" android:pathData="M512,464 C538.51,464,560,485.49,560,512 C560,538.51,538.51,560,512,560 C485.49,560,464,538.51,464,512 C464,485.49,485.49,464,512,464 Z" />
+<!-- SPDX-License-Identifier: GPL-3.0-only. ImKani / FocusRestore / https://github.com/ImKani/FocusRestore -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:scaleX="18.5" android:scaleY="18.5"
+        android:translateX="290" android:translateY="290">
+        <path android:strokeColor="@color/ic_launcher_foreground_color"
+            android:strokeWidth="2"
+            android:pathData="M7.5,7.5 H16.5 A4.5,4.5 0,0 1,16.5 16.5 H7.5 A4.5,4.5 0,0 1,7.5 7.5 Z" />
+        <path android:fillColor="@color/ic_launcher_foreground_color"
+            android:pathData="M6.7,12 A1.9,1.9 0,1 1,10.5 12 A1.9,1.9 0,1 1,6.7 12 Z" />
+        <group android:scaleX="0.0078" android:scaleY="0.0078"
+            android:translateX="10.387" android:translateY="8.225">
+            <path android:fillColor="@color/ic_launcher_foreground_color"
+                android:pathData="M611.156 352.605v-173.076l-323.454 288.982 323.454 299.547v-195.1c147.424 0 236.916 18.892 348.077 215.427 0-0.001-16.43-435.779-348.077-435.78z" />
+        </group>
+    </group>
 </vector>

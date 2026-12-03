@@ -17,8 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Passively samples the successful native OS4 HUN glass application; it never changes ROM arguments.
@@ -49,6 +47,8 @@ final class NativeHunGlassParameterCapture {
             new NativeHunGlassParameterSnapshot.Cache();
     private static final Map<ClassLoader, Boolean> INSTALLED = new WeakHashMap<>();
     private static volatile String lastPublishedConfiguration;
+    private static volatile String lastReadDiagnostic;
+    private static final java.util.Set<String> CAPTURE_DIAGNOSTICS = new java.util.LinkedHashSet<>();
     private static volatile Profile processProfile;
     private static final AtomicBoolean WARNING_LOGGED = new AtomicBoolean();
 
@@ -60,14 +60,14 @@ final class NativeHunGlassParameterCapture {
         synchronized (INSTALLED) {
             if (INSTALLED.containsKey(loader)) return;
             HookInstaller installer = new HookInstaller();
-            List<XC_MethodHook.Unhook> handles = new ArrayList<>();
+            List<FocusHookHandle> handles = new ArrayList<>();
             try {
-                Class<?> compat = XposedHelpers.findClass(GLASS_COMPAT, loader);
-                Class<?> viewClass = XposedHelpers.findClass("android.view.View", loader);
-                Class<?> light = XposedHelpers.findClass(LIGHT_EFFECT, loader);
-                Class<?> dark = XposedHelpers.findClass(DARK_EFFECT, loader);
-                Method lightApply = XposedHelpers.findMethodExact(light, "apply", Object.class, Context.class);
-                Method darkApply = XposedHelpers.findMethodExact(dark, "apply", Object.class, Context.class);
+                Class<?> compat = FocusReflection.findClass(GLASS_COMPAT, loader);
+                Class<?> viewClass = FocusReflection.findClass("android.view.View", loader);
+                Class<?> light = FocusReflection.findClass(LIGHT_EFFECT, loader);
+                Class<?> dark = FocusReflection.findClass(DARK_EFFECT, loader);
+                Method lightApply = FocusReflection.findMethodExact(light, "apply", Object.class, Context.class);
+                Method darkApply = FocusReflection.findMethodExact(dark, "apply", Object.class, Context.class);
                 handles.add(installer.exact(compat, "setMiGlassCompat", viewClass, float[].class,
                         new GlassSetterHook()));
                 handles.add(installer.method(lightApply, new EffectScopeHook(NativeHunGlassParameterSnapshot.LIGHT_TYPE)));
@@ -75,7 +75,7 @@ final class NativeHunGlassParameterCapture {
                 INSTALLED.put(loader, Boolean.TRUE);
                 if (BuildConfig.DEBUG) Log.d(TAG, "DIAG native HUN glass observation installed; awaiting exact-profile sample");
             } catch (Throwable error) {
-                for (XC_MethodHook.Unhook handle : handles) {
+                for (FocusHookHandle handle : handles) {
                     try { handle.unhook(); } catch (Throwable unhookError) {
                         error.addSuppressed(unhookError);
                     }
@@ -97,6 +97,16 @@ final class NativeHunGlassParameterCapture {
                     : NativeHunGlassParameterSnapshot.LIGHT_TYPE;
             NativeHunGlassParameterSnapshot snapshot = CACHE.get(app.getPackageName(), info.versionName,
                     info.versionCode, state.key, state.sequence, type);
+            if (BuildConfig.DEBUG) {
+                String diagnostic = "configSeq=" + state.sequence + " systemNight="
+                        + (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                        + " effect=" + type + " rom=" + info.versionName + "/" + info.versionCode
+                        + " result=" + (snapshot == null ? "missing" : "hit generation=" + snapshot.generation());
+                if (!diagnostic.equals(lastReadDiagnostic)) {
+                    lastReadDiagnostic = diagnostic;
+                    Log.d(TAG, "DIAG material stage=hun-cache " + diagnostic);
+                }
+            }
             return snapshot == null ? null : snapshot.parameters();
         } catch (Throwable error) {
             warnOnce("snapshot read", error);
@@ -129,7 +139,7 @@ final class NativeHunGlassParameterCapture {
     }
 
     private static ConfigState configState(Configuration configuration) {
-        int sequence = XposedHelpers.getIntField(configuration, "seq");
+        int sequence = FocusReflection.getIntField(configuration, "seq");
         return new ConfigState(sequence, sequence + "|" + configuration.toString());
     }
 
@@ -140,20 +150,20 @@ final class NativeHunGlassParameterCapture {
         int effectNight = right.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if ((appNight != Configuration.UI_MODE_NIGHT_NO && appNight != Configuration.UI_MODE_NIGHT_YES)
                 || appNight != effectNight) return false;
-        XposedHelpers.setIntField(left, "seq", 0);
-        XposedHelpers.setIntField(right, "seq", 0);
+        FocusReflection.setIntField(left, "seq", 0);
+        FocusReflection.setIntField(right, "seq", 0);
         return left.equals(right);
     }
 
-    private static Frame createFrame(XC_MethodHook.MethodHookParam param, String effectType) {
+    private static Frame createFrame(FocusHookCallback.MethodHookParam param, String effectType) {
         Frame frame = new Frame(param, effectType);
         try {
             Object[] args = param.args;
             if (args == null || args.length != 2 || !(args[0] instanceof View)
                     || !(args[1] instanceof Context)) return frame;
             ClassLoader loader = param.method.getDeclaringClass().getClassLoader();
-            Class<?> rowClass = XposedHelpers.findClass(ROW_CLASS, loader);
-            Class<?> backgroundClass = XposedHelpers.findClass(BACKGROUND_CLASS, loader);
+            Class<?> rowClass = FocusReflection.findClass(ROW_CLASS, loader);
+            Class<?> backgroundClass = FocusReflection.findClass(BACKGROUND_CLASS, loader);
             View row = (View) args[0];
             Context effectContext = (Context) args[1];
             if (!rowClass.isInstance(row) || !SYSTEM_UI.equals(effectContext.getPackageName())) return frame;
@@ -164,17 +174,26 @@ final class NativeHunGlassParameterCapture {
                     || info.versionCode != SYSTEM_UI_VERSION_CODE) return frame;
             Configuration appConfig = app.getResources().getConfiguration();
             Configuration effectConfig = effectContext.getResources().getConfiguration();
-            if (!sameConfiguration(appConfig, effectConfig)) return frame;
+            if (!sameConfiguration(appConfig, effectConfig)) {
+                if (BuildConfig.DEBUG) reportCaptureRejected(effectType, appConfig, effectConfig, "config-mismatch");
+                return frame;
+            }
             boolean night = (appConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK)
                     == Configuration.UI_MODE_NIGHT_YES;
             String expectedType = night ? NativeHunGlassParameterSnapshot.DARK_TYPE
                     : NativeHunGlassParameterSnapshot.LIGHT_TYPE;
             // GLASS_DARK can also be chosen by transparent-HUN policy in day mode; exclude that branch.
-            if (!expectedType.equals(effectType)) return frame;
-            Object injector = XposedHelpers.callMethod(row, "getInjector");
+            if (!expectedType.equals(effectType)) {
+                if (BuildConfig.DEBUG) reportCaptureRejected(effectType, appConfig, effectConfig, "effect-mismatch");
+                return frame;
+            }
+            Object injector = FocusReflection.callMethod(row, "getInjector");
             Object background = injector == null ? null
-                    : XposedHelpers.callMethod(injector, "getBackgroundNormal");
-            if (!(background instanceof View) || !backgroundClass.isInstance(background)) return frame;
+                    : FocusReflection.callMethod(injector, "getBackgroundNormal");
+            if (!(background instanceof View) || !backgroundClass.isInstance(background)) {
+                if (BuildConfig.DEBUG) reportCaptureRejected(effectType, appConfig, effectConfig, "background-mismatch");
+                return frame;
+            }
             ConfigState state = configState(appConfig);
             if (!CACHE.observe(app.getPackageName(), info.versionName, info.versionCode,
                     state.key, state.sequence)) return frame;
@@ -191,7 +210,22 @@ final class NativeHunGlassParameterCapture {
         return frame;
     }
 
-    private static void recordSetter(XC_MethodHook.MethodHookParam param) {
+    private static void reportCaptureRejected(String type, Configuration app, Configuration effect, String reason) {
+        String message = "effect=" + type + " configSeq=" + FocusReflection.getIntField(app, "seq")
+                + " systemNight=" + (app.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                + " effectNight=" + (effect.uiMode & Configuration.UI_MODE_NIGHT_MASK) + " reason=" + reason;
+        synchronized (CAPTURE_DIAGNOSTICS) {
+            if (!CAPTURE_DIAGNOSTICS.add(message)) return;
+            if (CAPTURE_DIAGNOSTICS.size() > 32) {
+                java.util.Iterator<String> oldest = CAPTURE_DIAGNOSTICS.iterator();
+                oldest.next();
+                oldest.remove();
+            }
+        }
+        Log.d(TAG, "DIAG material stage=hun-capture result=rejected " + message);
+    }
+
+    private static void recordSetter(FocusHookCallback.MethodHookParam param) {
         Deque<Frame> scopes = SCOPES.get();
         Frame frame = scopes == null ? null : scopes.peek();
         if (frame == null || !frame.enabled) return;
@@ -207,7 +241,7 @@ final class NativeHunGlassParameterCapture {
         frame.candidate = values.clone();
     }
 
-    private static void finishEffect(XC_MethodHook.MethodHookParam param) {
+    private static void finishEffect(FocusHookCallback.MethodHookParam param) {
         Deque<Frame> scopes = SCOPES.get();
         if (scopes == null) return;
         Frame frame = null;
@@ -236,7 +270,7 @@ final class NativeHunGlassParameterCapture {
         }
     }
 
-    private static final class EffectScopeHook extends XC_MethodHook {
+    private static final class EffectScopeHook extends FocusHookCallback {
         private final String effectType;
         EffectScopeHook(String effectType) { this.effectType = effectType; }
         @Override protected void beforeHookedMethod(MethodHookParam param) {
@@ -250,7 +284,7 @@ final class NativeHunGlassParameterCapture {
         @Override protected void afterHookedMethod(MethodHookParam param) { finishEffect(param); }
     }
 
-    private static final class GlassSetterHook extends XC_MethodHook {
+    private static final class GlassSetterHook extends FocusHookCallback {
         @Override protected void afterHookedMethod(MethodHookParam param) {
             if (!param.hasThrowable()) recordSetter(param);
         }
@@ -272,14 +306,14 @@ final class NativeHunGlassParameterCapture {
     }
 
     private static final class Frame {
-        final XC_MethodHook.MethodHookParam parameter;
+        final FocusHookCallback.MethodHookParam parameter;
         final String effectType;
         View expectedBackground;
         String packageName, versionName, configurationKey;
         long versionCode, configurationSequence;
         float[] candidate;
         boolean enabled;
-        Frame(XC_MethodHook.MethodHookParam parameter, String effectType) {
+        Frame(FocusHookCallback.MethodHookParam parameter, String effectType) {
             this.parameter = parameter;
             this.effectType = effectType;
         }

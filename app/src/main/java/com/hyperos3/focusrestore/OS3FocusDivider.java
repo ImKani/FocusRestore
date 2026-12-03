@@ -11,9 +11,6 @@ import android.graphics.Paint;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.function.Supplier;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 来源：作者授权的 Xiaomi SystemUI OS3 16.03.251211.r/code202501210，
@@ -40,24 +37,24 @@ final class OS3FocusDivider {
     void install(ClassLoader loader) {
         try {
             Class<?> line = FocusReflection.findClass("com.android.systemui.statusbar.phone.DividerLine", loader);
-            XC_MethodHook layout = new XC_MethodHook() {
+            FocusHookCallback layout = new FocusHookCallback() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) applyLine((View) param.thisObject);
                 }
             };
-            XposedBridge.hookAllMethods(line, "calculateSize", layout);
-            XposedBridge.hookAllMethods(line, "onAttachedToWindow", layout);
-            XposedHelpers.findAndHookMethod(line, "onDraw", Canvas.class, new XC_MethodHook() {
+            FocusHookBridge.hookAllMethods(line, "calculateSize", layout);
+            FocusHookBridge.hookAllMethods(line, "onAttachedToWindow", layout);
+            FocusReflection.findAndHookMethod(line, "onDraw", Canvas.class, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     View view = (View) param.thisObject;
                     if (!isFocusLine(view)) return;
                     HookSettings current = settings.get();
                     if (!current.showFocusDivider) { param.setResult(null); return; }
                     if (current.focusDividerStyle == 0 && current.focusDividerWidthDp == 0) return;
-                    Object value = XposedHelpers.getAdditionalInstanceField(view, DECORATION);
+                    Object value = FocusReflection.getAdditionalInstanceField(view, DECORATION);
                     if (!(value instanceof FocusDividerDrawable)) return;
                     try {
-                        Paint nativePaint = (Paint) XposedHelpers.getObjectField(view, "mDrawPaint");
+                        Paint nativePaint = (Paint) FocusReflection.getObjectField(view, "mDrawPaint");
                         FocusDividerDrawable decoration = (FocusDividerDrawable) value;
                         decoration.setColor(nativePaint.getColor());
                         decoration.setAlpha(nativePaint.getAlpha());
@@ -116,9 +113,9 @@ final class OS3FocusDivider {
                 FocusDividerDrawable decoration = new FocusDividerDrawable(density,
                         current.focusDividerStyle, current.focusDividerWidthDp, 0, nativeWidth);
                 width = decoration.getIntrinsicWidth();
-                XposedHelpers.setAdditionalInstanceField(line, DECORATION, decoration);
+                FocusReflection.setAdditionalInstanceField(line, DECORATION, decoration);
             } else {
-                XposedHelpers.removeAdditionalInstanceField(line, DECORATION);
+                FocusReflection.removeAdditionalInstanceField(line, DECORATION);
             }
             // 不接管ROM的visibility/alpha/动画：焦点消失仍由系统隐藏；关闭装饰只收掉占位。
             if (!current.showFocusDivider) { width = 0; start = 0; end = 0; }
@@ -146,12 +143,12 @@ final class OS3FocusDivider {
     }
 
     private static void applyParentClipping(ViewGroup parent, boolean overlap) {
-        Object saved = XposedHelpers.getAdditionalInstanceField(parent, CLIPPING);
+        Object saved = FocusReflection.getAdditionalInstanceField(parent, CLIPPING);
         boolean[] original = saved instanceof boolean[] ? (boolean[]) saved : null;
         if (overlap) {
             if (original == null) {
                 original = new boolean[]{parent.getClipChildren(), parent.getClipToPadding()};
-                XposedHelpers.setAdditionalInstanceField(parent, CLIPPING, original);
+                FocusReflection.setAdditionalInstanceField(parent, CLIPPING, original);
             }
             // 用户明确允许负间距重叠，不让focused_parent裁掉移向时间侧的竖线。
             parent.setClipChildren(false);
@@ -159,7 +156,7 @@ final class OS3FocusDivider {
         } else if (original != null) {
             parent.setClipChildren(original[0]);
             parent.setClipToPadding(original[1]);
-            XposedHelpers.removeAdditionalInstanceField(parent, CLIPPING);
+            FocusReflection.removeAdditionalInstanceField(parent, CLIPPING);
         }
     }
 
@@ -178,12 +175,12 @@ final class OS3FocusDivider {
     }
 
     private static Original original(View view, String key, int width, int height, int start, int end) {
-        Object saved = XposedHelpers.getAdditionalInstanceField(view, key);
+        Object saved = FocusReflection.getAdditionalInstanceField(view, key);
         if (saved instanceof Original) return (Original) saved;
         Original original = new Original(width, height, start, end,
                 view.getResources().getDisplayMetrics().density);
         // 值只存标量，不强引用弱键View，避免additionalFields反向持有已释放的状态栏。
-        XposedHelpers.setAdditionalInstanceField(view, key, original);
+        FocusReflection.setAdditionalInstanceField(view, key, original);
         return original;
     }
 

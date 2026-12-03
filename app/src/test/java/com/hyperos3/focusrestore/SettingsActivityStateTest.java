@@ -122,6 +122,20 @@ public class SettingsActivityStateTest {
         assertTrue("rich text switch must reflect the loaded value",
                 source.contains("islandRichTextSwitch.setChecked(pendingIslandRichText)"));
         assertTrue(source.contains("islandRichTextSwitch = createSwitch(\"渲染彩色字体（<font color>）\")"));
+        assertTrue(written.contains("m3.showDesktopIcon"));
+        assertTrue(written.contains("m3.useLegacyLogo"));
+        assertTrue(source.contains("DesktopIconController.sync(this,"));
+        assertTrue(source.contains("snapshot.showDesktopIcon"));
+        assertTrue(source.contains("settings.showDesktopIcon"));
+        int aboutStart = source.indexOf("private void buildAboutSections(");
+        int aboutEnd = source.indexOf("private ", aboutStart + 1);
+        assertTrue(aboutStart >= 0 && aboutEnd > aboutStart);
+        String about = source.substring(aboutStart, aboutEnd);
+        assertTrue(about.contains("showDesktopIconSwitch.setOnCheckedChangeListener"));
+        assertTrue(about.contains("pendingShowDesktopIcon = checked;"));
+        assertTrue(about.contains("useLegacyLogoSwitch.setOnCheckedChangeListener"));
+        assertTrue(about.contains("pendingUseLegacyLogo = checked;"));
+        assertEquals(2, about.split("markPending\\(\\)", -1).length - 1);
     }
 
     @Test

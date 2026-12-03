@@ -12,9 +12,6 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 在状态栏根视图观察 DOWN，仅水平滑动接管，保留系统下拉通知栏分发。
@@ -65,14 +62,14 @@ final class FocusSwipeTouchHandler implements View.OnAttachStateChangeListener {
                 return;
             }
             Method dispatch = type.getMethod("dispatchTouchEvent", MotionEvent.class);
-            XposedBridge.hookMethod(dispatch, new XC_MethodHook() {
+            FocusHookBridge.hookMethod(dispatch, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (!type.isInstance(param.thisObject)) return;
                     View root = (View) param.thisObject;
                     FocusSwipeTouchHandler handler = get(root);
                     if (handler == null) {
                         handler = new FocusSwipeTouchHandler(root, factory, widthProvider, logger);
-                        XposedHelpers.setAdditionalInstanceField(root, "focusRestoreSwipe",
+                        FocusReflection.setAdditionalInstanceField(root, "focusRestoreSwipe",
                                 new WeakReference<>(handler));
                     }
                     try {
@@ -95,7 +92,7 @@ final class FocusSwipeTouchHandler implements View.OnAttachStateChangeListener {
     }
 
     private static FocusSwipeTouchHandler get(View root) {
-        Object extra = XposedHelpers.getAdditionalInstanceField(root, "focusRestoreSwipe");
+        Object extra = FocusReflection.getAdditionalInstanceField(root, "focusRestoreSwipe");
         Object value = extra instanceof WeakReference ? ((WeakReference<?>) extra).get() : null;
         return value instanceof FocusSwipeTouchHandler ? (FocusSwipeTouchHandler) value : null;
     }

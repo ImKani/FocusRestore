@@ -9,7 +9,6 @@ import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import android.view.View;
-import de.robv.android.xposed.XposedHelpers;
 
 /** Xiaomi SystemUI OS3 16.03.251211.r / OS4 17.03.260226.r 的 HUN 例外合同。
  * 来源：作者只读 MCP，Knowledge/sources/decompiled/{os3-native-focus-hun,native-focus-hun}-20261117。
@@ -30,11 +29,11 @@ final class BannerHunEligibility {
         if (row == null || sbn == null || sbn.getNotification() == null) return false;
         try {
             Object entry;
-            try { entry = XposedHelpers.callMethod(row, "getEntry"); }
-            catch (NoSuchMethodError missing) { entry = XposedHelpers.getObjectField(row, "mEntry"); }
+            try { entry = FocusReflection.callMethod(row, "getEntry"); }
+            catch (NoSuchMethodError missing) { entry = FocusReflection.getObjectField(row, "mEntry"); }
             if (entry == null) return false;
-            java.lang.reflect.Field field = XposedHelpers.findFieldIfExists(entry.getClass(), "mSbn");
-            if (field == null) field = XposedHelpers.findFieldIfExists(entry.getClass(), "sbn");
+            java.lang.reflect.Field field = FocusReflection.findFieldIfExists(entry.getClass(), "mSbn");
+            if (field == null) field = FocusReflection.findFieldIfExists(entry.getClass(), "sbn");
             Object value = field == null ? null : field.get(entry);
             if (!(value instanceof StatusBarNotification)) return false;
             StatusBarNotification bound = (StatusBarNotification) value;
@@ -45,11 +44,11 @@ final class BannerHunEligibility {
             boolean transparent = extras != null && (extras.getBoolean("miui.focus.transparentBg", false)
                     || extras.getBoolean("miui.oneline.transparentBg", false));
             boolean custom = extras != null && extras.getBoolean("miui.focus.hasCustomBg", false);
-            boolean publicContent = Boolean.TRUE.equals(XposedHelpers.callMethod(row, "shouldShowPublic"));
-            Object layout = XposedHelpers.callMethod(row, "getShowingLayout");
-            Object wrapper = layout == null ? null : XposedHelpers.callMethod(layout, "getVisibleWrapper", 2);
+            boolean publicContent = Boolean.TRUE.equals(FocusReflection.callMethod(row, "shouldShowPublic"));
+            Object layout = FocusReflection.callMethod(row, "getShowingLayout");
+            Object wrapper = layout == null ? null : FocusReflection.callMethod(layout, "getVisibleWrapper", 2);
             if (wrapper != null && wrapper.getClass().getName().endsWith("MiuiNotificationOneLineViewWrapper")) {
-                transparent |= XposedHelpers.getBooleanField(wrapper, "mIsTransparentBg");
+                transparent |= FocusReflection.getBooleanField(wrapper, "mIsTransparentBg");
             }
             boolean allowed = allows(true, publicContent, transparent, custom);
             if (BuildConfig.DEBUG) Log.d("HyperOS3FocusRestore", "DIAG banner HUN eligibility=" + allowed

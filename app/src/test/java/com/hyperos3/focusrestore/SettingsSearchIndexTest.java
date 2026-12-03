@@ -46,6 +46,8 @@ public class SettingsSearchIndexTest {
         assertEquals("iconGap", SettingsSearchIndex.search("高级 图文距离", false).get(0).id);
         assertTrue(SettingsSearchIndex.search("图文距离 不存在的词", false).isEmpty());
         assertEquals("export", SettingsSearchIndex.search("关于 JSON 导出", false).get(0).id);
+        assertEquals("showDesktopIcon", SettingsSearchIndex.search("显示桌面图标", false).get(0).id);
+        assertEquals("legacyLogo", SettingsSearchIndex.search("旧版 Logo", false).get(0).id);
     }
 
     @Test public void releaseNeverOffersUnavailableDebugSwitches() {
@@ -83,7 +85,11 @@ public class SettingsSearchIndexTest {
     @Test public void movedControlsNavigateToAdvancedWhileModeStaysHome() {
         for (SettingsSearchIndex.Entry entry : SettingsSearchIndex.search("", false)) {
             if (entry.id.equals("mode")) assertEquals(0, entry.page);
-            else if (!entry.id.equals("export") && !entry.id.equals("import")) assertEquals(1, entry.page);
+            else if (entry.id.equals("showDesktopIcon") || entry.id.equals("legacyLogo")) {
+                assertEquals(2, entry.page);
+            } else if (!entry.id.equals("export") && !entry.id.equals("import")) {
+                assertEquals(1, entry.page);
+            }
         }
         assertEquals("width", SettingsSearchIndex.search("高级 最大宽度", false).get(0).id);
         assertTrue(SettingsSearchIndex.search("主页 白名单", false).isEmpty());

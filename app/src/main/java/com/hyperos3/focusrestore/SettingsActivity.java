@@ -121,6 +121,8 @@ public final class SettingsActivity extends Activity {
     static final int DEFAULT_MARQUEE_DELAY_MS = FocusRestoreSettings.DEFAULT_MARQUEE_DELAY_MS;
 
     private static final Object STORE_WRITE_LOCK = new Object();
+    private FocusRestoreSettings legacyMigration;
+    private android.app.AlertDialog legacyMigrationDialog;
     private static long lastAllocatedGeneration;
 
     private SharedPreferences preferences;
@@ -317,6 +319,8 @@ public final class SettingsActivity extends Activity {
     private Switch hideTimeDeviceSwitch;
     private Switch mediaBriefDisplaySwitch;
     private Switch interceptElementAnimationSwitch;
+    private Switch showDesktopIconSwitch;
+    private Switch useLegacyLogoSwitch;
     private LinearLayout mediaBriefFieldsContainer;
     private final LinearLayout[] mediaBriefFieldRows = new LinearLayout[MediaBriefFields.FIELD_COUNT];
     private MediaFieldDragHandler mediaFieldDragHandler;
@@ -338,7 +342,8 @@ public final class SettingsActivity extends Activity {
             pendingHideNotificationIcons, pendingShowFocusDivider,
             pendingTintIslandIcon, pendingUseSmallIconFallback,
             pendingNotificationRowClickFallback, pendingIndependentFocusBanner,
-            pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth;
+            pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth,
+            pendingShowDesktopIcon, pendingUseLegacyLogo;
     private int pendingFocusIconPriority;
     private boolean pendingAdaptiveFocusWidth;
     private int pendingFocusIconSizeDp;
@@ -397,7 +402,7 @@ public final class SettingsActivity extends Activity {
         configureSystemBars(getWindow());
         preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         hookPreferences = FocusRestoreSettings.hookPreferences(this);
-        reconcileSettingsStores();
+        if (!prepareLegacySettingsMigration()) reconcileSettingsStores();
         setContentView(createContent());
         loadSettings();
         if (savedInstanceState != null) {
@@ -430,10 +435,12 @@ public final class SettingsActivity extends Activity {
         rulePackUi.resume();
         islandCaptureUi.resume();
         maybeRequestArchiveAuthorization();
+        confirmLegacySettingsMigration();
     }
 
     @Override
     protected void onPause() {
+        if (legacyMigrationDialog != null) legacyMigrationDialog.dismiss();
         ruleImportUi.pause();
         rulePackUi.pause();
         islandCaptureUi.pause();
@@ -498,6 +505,83 @@ public final class SettingsActivity extends Activity {
         // 已确认的设置提交继续排空；文件 IO 的取消不撤销已经接受的设置保存。
         saveExecutor.shutdown();
         super.onDestroy();
+    }
+
+    private boolean prepareLegacySettingsMigration() {
+        if (!userUnlocked()) return false;
+        synchronized (STORE_WRITE_LOCK) {
+            try {
+                legacyMigration = LegacySettingsMigration.read(this);
+                if (legacyMigration == null) return false;
+                if (LegacySettingsMigration.conflicts(legacyMigration, preferences)
+                        || LegacySettingsMigration.conflicts(legacyMigration, hookPreferences)) {
+                    if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG settings migration result=confirmation-required");
+                    return false;
+                }
+                if (!applyLegacySettingsLocked()) legacyMigration = null;
+                return true;
+            } catch (java.io.IOException | RuntimeException failure) {
+                android.util.Log.w(TAG, "settings migration read failed", failure);
+                return false;
+            }
+        }
+    }
+
+    private void confirmLegacySettingsMigration() {
+        if (legacyMigration == null || legacyMigrationDialog != null) return;
+        final FocusRestoreSettings incoming = legacyMigration;
+        final long expectedGeneration = settingsGeneration;
+        final long expectedPersisted = persistedGeneration();
+        legacyMigrationDialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("迁移 FocusRestore 旧版设置")
+                .setMessage("找到旧版保存的设置。恢复旧设置会替换当前设置，已保存的规则会保留。")
+                .setNegativeButton("稍后处理", null)
+                .setNeutralButton("保留当前设置", (dialog, which) -> {
+                    synchronized (STORE_WRITE_LOCK) {
+                        if (legacyMigration == incoming) removeLegacySnapshot();
+                    }
+                })
+                .setPositiveButton("恢复旧设置", (dialog, which) -> {
+                    boolean applied;
+                    synchronized (STORE_WRITE_LOCK) {
+                        // 对话框打开期间，已排队的 UI 保存或恢复也可能推进代次。
+                        if (legacyMigration != incoming || settingsGeneration != expectedGeneration
+                                || persistedGeneration() != expectedPersisted) {
+                            showFeedback("设置已有变化，请重新确认迁移");
+                            getWindow().getDecorView().post(this::confirmLegacySettingsMigration);
+                            return;
+                        }
+                        applied = applyLegacySettingsLocked();
+                    }
+                    if (applied) recreate();
+                    else showFeedback("旧设置保存未完成，下次打开时可重试");
+                }).create();
+        legacyMigrationDialog.setOnDismissListener(dialog -> legacyMigrationDialog = null);
+        legacyMigrationDialog.show();
+    }
+
+    private boolean applyLegacySettingsLocked() {
+        long generation = nextSettingsGenerationLocked();
+        boolean credentialSaved = saveSnapshotToStore(legacyMigration, preferences, generation, "credential");
+        boolean deviceSaved = saveSnapshotToStore(legacyMigration, hookPreferences, generation, "deviceProtected");
+        if (BuildConfig.DEBUG || !credentialSaved || !deviceSaved) {
+            android.util.Log.i(TAG, "DIAG settings migration stage=save generation=" + generation
+                    + " credential=" + credentialSaved + " deviceProtected=" + deviceSaved);
+        }
+        if (!credentialSaved || !deviceSaved) return false;
+        settingsGeneration = generation;
+        removeLegacySnapshot();
+        return true;
+    }
+
+    private void removeLegacySnapshot() {
+        try {
+            LegacySettingsMigration.discard(this);
+            legacyMigration = null;
+        } catch (java.io.IOException | RuntimeException failure) {
+            android.util.Log.w(TAG, "settings migration snapshot cleanup failed", failure);
+            showFeedback("迁移文件清理失败，下次打开时可重试");
+        }
     }
 
     private void reconcileSettingsStores() {
@@ -1112,6 +1196,8 @@ public final class SettingsActivity extends Activity {
         hideTimeDeviceSwitch = null;
         mediaBriefDisplaySwitch = null;
         interceptElementAnimationSwitch = null;
+        showDesktopIconSwitch = null;
+        useLegacyLogoSwitch = null;
         if (mediaFieldDragHandler != null) mediaFieldDragHandler.finish(false);
         mediaFieldDragHandler = null;
         if (mediaBriefFieldsContainer != null) mediaBriefFieldsContainer.setOnTouchListener(null);
@@ -1921,6 +2007,27 @@ public final class SettingsActivity extends Activity {
         aboutPanel.addView(text("当前版本：v" + BuildConfig.VERSION_NAME, 14, COLOR_TEXT_SECONDARY), matchWrap(0));
         root.addView(aboutPanel, matchWrap(dp(12)));
 
+        root.addView(sectionHeader("桌面图标"), matchWrap(dp(8)));
+        LinearLayout launcherPanel = panel();
+        showDesktopIconSwitch = createSwitch("显示桌面图标");
+        showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
+        showDesktopIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingShowDesktopIcon = checked;
+            markPending();
+        });
+        launcherPanel.addView(showDesktopIconSwitch, matchWrap(dp(4)));
+        addSettingSummary(launcherPanel, "开启后可从桌面打开 FocusRestore 设置；关闭后仍可从 LSPosed 进入。");
+        addSettingDivider(launcherPanel);
+        useLegacyLogoSwitch = createSwitch("使用旧版 Logo");
+        useLegacyLogoSwitch.setChecked(pendingUseLegacyLogo);
+        useLegacyLogoSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingUseLegacyLogo = checked;
+            markPending();
+        });
+        launcherPanel.addView(useLegacyLogoSwitch, matchWrap(dp(4)));
+        addSettingSummary(launcherPanel, "仅影响桌面图标；关闭时使用当前 Logo。需先开启桌面图标。");
+        root.addView(launcherPanel, matchWrap(dp(12)));
+
         root.addView(sectionHeader("配置文件"), matchWrap(dp(8)));
         LinearLayout backupPanel = panel();
         backupPanel.addView(text("导出用户设置和可移植规则为 ZIP（含规则示例文本）。导入 ZIP 会整库替换，规则无需逐条选择。",
@@ -2485,6 +2592,8 @@ public final class SettingsActivity extends Activity {
         outState.putInt("m3.focusDividerStyle", pendingFocusDividerStyle);
 
         outState.putBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        outState.putBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
+        outState.putBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         outState.putBoolean("m3.useSmallIconFallback", pendingUseSmallIconFallback);
         outState.putInt("m3.focusIconPriority", pendingFocusIconPriority);
         outState.putBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
@@ -2600,6 +2709,8 @@ public final class SettingsActivity extends Activity {
                 state.getBoolean("m3.showIslandIcon", false));
         pendingTintDeviceIcon = state.getBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
         pendingTintIslandIcon = state.getBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
+        pendingShowDesktopIcon = state.getBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
+        pendingUseLegacyLogo = state.getBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         pendingUseSmallIconFallback = state.getBoolean("m3.useSmallIconFallback",
                 pendingUseSmallIconFallback);
         pendingNotificationRowClickFallback = state.getBoolean("m3.rowClickFallback",
@@ -3877,6 +3988,7 @@ public final class SettingsActivity extends Activity {
         settings = FocusRestoreSettings.fromPreferences(preferences);
         android.util.Log.i(TAG, "settings loaded " + settings.describe());
         applySettingsSnapshot(settings);
+        DesktopIconController.sync(this, settings.showDesktopIcon, settings.useLegacyLogo);
     }
 
     private void applySettingsSnapshot(FocusRestoreSettings settings) {
@@ -3904,6 +4016,12 @@ public final class SettingsActivity extends Activity {
         pendingIslandRichText = settings.islandRichText;
         pendingIslandTextMode = settings.islandTextMode;
         pendingFocusMaxDisplaySeconds = settings.focusMaxDisplaySeconds;
+        pendingShowDesktopIcon = settings.showDesktopIcon;
+        pendingUseLegacyLogo = settings.useLegacyLogo;
+        if (showDesktopIconSwitch != null) {
+            showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
+        }
+        if (useLegacyLogoSwitch != null) useLegacyLogoSwitch.setChecked(pendingUseLegacyLogo);
         pendingDisableIslandProperty = settings.disableIslandProperty;
         pendingDisableIslandFeatureCache = settings.disableIslandFeatureCache;
         pendingAllowFocusClick = settings.allowFocusClick;
@@ -3994,6 +4112,8 @@ public final class SettingsActivity extends Activity {
                 .touchWidthLandscapeDp(pendingTouchWidthLandscapeDp)
                 .islandTextMode(pendingIslandTextMode)
                 .focusMaxDisplaySeconds(pendingFocusMaxDisplaySeconds)
+                .showDesktopIcon(pendingShowDesktopIcon)
+                .useLegacyLogo(pendingUseLegacyLogo)
                 .islandGeneralSeparator(pendingGeneralSeparator)
                 .islandSideSeparator(pendingSideSeparator)
                 .islandForcePackages(pendingForcePackages)
@@ -4074,13 +4194,19 @@ public final class SettingsActivity extends Activity {
                     SettingsRestoreCoordinator.Outcome outcome = restore.settingsSaveFinished(
                             restoreToken, actual, settingsGeneration, persistedGeneration());
                     if (outcome == null) return;
+                    boolean launcherSynced = outcome.completion
+                            != SettingsRestoreCoordinator.Completion.SETTINGS_SAVED
+                            || DesktopIconController.sync(this, settings.showDesktopIcon,
+                                    settings.useLegacyLogo);
                     String message;
                     switch (outcome.completion) {
                         case SETTINGS_SUPERSEDED:
                             message = "导入配置已被更新的设置替代，请检查当前配置。";
                             break;
                         case SETTINGS_SAVED:
-                            message = "配置已导入并保存，请重启系统界面生效。";
+                            message = launcherSynced
+                                    ? "配置已导入并保存，请重启系统界面生效。"
+                                    : "配置已保存，但桌面图标更新失败；请重新打开设置页重试。";
                             break;
                         default:
                             message = "配置保存失败，可能部分生效。请检查存储状态后重试。";
@@ -4097,8 +4223,16 @@ public final class SettingsActivity extends Activity {
                 synchronized (saveLock) {
                     if (generation != settingsGeneration || queuedSettings != null) return;
                 }
-                if (!skipped) showFeedback(success ? "设置已保存，请重启系统界面生效"
-                        : "设置保存失败，请检查存储状态后重试");
+                if (!skipped) {
+                    if (success) {
+                        boolean launcherSynced = DesktopIconController.sync(this,
+                                snapshot.showDesktopIcon, snapshot.useLegacyLogo);
+                        showFeedback(launcherSynced ? "设置已保存，请重启系统界面生效"
+                                : "设置已保存，但桌面图标更新失败；请重新打开设置页重试");
+                    } else {
+                        showFeedback("设置保存失败，请检查存储状态后重试");
+                    }
+                }
             });
         }
     }

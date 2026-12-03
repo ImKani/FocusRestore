@@ -44,6 +44,21 @@ public class SettingsBackupCodecTest {
     }
 
     @Test
+    public void applicationIconSettingsRoundTripAndOldBackupsDefaultOff() throws Exception {
+        assertFalse(decodeGroups("{}").showDesktopIcon);
+        assertFalse(decodeGroups("{}").useLegacyLogo);
+        FocusRestoreSettings selected = FocusRestoreSettings.edit()
+                .showDesktopIcon(true).useLegacyLogo(true).build();
+        JSONObject application = new JSONObject(new String(SettingsBackupCodec.encode(selected),
+                StandardCharsets.UTF_8)).getJSONObject("settings").getJSONObject("application");
+        assertTrue(application.getBoolean("show_desktop_icon"));
+        assertTrue(application.getBoolean("use_legacy_logo"));
+        assertEverySettingEquals(selected, SettingsBackupCodec.decode(SettingsBackupCodec.encode(selected)));
+        rejectGroups("{\"application\":{\"show_desktop_icon\":1}}");
+        rejectGroups("{\"application\":{\"use_legacy_logo\":\"true\"}}");
+    }
+
+    @Test
     public void advancedMaterialBackupRoundTripsIndependentlyAndOldFilesStayOff() throws Exception {
         for (boolean ordinaryBackground : new boolean[]{false, true}) {
             for (boolean enabled : new boolean[]{false, true}) {
@@ -600,6 +615,7 @@ public class SettingsBackupCodecTest {
                 .longPressNotificationRowClick(true).longPressSeconds(2.75f).focusSwipeEnabled(true).adaptiveFocusWidth(true).islandTextMode(1)
                 .customTouchWidth(true).touchWidthDp(100).touchWidthLandscapeDp(720)
                 .focusMaxDisplaySeconds(12.34f).islandGeneralSeparator("general").islandSideSeparator("side")
+                .showDesktopIcon(direct).useLegacyLogo(!direct)
                 .islandForcePackages(new HashSet<>(Arrays.asList("com.example.z", "com.example.a")))
                 .focusTimeoutExemptPackages(Collections.singleton("com.example.travel"))
                 .hideTimeNormal(true).hideTimeMedia(true).hideTimeDevice(true)
@@ -645,7 +661,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 51, count);
+        assertEquals("current user snapshot field count", 53, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {
