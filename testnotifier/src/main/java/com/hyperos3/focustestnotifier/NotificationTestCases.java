@@ -16,6 +16,7 @@ final class NotificationTestCases {
     static final int TICKER = 0;
     static final int ISLAND = 1;
     static final int SMALL_ONLY = 2;
+    static final int WHITE_BLOCK_SMALL = 3;
     static final class Spec {
         final int id;
         final String label;
@@ -34,6 +35,10 @@ final class NotificationTestCases {
         }
 
         @Override public String toString() { return label; }
+
+        boolean usesWhiteBlockSmallIcon() { return icons == WHITE_BLOCK_SMALL; }
+
+        boolean hasTickerIcon() { return icons == TICKER || usesWhiteBlockSmallIcon(); }
 
         String payload() {
             if (plain || nativeFocus) return null;
@@ -86,7 +91,10 @@ final class NotificationTestCases {
             new Spec(8, "图标来源 · 超级岛", "提供菱形岛图标，不提供焦点专用图标；开启岛图标优先时应选择菱形。",
                     "超级岛图标测试", "", false, false, ISLAND),
             new Spec(9, "图标来源 · 缺少焦点图标", "只保留圆形通知小图标和本应用图标，观察缺少焦点图标时的回退。",
-                    "图标回退测试", "", false, false, SMALL_ONLY)
+                    "图标回退测试", "", false, false, SMALL_ONLY),
+            new Spec(10, "图标降级 · 纯白小方块",
+                    "将通知小图标排第一、焦点专用图标排第二。关闭自动跳过时看方块，开启后重发看三角。",
+                    "小图标白块降级测试", "", false, false, WHITE_BLOCK_SMALL)
     ));
 
     static Spec at(int position) { return ALL.get(Math.max(0, Math.min(ALL.size() - 1, position))); }

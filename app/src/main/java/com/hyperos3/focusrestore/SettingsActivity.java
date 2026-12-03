@@ -287,9 +287,9 @@ public final class SettingsActivity extends Activity {
         boolean show = notice != null && !savingOsCompatibilityDismissal
                 && notice.shouldShow(savedHookMode, osCompatibilityDismissed);
         if (show) {
-            osCompatibilityText.setText("本机为 HyperOS " + notice.systemVersion
-                    + "，已保存的适配模式为 HyperOS " + notice.configuredMode
-                    + "。可在上方手动选择对应模式。");
+            osCompatibilityText.setText("检测到本机为 HyperOS " + notice.systemVersion
+                    + "，当前保存的适配模式为 HyperOS " + notice.configuredMode
+                    + "。调整模式后需重启系统界面或设备。");
         }
         osCompatibilityPanel.setVisibility(show ? View.VISIBLE : View.GONE);
     }
@@ -1463,12 +1463,30 @@ public final class SettingsActivity extends Activity {
         refreshLoadedStatus();
 
         osCompatibilityPanel = panel();
-        osCompatibilityText = text("", 14, COLOR_TEXT_PRIMARY);
-        osCompatibilityPanel.addView(osCompatibilityText, matchWrap(0));
-        Button dismiss = actionButton("忽略此提示", COLOR_SURFACE_HIGH, COLOR_TEXT_PRIMARY);
-        dismiss.setMinHeight(dp(48));
+        int noticeColor = IslandRuleEditorUi.dangerColor();
+        int noticeBackground = IslandRuleEditorUi.dangerSurface(COLOR_SURFACE_HIGH);
+        osCompatibilityPanel.setBackground(roundedBg(noticeBackground, 12));
+        osCompatibilityText = text("", 14, noticeColor);
+        osCompatibilityPanel.addView(osCompatibilityText, matchWrap(dp(8)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        int dismissBackground = IslandRuleEditorUi.mixColor(noticeBackground, Color.WHITE, nightMode ? 0.10f : 0.40f);
+        Button dismiss = actionButton("忽略", dismissBackground, COLOR_TEXT_PRIMARY);
+        dismiss.setMinHeight(dp(36));
         dismiss.setOnClickListener(view -> dismissOsCompatibilityNotice());
-        osCompatibilityPanel.addView(dismiss, new LinearLayout.LayoutParams(-2, -2));
+        Button adjust = actionButton("调整", COLOR_PRIMARY, Color.WHITE);
+        adjust.setMinHeight(dp(36));
+        adjust.setOnClickListener(view -> {
+            OsCompatibilityNotice notice = osCompatibilityNotice;
+            if (notice == null || !notice.shouldShow(savedHookMode, osCompatibilityDismissed)) return;
+            selectHookMode(notice.systemVersion);
+        });
+        actions.addView(dismiss, new LinearLayout.LayoutParams(-2, -2));
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+        actions.addView(adjust, new LinearLayout.LayoutParams(-2, -2));
+        osCompatibilityPanel.addView(actions, matchWrap(0));
         root.addView(osCompatibilityPanel, matchWrap(dp(12)));
         refreshOsCompatibilityNotice();
         updateModeButtons();
@@ -1787,7 +1805,7 @@ public final class SettingsActivity extends Activity {
         iconPanel.addView(focusIconOrderContainer, matchWrap(dp(8)));
         rebuildFocusIconOrderRows();
         focusIconDragHandler = new SettingsSortRows(this, focusIconOrderContainer, this::moveFocusIcon);
-        iconPanel.addView(text("通知小图标（smallIcon）依赖应用自行适配。国内不少应用未提供适合状态栏的单色透明图标，反色后可能显示为大白块；遇到这种情况，建议选择应用图标或焦点专用图标优先。",
+        iconPanel.addView(text("通知小图标（smallIcon）依赖应用自行适配。反色后出现白块时，建议降低通知小图标优先级，或开启「自动跳过白块小图标」。",
                 13, COLOR_TEXT_SECONDARY), matchWrap(dp(8)));
         autoFallbackSmallIconSwitch = createSwitch("自动跳过白块小图标");
         iconPanel.addView(autoFallbackSmallIconSwitch, matchWrap(dp(4)));
@@ -4684,27 +4702,33 @@ public final class SettingsActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(8), 0, dp(8), 0);
         button.setFocusable(true);
-        button.setOnClickListener(view -> {
-            if (pendingHookMode == mode) return;
-            if (modeGroup != null) {
-                TransitionManager.endTransitions(modeGroup);
-                Fade fade = new Fade();
-                fade.setDuration(120L);
-                TransitionManager.beginDelayedTransition(modeGroup, fade);
-                // 换入展示选项，让 Fade 捕获过渡；pending 与保存只在此点击更新一次。
-                os3ModeButton.setOnClickListener(null);
-                os4ModeButton.setOnClickListener(null);
-                modeGroup.removeAllViews();
-                os3ModeButton = createModeButton("HyperOS 3", FocusRestoreSettings.HOOK_MODE_OS3);
-                os4ModeButton = createModeButton("HyperOS 4", FocusRestoreSettings.HOOK_MODE_OS4);
-                modeGroup.addView(os3ModeButton, new LinearLayout.LayoutParams(0, -2, 1f));
-                modeGroup.addView(os4ModeButton, new LinearLayout.LayoutParams(0, -2, 1f));
-            }
-            pendingHookMode = mode;
-            updateModeButtons();
-            markPending();
-        });
+        button.setOnClickListener(view -> selectHookMode(mode));
         return button;
+    }
+
+    private void selectHookMode(int mode) {
+        if (pendingHookMode == mode) {
+            // 保存失败时提示仍在，允许点击调整后重试写入。
+            if (savedHookMode != mode) markPending();
+            return;
+        }
+        if (modeGroup != null) {
+            TransitionManager.endTransitions(modeGroup);
+            Fade fade = new Fade();
+            fade.setDuration(120L);
+            TransitionManager.beginDelayedTransition(modeGroup, fade);
+            // 换入展示选项，让 Fade 捕获过渡。
+            os3ModeButton.setOnClickListener(null);
+            os4ModeButton.setOnClickListener(null);
+            modeGroup.removeAllViews();
+            os3ModeButton = createModeButton("HyperOS 3", FocusRestoreSettings.HOOK_MODE_OS3);
+            os4ModeButton = createModeButton("HyperOS 4", FocusRestoreSettings.HOOK_MODE_OS4);
+            modeGroup.addView(os3ModeButton, new LinearLayout.LayoutParams(0, -2, 1f));
+            modeGroup.addView(os4ModeButton, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        pendingHookMode = mode;
+        updateModeButtons();
+        markPending();
     }
 
     private void updateModeButtons() {

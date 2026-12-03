@@ -14,7 +14,7 @@ import static org.junit.Assert.*;
 /** 使用主项目已有的离线JUnit/JSON依赖运行，不给工具增加运行时或构建依赖。 */
 public class NotificationTestCasesTest {
     @Test public void samplesKeepUniqueIdsAndImmutableOrder() {
-        assertEquals(9, NotificationTestCases.ALL.size());
+        assertEquals(10, NotificationTestCases.ALL.size());
         Set<Integer> ids = new HashSet<>();
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {
             assertTrue(ids.add(spec.id));
@@ -66,6 +66,15 @@ public class NotificationTestCasesTest {
     }
     @Test public void restoredPositionIsBounded() {
         assertSame(NotificationTestCases.ALL.get(0), NotificationTestCases.at(-1));
-        assertSame(NotificationTestCases.ALL.get(8), NotificationTestCases.at(Integer.MAX_VALUE));
+        assertSame(NotificationTestCases.ALL.get(9), NotificationTestCases.at(Integer.MAX_VALUE));
+    }
+    @Test public void whiteBlockSampleProvidesATickerFallback() {
+        for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {
+            assertEquals(spec.id == 10, spec.usesWhiteBlockSmallIcon());
+        }
+        NotificationTestCases.Spec whiteBlock = NotificationTestCases.at(9);
+        assertTrue(whiteBlock.hasTickerIcon());
+        assertNotNull(whiteBlock.payload());
+        assertFalse(whiteBlock.nativeFocus);
     }
 }

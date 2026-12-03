@@ -263,16 +263,19 @@ final class IslandRuleEditorUi {
     }
 
     Button danger(int iconRes, String label, Runnable click) {
-        return tone(iconRes, label, dangerSurface(), dangerColor(), click);
+        return tone(iconRes, label, dangerSurface(activity.COLOR_SURFACE_HIGH), dangerColor(), click);
     }
 
-    private int dangerSurface() {
-        int base = activity.COLOR_SURFACE_HIGH;
-        int tint = dangerColor();
+    static int dangerSurface(int base) {
+        return mixColor(base, dangerColor(), 0.14f);
+    }
+
+    static int mixColor(int base, int tint, float amount) {
+        float remaining = 1f - amount;
         return Color.rgb(
-                Math.round(Color.red(base) * 0.86f + Color.red(tint) * 0.14f),
-                Math.round(Color.green(base) * 0.86f + Color.green(tint) * 0.14f),
-                Math.round(Color.blue(base) * 0.86f + Color.blue(tint) * 0.14f));
+                Math.round(Color.red(base) * remaining + Color.red(tint) * amount),
+                Math.round(Color.green(base) * remaining + Color.green(tint) * amount),
+                Math.round(Color.blue(base) * remaining + Color.blue(tint) * amount));
     }
 
     private Button tone(int iconRes, String label, int background, int foreground, Runnable click) {

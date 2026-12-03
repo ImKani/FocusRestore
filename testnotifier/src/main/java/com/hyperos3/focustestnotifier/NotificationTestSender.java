@@ -43,7 +43,8 @@ final class NotificationTestSender {
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_notification_test_small)
+                .setSmallIcon(spec.usesWhiteBlockSmallIcon()
+                        ? R.drawable.ic_notification_test_white_block : R.drawable.ic_notification_test_small)
                 .setContentTitle("FocusRestore · " + spec.label)
                 .setContentText(spec.nativeFocus ? spec.left : "手动测试通知，点击返回设置")
                 .setContentIntent(open).setAutoCancel(true).setWhen(System.currentTimeMillis());
@@ -64,7 +65,7 @@ final class NotificationTestSender {
                 extras.putString("miui.focus.param", spec.payload());
             }
             Bundle pictures = new Bundle();
-            if (spec.icons == NotificationTestCases.TICKER) {
+            if (spec.hasTickerIcon()) {
                 pictures.putParcelable("miui.focus.pic_test_ticker",
                         Icon.createWithResource(context, R.drawable.ic_notification_test_ticker));
                 extras.putString("miui.focus.pic_ticker", "miui.focus.pic_test_ticker");
