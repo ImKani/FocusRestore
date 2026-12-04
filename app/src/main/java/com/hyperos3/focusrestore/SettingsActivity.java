@@ -122,7 +122,7 @@ public final class SettingsActivity extends Activity {
 
     private static final Object STORE_WRITE_LOCK = new Object();
     private FocusRestoreSettings legacyMigration;
-    private android.app.AlertDialog legacyMigrationDialog;
+    private Dialog legacyMigrationDialog;
     private static long lastAllocatedGeneration;
 
     private SharedPreferences preferences;
@@ -609,36 +609,85 @@ public final class SettingsActivity extends Activity {
     }
 
     private void confirmLegacySettingsMigration() {
-        if (legacyMigration == null || legacyMigrationDialog != null) return;
+        if (destroyed || isFinishing() || !backupUiResumed
+                || legacyMigration == null || legacyMigrationDialog != null) return;
         final FocusRestoreSettings incoming = legacyMigration;
         final long expectedGeneration = settingsGeneration;
         final long expectedPersisted = persistedGeneration();
-        legacyMigrationDialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("迁移 FocusRestore 旧版设置")
-                .setMessage("找到旧版保存的设置。恢复旧设置会替换当前设置，已保存的规则会保留。")
-                .setNegativeButton("稍后处理", null)
-                .setNeutralButton("保留当前设置", (dialog, which) -> {
-                    synchronized (STORE_WRITE_LOCK) {
-                        if (legacyMigration == incoming) removeLegacySnapshot();
-                    }
-                })
-                .setPositiveButton("恢复旧设置", (dialog, which) -> {
-                    boolean applied;
-                    synchronized (STORE_WRITE_LOCK) {
-                        // 对话框打开期间，已排队的 UI 保存或恢复也可能推进代次。
-                        if (legacyMigration != incoming || settingsGeneration != expectedGeneration
-                                || persistedGeneration() != expectedPersisted) {
-                            showFeedback("设置已有变化，请重新确认迁移");
-                            getWindow().getDecorView().post(this::confirmLegacySettingsMigration);
-                            return;
-                        }
-                        applied = applyLegacySettingsLocked();
-                    }
-                    if (applied) recreate();
-                    else showFeedback("旧设置保存未完成，下次打开时可重试");
-                }).create();
-        legacyMigrationDialog.setOnDismissListener(dialog -> legacyMigrationDialog = null);
-        legacyMigrationDialog.show();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(createLegacyMigrationDialogView(dialog, incoming, expectedGeneration, expectedPersisted));
+        legacyMigrationDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (legacyMigrationDialog == dialog) legacyMigrationDialog = null;
+        });
+        Window window = dialog.getWindow();
+        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.show();
+        if (window != null) {
+            window.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private View createLegacyMigrationDialogView(Dialog dialog, FocusRestoreSettings incoming,
+            long expectedGeneration, long expectedPersisted) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(roundedBg(COLOR_SURFACE_HIGH, 12));
+        panel.setForceDarkAllowed(false);
+        panel.setPadding(dp(20), dp(18), dp(16), dp(16));
+
+        TextView title = text("迁移 FocusRestore 旧版设置", 18, COLOR_TEXT_PRIMARY);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        panel.addView(title, matchWrap(dp(8)));
+        TextView message = text("恢复旧设置会替换当前设置，已保存的规则会保留。永久忽略会保留当前设置并丢弃这份旧版快照。",
+                14, COLOR_TEXT_SECONDARY);
+        message.setLineSpacing(0f, 1.15f);
+        panel.addView(message, matchWrap(dp(12)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        Button ignore = actionButton("永久忽略", Color.TRANSPARENT, IslandRuleEditorUi.dangerColor());
+        ignore.setPaddingRelative(dp(4), 0, dp(4), 0);
+        ignore.setOnClickListener(view -> {
+            dialog.dismiss();
+            synchronized (STORE_WRITE_LOCK) {
+                if (legacyMigration == incoming) removeLegacySnapshot();
+            }
+        });
+        actions.addView(ignore, new LinearLayout.LayoutParams(-2, -2));
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+        Button later = actionButton("稍后处理", Color.TRANSPARENT, COLOR_TEXT_SECONDARY);
+        later.setPaddingRelative(dp(4), 0, dp(4), 0);
+        later.setOnClickListener(view -> dialog.dismiss());
+        actions.addView(later, new LinearLayout.LayoutParams(-2, -2));
+        Button restore = actionButton("恢复旧设置", COLOR_PRIMARY, Color.WHITE);
+        restore.setPaddingRelative(dp(8), 0, dp(8), 0);
+        restore.setOnClickListener(view -> {
+            dialog.dismiss();
+            boolean applied;
+            synchronized (STORE_WRITE_LOCK) {
+                // 对话框打开期间，已排队的 UI 保存或恢复也可能推进代次。
+                if (legacyMigration != incoming || settingsGeneration != expectedGeneration
+                        || persistedGeneration() != expectedPersisted) {
+                    showFeedback("设置已有变化，请重新确认迁移");
+                    getWindow().getDecorView().post(this::confirmLegacySettingsMigration);
+                    return;
+                }
+                applied = applyLegacySettingsLocked();
+            }
+            if (applied) recreate();
+            else showFeedback("旧设置保存未完成，下次打开时可重试");
+        });
+        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(-2, -2);
+        restoreParams.setMarginStart(dp(8));
+        actions.addView(restore, restoreParams);
+        panel.addView(actions, matchWrap(0));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        return scroll;
     }
 
     private boolean applyLegacySettingsLocked() {
@@ -1472,8 +1521,9 @@ public final class SettingsActivity extends Activity {
         refreshLoadedStatus();
 
         osCompatibilityPanel = panel();
-        int noticeColor = IslandRuleEditorUi.dangerColor();
-        int noticeBackground = IslandRuleEditorUi.dangerSurface(COLOR_SURFACE_HIGH);
+        int noticeColor = nightMode ? IslandRuleEditorUi.dangerColor() : COLOR_PRIMARY;
+        int noticeBackground = nightMode ? IslandRuleEditorUi.dangerSurface(COLOR_SURFACE_HIGH)
+                : IslandRuleEditorUi.mixColor(COLOR_SURFACE_HIGH, noticeColor, 0.14f);
         osCompatibilityPanel.setBackground(roundedBg(noticeBackground, 12));
         osCompatibilityText = text("", 14, noticeColor);
         osCompatibilityPanel.addView(osCompatibilityText, matchWrap(dp(8)));
