@@ -357,6 +357,7 @@ public final class SettingsActivity extends Activity {
     private LinearLayout focusDividerOptionsPanel;
     private Switch tintIslandIconSwitch;
     private Switch autoFallbackSmallIconSwitch;
+    private Switch skipUnadaptedColorSmallIconSwitch;
     private static final String[] ICON_TYPE_LABELS = {"应用图标", "焦点专用图标", "通知小图标", "超级岛解析图标"};
     private LinearLayout focusIconOrderContainer;
     private SettingsSortRows focusIconDragHandler;
@@ -415,7 +416,8 @@ public final class SettingsActivity extends Activity {
     private boolean pendingManual, pendingCompatRetry, pendingMarqueeBounce, pendingIslandCompat,
             pendingIslandRichText, pendingDisableIslandProperty, pendingDisableIslandFeatureCache, pendingAllowFocusClick,
             pendingHideNotificationIcons, pendingShowFocusDivider,
-            pendingTintIslandIcon, pendingAutoFallbackSmallIcon, pendingUseSmallIconFallback,
+            pendingTintIslandIcon, pendingAutoFallbackSmallIcon, pendingSkipUnadaptedColorSmallIcon,
+            pendingUseSmallIconFallback,
             pendingNotificationRowClickFallback, pendingIndependentFocusBanner,
             pendingLongPressNotificationRowClick, pendingFocusSwipeEnabled, pendingCustomTouchWidth,
             pendingShowDesktopIcon, pendingUseLegacyLogo;
@@ -1022,6 +1024,7 @@ public final class SettingsActivity extends Activity {
         searchTarget("iconOrder", focusIconOrderContainer);
         searchTarget("iconTint", tintIslandIconSwitch);
         searchTarget("autoFallbackSmallIcon", autoFallbackSmallIconSwitch);
+        searchTarget("skipUnadaptedColorSmallIcon", skipUnadaptedColorSmallIconSwitch);
         searchTarget("deviceTint", tintDeviceIconSwitch);
         searchTarget("iconSize", focusIconSizeSeekBar);
         searchTarget("iconGap", focusIconTextGapSeekBar);
@@ -1244,6 +1247,7 @@ public final class SettingsActivity extends Activity {
         focusDividerOptionsPanel = null;
         tintIslandIconSwitch = null;
         autoFallbackSmallIconSwitch = null;
+        skipUnadaptedColorSmallIconSwitch = null;
         if (focusIconDragHandler != null) focusIconDragHandler.unbind();
         focusIconDragHandler = null;
         focusIconOrderContainer = null;
@@ -1805,11 +1809,14 @@ public final class SettingsActivity extends Activity {
         iconPanel.addView(focusIconOrderContainer, matchWrap(dp(8)));
         rebuildFocusIconOrderRows();
         focusIconDragHandler = new SettingsSortRows(this, focusIconOrderContainer, this::moveFocusIcon);
-        iconPanel.addView(text("通知小图标（smallIcon）依赖应用自行适配。反色后出现白块时，建议降低通知小图标优先级，或开启「自动跳过白块小图标」。",
+        iconPanel.addView(text("以下两个开关仅处理通知小图标（smallIcon）。如果显示为白块，可降低通知小图标的优先级，或开启对应的跳过选项。",
                 13, COLOR_TEXT_SECONDARY), matchWrap(dp(8)));
-        autoFallbackSmallIconSwitch = createSwitch("自动跳过白块小图标");
+        autoFallbackSmallIconSwitch = createSwitch("自动跳过呈白块的通知小图标");
         iconPanel.addView(autoFallbackSmallIconSwitch, matchWrap(dp(4)));
-        addSettingSummary(iconPanel, "识别到纯白实心方块时，按上方顺序尝试下一个可用图标。");
+        addSettingSummary(iconPanel, "通知小图标原图为纯白实心块，或反色后只剩实心轮廓时，按上方顺序尝试下一个可用图标。识别出的彩色图案由下方开关处理。");
+        skipUnadaptedColorSmallIconSwitch = createSwitch("跳过未适配的彩色通知小图标");
+        iconPanel.addView(skipUnadaptedColorSmallIconSwitch, matchWrap(dp(4)));
+        addSettingSummary(iconPanel, "如果反色会让通知小图标丢失彩色图案，关闭时保留原色，开启时按上方顺序尝试下一个可用图标。");
         tintIslandIconSwitch = createSwitch("超级岛解析图标与通知小图标跟随状态栏反色");
         addSettingDivider(iconPanel);
         addSettingSubheading(iconPanel, "图标颜色");
@@ -2073,6 +2080,7 @@ public final class SettingsActivity extends Activity {
         syncIslandTextModeField();
         tintIslandIconSwitch.setChecked(pendingTintIslandIcon);
         autoFallbackSmallIconSwitch.setChecked(pendingAutoFallbackSmallIcon);
+        skipUnadaptedColorSmallIconSwitch.setChecked(pendingSkipUnadaptedColorSmallIcon);
         tintDeviceIconSwitch.setChecked(pendingTintDeviceIcon);
         allowFocusClickSwitch.setChecked(pendingAllowFocusClick);
         notificationRowClickFallbackSwitch.setChecked(pendingNotificationRowClickFallback);
@@ -2709,6 +2717,7 @@ public final class SettingsActivity extends Activity {
 
         outState.putBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
         outState.putBoolean("m3.autoFallbackSmallIcon", pendingAutoFallbackSmallIcon);
+        outState.putBoolean("m3.skipUnadaptedColorSmallIcon", pendingSkipUnadaptedColorSmallIcon);
         outState.putBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
         outState.putBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         outState.putBoolean("m3.useSmallIconFallback", pendingUseSmallIconFallback);
@@ -2827,6 +2836,8 @@ public final class SettingsActivity extends Activity {
         pendingTintDeviceIcon = state.getBoolean("m3.tintDeviceIcon", pendingTintDeviceIcon);
         pendingTintIslandIcon = state.getBoolean("m3.tintIslandIcon", pendingTintIslandIcon);
         pendingAutoFallbackSmallIcon = state.getBoolean("m3.autoFallbackSmallIcon", pendingAutoFallbackSmallIcon);
+        pendingSkipUnadaptedColorSmallIcon = state.getBoolean("m3.skipUnadaptedColorSmallIcon",
+                pendingSkipUnadaptedColorSmallIcon);
         pendingShowDesktopIcon = state.getBoolean("m3.showDesktopIcon", pendingShowDesktopIcon);
         pendingUseLegacyLogo = state.getBoolean("m3.useLegacyLogo", pendingUseLegacyLogo);
         pendingUseSmallIconFallback = state.getBoolean("m3.useSmallIconFallback",
@@ -2976,6 +2987,12 @@ public final class SettingsActivity extends Activity {
             pendingAutoFallbackSmallIcon = checked;
             markPending();
         });
+        if (skipUnadaptedColorSmallIconSwitch != null) {
+            skipUnadaptedColorSmallIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+                pendingSkipUnadaptedColorSmallIcon = checked;
+                markPending();
+            });
+        }
         if (tintDeviceIconSwitch != null) tintDeviceIconSwitch.setOnCheckedChangeListener((b, c) -> {
             pendingTintDeviceIcon = c;
             markPending();
@@ -4159,6 +4176,7 @@ public final class SettingsActivity extends Activity {
 
         pendingTintIslandIcon = settings.tintIslandIcon;
         pendingAutoFallbackSmallIcon = settings.autoFallbackSmallIcon;
+        pendingSkipUnadaptedColorSmallIcon = settings.skipUnadaptedColorSmallIcon;
         pendingUseSmallIconFallback = settings.useSmallIconFallback;
         pendingFocusIconPriority = settings.focusIconPriority;
         pendingTintDeviceIcon = settings.tintDeviceIcon;
@@ -4223,6 +4241,7 @@ public final class SettingsActivity extends Activity {
                 .focusDividerStyle(pendingFocusDividerStyle)
                 .tintIslandIcon(pendingTintIslandIcon)
                 .autoFallbackSmallIcon(pendingAutoFallbackSmallIcon)
+                .skipUnadaptedColorSmallIcon(pendingSkipUnadaptedColorSmallIcon)
                 .useSmallIconFallback(pendingUseSmallIconFallback)
                 .focusIconPriority(pendingFocusIconPriority)
                 .tintDeviceIcon(pendingTintDeviceIcon)

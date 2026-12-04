@@ -11,10 +11,15 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.Animatable;
 import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.VectorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableContainer;
+import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.Icon;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.TransitionDrawable;
 
 /** 等比绘制图标，岛图标保留安全边距；单色岛图随前景着色，多色岛图保留原色。 */
 final class FocusIconStyler {
@@ -75,30 +80,85 @@ final class FocusIconStyler {
                 Math.round(sizeDp * context.getResources().getDisplayMetrics().density));
     }
 
-    static boolean isSolidWhiteSmallIcon(Context context, Icon source) {
+    static final class SmallIconSample {
+        final Bitmap bitmap;
+        final String sourceDiagnostic;
+        final boolean squareSource;
+
+        SmallIconSample(Bitmap bitmap, String sourceDiagnostic, boolean squareSource) {
+            this.bitmap = bitmap;
+            this.sourceDiagnostic = sourceDiagnostic;
+            this.squareSource = squareSource;
+        }
+
+        FocusIconPixels.SmallIconAnalysis analyze() {
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            return FocusIconPixels.analyzeSmallIcon(readPixels(), width, height);
+        }
+
+        int[] readPixels() {
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            return pixels;
+        }
+    }
+
+    static SmallIconSample renderSmallIcon(Context context, Icon source, int renderSize) {
         Drawable drawable = source.loadDrawable(context);
-        if (!(drawable instanceof BitmapDrawable) && !(drawable instanceof VectorDrawable)) return false;
+        if (drawable == null) return new SmallIconSample(null, "sampleStatus=drawable-unavailable", false);
+        String drawableType = "drawable=" + drawable.getClass().getSimpleName();
+        if (!hasStableSmallIconFrame(drawable, 0)) {
+            return new SmallIconSample(null, drawableType + " sampleStatus=unstable-drawable", false);
+        }
         int width = drawable.getIntrinsicWidth();
         int height = drawable.getIntrinsicHeight();
         if (drawable instanceof BitmapDrawable) {
             Bitmap original = ((BitmapDrawable) drawable).getBitmap();
-            if (original == null || original.isRecycled()) return false;
+            if (original == null || original.isRecycled()) {
+                return new SmallIconSample(null, drawableType + " sampleStatus=bitmap-unavailable", false);
+            }
             // 保留位图原始采样分辨率，避免缩小后丢掉透明边缘或细节。
             width = original.getWidth();
             height = original.getHeight();
         }
-        if (width <= 0 || width != height || width > 256) return false;
-        Bitmap sample = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        // 大图等比采样，无固有尺寸的素材沿用实际渲染的方形边界。
+        int[] size = FocusIconPixels.smallIconSampleSize(width, height, renderSize);
+        Bitmap sample = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
         try {
             sample.setDensity(Bitmap.DENSITY_NONE);
-            drawable.setBounds(0, 0, width, height);
+            drawable.setBounds(0, 0, size[0], size[1]);
             drawable.draw(new Canvas(sample));
-            int[] pixels = new int[width * height];
-            sample.getPixels(pixels, 0, width, 0, 0, width, height);
-            return FocusIconPixels.isSolidWhite(pixels);
-        } finally {
+            boolean noIntrinsicSize = width <= 0 || height <= 0;
+            String sampleMode = noIntrinsicSize ? "render-bounds"
+                    : width == size[0] && height == size[1] ? "intrinsic" : "scaled";
+            return new SmallIconSample(sample, drawableType + " sourceSize=" + width + "x" + height
+                    + " sampleMode=" + sampleMode, noIntrinsicSize || width == height);
+        } catch (RuntimeException failure) {
             sample.recycle();
+            throw failure;
         }
+    }
+
+    private static boolean hasStableSmallIconFrame(Drawable drawable, int depth) {
+        if (drawable == null || depth >= 12 || drawable instanceof Animatable
+                || drawable instanceof RippleDrawable || drawable instanceof TransitionDrawable) return false;
+        // 包裹层本身可能是静态的，仍需检查它实际绘制的子图层。
+        if (drawable instanceof LayerDrawable) {
+            LayerDrawable layers = (LayerDrawable) drawable;
+            for (int index = 0; index < layers.getNumberOfLayers(); index++) {
+                if (!hasStableSmallIconFrame(layers.getDrawable(index), depth + 1)) return false;
+            }
+        }
+        if (drawable instanceof DrawableWrapper) {
+            return hasStableSmallIconFrame(((DrawableWrapper) drawable).getDrawable(), depth + 1);
+        }
+        if (drawable instanceof DrawableContainer) {
+            return hasStableSmallIconFrame(drawable.getCurrent(), depth + 1);
+        }
+        return true;
     }
 
     static Result loadAtSize(Context context, Icon source, boolean islandIcon,

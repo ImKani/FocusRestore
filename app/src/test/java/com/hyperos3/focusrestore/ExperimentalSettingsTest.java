@@ -145,6 +145,16 @@ public class ExperimentalSettingsTest {
     }
 
     @Test
+    public void colorFallbackUsesItsOwnPreferenceAndDefaultsOff() {
+        SharedPreferences store = memoryPreferences(new HashMap<>());
+        assertFalse(FocusRestoreSettings.fromPreferences(store).skipUnadaptedColorSmallIcon);
+        FocusRestoreSettings.edit().skipUnadaptedColorSmallIcon(true).build().save(store);
+        FocusRestoreSettings saved = FocusRestoreSettings.fromPreferences(store);
+        assertTrue(saved.skipUnadaptedColorSmallIcon);
+        assertFalse(saved.autoFallbackSmallIcon);
+    }
+
+    @Test
     public void smallIconSizesRoundTripThroughPreferencesBackupAndProvider() throws Exception {
         SharedPreferences store = memoryPreferences(new HashMap<>());
         for (int size = 1; size < 8; size++) {

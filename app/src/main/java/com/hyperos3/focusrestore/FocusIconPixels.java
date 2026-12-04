@@ -9,10 +9,101 @@ package com.hyperos3.focusrestore;
 
 /** 与 Android 无关的图标像素与等比尺寸规则。 */
 final class FocusIconPixels {
-    static boolean isSolidWhite(int[] pixels) {
-        if (pixels.length == 0) return false;
-        for (int pixel : pixels) if (pixel != 0xffffffff) return false;
-        return true;
+    static final int MAX_SMALL_ICON_SAMPLE_SIZE = 256;
+
+    enum SmallIconDecision {
+        KEEP(false, false),
+        KEEP_ORIGINAL_COLOR(true, false),
+        DEFER_COLOR(true, true),
+        DEFER_WHITE_BLOCK(false, true);
+
+        final boolean preserveColor;
+        final boolean deferred;
+
+        SmallIconDecision(boolean preserveColor, boolean deferred) {
+            this.preserveColor = preserveColor;
+            this.deferred = deferred;
+        }
+    }
+
+    static SmallIconDecision smallIconDecision(int[] pixels, int size, SmallIconAnalysis shape,
+                                               boolean tint, boolean skipWhiteBlock, boolean skipColor) {
+        // 仅在反色会抹掉高覆盖率方形内部细节时，复用超级岛的主色分类。
+        // 保留透明蒙版的普通小图标继续跟随状态栏反色。
+        if ((tint || skipColor) && shape.isSolidBlock(true)
+                && shape.chromatic * 10L >= shape.opaque
+                && !analyze(pixels, size, new int[]{0, 0, size, size}).monochrome) {
+            return skipColor ? SmallIconDecision.DEFER_COLOR : SmallIconDecision.KEEP_ORIGINAL_COLOR;
+        }
+        if (skipWhiteBlock && shape.isSolidBlock(tint)) return SmallIconDecision.DEFER_WHITE_BLOCK;
+        return SmallIconDecision.KEEP;
+    }
+
+    static int[] smallIconSampleSize(int width, int height, int renderSize) {
+        if (width <= 0 || height <= 0) {
+            int size = Math.max(1, Math.min(MAX_SMALL_ICON_SAMPLE_SIZE, renderSize));
+            return new int[]{size, size};
+        }
+        if (Math.max(width, height) <= MAX_SMALL_ICON_SAMPLE_SIZE) return new int[]{width, height};
+        int[] fitted = bounds(MAX_SMALL_ICON_SAMPLE_SIZE, 0, width, height);
+        return new int[]{fitted[2] - fitted[0], fitted[3] - fitted[1]};
+    }
+
+    static SmallIconAnalysis analyzeSmallIcon(int[] pixels, int width, int height) {
+        int opaque = 0;
+        int white = 0;
+        int chromatic = 0;
+        int nonOpaqueInsideCircle = 0;
+        boolean square = width > 0 && width == height && (long) width * height == pixels.length;
+        long diameterSquared = (long) width * width;
+        for (int index = 0; index < pixels.length; index++) {
+            int pixel = pixels[index];
+            if ((pixel >>> 24) == 255) {
+                opaque++;
+                int red = (pixel >>> 16) & 255;
+                int green = (pixel >>> 8) & 255;
+                int blue = pixel & 255;
+                // 小幅色偏或纯灰阶内部细节沿用原实心块选项。
+                if (Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue)) >= 24) {
+                    chromatic++;
+                }
+            } else if (square) {
+                // 以像素中心计算内接圆，保留有孔洞或透明描边的通知蒙版。
+                long x = 2L * (index % width) + 1 - width;
+                long y = 2L * (index / width) + 1 - width;
+                if (x * x + y * y <= diameterSquared) nonOpaqueInsideCircle++;
+            }
+            if (pixel == 0xffffffff) white++;
+        }
+        return new SmallIconAnalysis(width, height, pixels.length, opaque, white, chromatic, nonOpaqueInsideCircle);
+    }
+
+    static final class SmallIconAnalysis {
+        final int width, height, total, opaque, white, chromatic, nonOpaqueInsideCircle;
+
+        SmallIconAnalysis(int width, int height, int total, int opaque, int white,
+                          int chromatic, int nonOpaqueInsideCircle) {
+            this.width = width;
+            this.height = height;
+            this.total = total;
+            this.opaque = opaque;
+            this.white = white;
+            this.chromatic = chromatic;
+            this.nonOpaqueInsideCircle = nonOpaqueInsideCircle;
+        }
+
+        boolean isSolidBlock(boolean tint) {
+            if (width <= 0 || width != height || (long) width * height != total) return false;
+            if (!tint) return white == total;
+            // 实测圆角应用图标的透明度集中在四角，着色后内部颜色全部消失。
+            // 用高覆盖率排除圆形图标，并要求内接圆无透明细节。
+            return opaque * 10L >= total * 9L && nonOpaqueInsideCircle == 0;
+        }
+
+        String diagnostic() {
+            return "size=" + width + "x" + height + " opaque=" + opaque + "/" + total + " white=" + white
+                    + " chromatic=" + chromatic + " nonOpaqueInsideCircle=" + nonOpaqueInsideCircle;
+        }
     }
 
     private FocusIconPixels() { }

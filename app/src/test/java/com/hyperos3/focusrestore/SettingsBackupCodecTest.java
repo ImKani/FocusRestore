@@ -33,6 +33,16 @@ public class SettingsBackupCodecTest {
                 .autoFallbackSmallIcon);
         assertFalse(decodeGroups("{\"icons\":{}}").autoFallbackSmallIcon);
     }
+
+    @Test
+    public void colorFallbackRoundTripsAndOldWhiteBlockSettingDoesNotEnableIt() throws Exception {
+        FocusRestoreSettings enabled = FocusRestoreSettings.edit().skipUnadaptedColorSmallIcon(true).build();
+        FocusRestoreSettings restored = SettingsBackupCodec.read(
+                new ByteArrayInputStream(SettingsBackupCodec.encode(enabled)));
+        assertTrue(restored.skipUnadaptedColorSmallIcon);
+        assertFalse(restored.autoFallbackSmallIcon);
+        assertFalse(decodeGroups("{\"icons\":{\"auto_fallback_small_icon\":true}}").skipUnadaptedColorSmallIcon);
+    }
     @Test
     public void allUserFieldsRoundTripWithNonDefaultValues() throws Exception {
         FocusRestoreSettings original = allSettings(false);
@@ -117,7 +127,7 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(52, fields);
+        assertEquals(53, fields);
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
                 "focus_divider_start_dp", "focus_divider_end_dp"}) {
@@ -668,7 +678,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 54, count);
+        assertEquals("current user snapshot field count", 55, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

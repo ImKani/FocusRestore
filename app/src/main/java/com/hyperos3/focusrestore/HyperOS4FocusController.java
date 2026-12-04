@@ -102,13 +102,14 @@ final class HyperOS4FocusController {
         final boolean islandIconDark;
         final int priority;
         final int kind;
+        final String iconCaptureSample;
         long updateSequence;
 
         DisplayItem(Object notificationEntry, String key, String packageName, String text, String source,
                     RemoteViews remoteViews, RemoteViews remoteViewsNight,
                     PendingIntent contentIntent, Icon icon, Icon iconDark,
                     boolean tintIcon, boolean tintIconDark,
-                    boolean islandIcon, boolean islandIconDark, int priority, int kind) {
+                    boolean islandIcon, boolean islandIconDark, int priority, int kind, String iconCaptureSample) {
             this.notificationEntry = notificationEntry;
             this.postTime = notificationStamp(notificationEntry);
             this.key = key;
@@ -128,6 +129,7 @@ final class HyperOS4FocusController {
             this.islandIconDark = islandIconDark;
             this.priority = priority;
             this.kind = kind;
+            this.iconCaptureSample = iconCaptureSample;
         }
 
         boolean hasContent() {
@@ -1384,11 +1386,18 @@ final class HyperOS4FocusController {
                     logger.log("OS4 focus icon attached key=" + item.key
                             + " tintRequested=" + tintCurrentIcon + " tintApplied=" + iconResult.tintApplied
                             + " island=" + currentIslandIcon + " sizePx=" + currentIconSizePx);
+                    if (item.iconCaptureSample != null) {
+                        logger.log("DIAG small-icon sample=" + item.iconCaptureSample
+                                + " stage=os4-render tintApplied=" + iconResult.tintApplied);
+                    }
                 } catch (Throwable throwable) {
                     iconView = null;
                     tintCurrentIcon = false;
                     logger.error("OS4 load focus icon key=" + item.key, throwable);
                 }
+            }
+            if (item.iconCaptureSample != null && !(nextContent instanceof TextView)) {
+                logger.log("DIAG small-icon sample=" + item.iconCaptureSample + " stage=os4-remote-views");
             }
             content = nextContent;
             LayoutParams params = new LayoutParams(

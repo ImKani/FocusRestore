@@ -177,6 +177,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     /** 长按成立后同一次手势内的短按抑制；只有 OS3 提示视图需要，见 hookOS3TouchEntry。 */
     private final FocusShortPressSuppression suppression = new FocusShortPressSuppression();
     private Handler mainHandler;
+    private SmallIconCapture smallIconCapture;
     private RomFocusVisibility visibilityPolicy;
     private final android.os.IBinder loadedProcessToken = new android.os.Binder();
     private volatile long appliedSettingsGeneration;
@@ -980,6 +981,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                                 systemUiContext = applicationContext != null
                                         ? applicationContext : attachedContext;
                                 mainHandler = new Handler(attachedContext.getMainLooper());
+                                if (BuildConfig.DEBUG && smallIconCapture == null) {
+                                    smallIconCapture = new SmallIconCapture(systemUiContext, mainHandler);
+                                }
                                 log("SystemUI attach context available class="
                                         + systemUiContext.getClass().getName()
                                         + " applicationContext=" + (applicationContext != null)
@@ -3637,13 +3641,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             boolean islandConversionChanged;
             boolean richTextChanged;
             boolean advancedMaterialChanged;
-            boolean iconFallbackChanged;
+            boolean iconSelectionChanged;
             boolean hideTimeChanged;
             synchronized (this) {
                 if (generation != settingsReadGeneration) return false;
                 swipeChanged = currentSettings.focusSwipeEnabled != next.focusSwipeEnabled;
                 appearanceChanged = !sameFocusAppearance(currentSettings, next);
-                iconFallbackChanged = currentSettings.autoFallbackSmallIcon != next.autoFallbackSmallIcon;
+                iconSelectionChanged = !sameFocusIconSelection(currentSettings, next);
                 islandConversionChanged = currentSettings.islandCompat != next.islandCompat
                         || currentSettings.islandTextMode != next.islandTextMode
                         || !TextUtils.equals(currentSettings.generalSeparator, next.generalSeparator)
@@ -3730,15 +3734,20 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     }
                 });
             }
+            if (iconSelectionChanged && modeHooksInstalled && mainHandler != null
+                    && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4) {
+                mainHandler.post(() -> {
+                    if (os4Controller != null && sameFocusIconSelection(currentSettings, next)) {
+                        os4Controller.refreshCurrentItems("focus-icon-settings");
+                    }
+                });
+            }
             if (appearanceChanged && modeHooksInstalled && mainHandler != null) {
                 mainHandler.post(() -> {
                     // 后台读取结果可能已被下一代设置替代；不让旧尺寸覆盖新设置。
                     if (!sameFocusAppearance(currentSettings, next)) return;
                     if (installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4) {
-                        if (os4Controller != null) {
-                            if (iconFallbackChanged) os4Controller.refreshCurrentItems("small-icon-fallback");
-                            os4Controller.onAppearanceSettingChanged();
-                        }
+                        if (os4Controller != null) os4Controller.onAppearanceSettingChanged();
                     } else {
                         for (View prompt : promptViewsSnapshot()) {
                             if (!prompt.isAttachedToWindow()) continue;
@@ -3776,8 +3785,15 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         }
     }
 
-    private static boolean sameFocusAppearance(HookSettings first, HookSettings second) {
+    private static boolean sameFocusIconSelection(HookSettings first, HookSettings second) {
         return first.autoFallbackSmallIcon == second.autoFallbackSmallIcon
+                && first.skipUnadaptedColorSmallIcon == second.skipUnadaptedColorSmallIcon
+                && first.focusIconPriority == second.focusIconPriority
+                && first.tintIslandIcon == second.tintIslandIcon;
+    }
+
+    private static boolean sameFocusAppearance(HookSettings first, HookSettings second) {
+        return sameFocusIconSelection(first, second)
                 && first.focusIconSizeDp == second.focusIconSizeDp
                 && first.adaptiveFocusWidth == second.adaptiveFocusWidth
                 && first.focusIconTextGapDp == second.focusIconTextGapDp
@@ -6102,6 +6118,10 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 + " tintRequested=" + light.tint + "/" + dark.tint
                 + " tintApplied=" + styledLight.tintApplied + "/" + styledDark.tintApplied
                 + " nativeIconOnly=" + state.nativeIconOnly);
+        if (light.captureSample != null) {
+            debug("small-icon sample=" + light.captureSample + " stage=os3-render tintApplied="
+                    + styledLight.tintApplied + "/" + styledDark.tintApplied);
+        }
         return true;
     }
 
@@ -6502,6 +6522,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     currentSettings.tintDeviceIcon, false, "deviceSmallIcon");
         }
         HookSettings settings = currentSettings;
+        SmallIconCapture capture = smallIconCapture;
+        SmallIconCapture.Selection observation = capture == null ? null
+                : capture.forNotification(sbn, packageName, notification, settings);
         SelectedFocusIcon selected = FocusIconPriority.select(settings.focusIconPriority, allowFallback, source -> {
             if (source == FocusIconPriority.ISLAND) return parsedIslandIcon(notification, islandParam, packageName);
             if (source == FocusIconPriority.APP) {
@@ -6509,7 +6532,25 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             }
             if (source == FocusIconPriority.FOCUS) return tickerFocusIcon(notification, islandParam, false, false);
             return usableFocusIcon(notification.getSmallIcon(), settings.tintIslandIcon, false, "notificationSmallIcon");
-        }, candidate -> settings.autoFallbackSmallIcon && isUnadaptedSmallIcon(candidate.icon, sbn, packageName));
+        }, candidate -> {
+            boolean examine = candidate.tint || settings.autoFallbackSmallIcon || settings.skipUnadaptedColorSmallIcon;
+            FocusIconPixels.SmallIconDecision decision = examine
+                    ? classifySmallIcon(candidate, sbn, packageName, settings)
+                    : FocusIconPixels.SmallIconDecision.KEEP;
+            if (decision.preserveColor) candidate.tint = false;
+            if (observation != null) {
+                observation.examined = examine;
+                observation.decision = decision;
+            }
+            return decision.deferred;
+        });
+        if (observation != null) {
+            String source = selected == null ? "none" : selected.source;
+            if (source.startsWith("ticker")) source = "focusTicker";
+            else if (selected != null && selected.islandIcon) source = "islandIcon";
+            String sample = capture.record(observation, source, settings);
+            if (selected != null) selected.captureSample = sample;
+        }
         if (selected != null) return selected;
         logFocusIconResolution(notification.extras == null ? null
                 : notification.extras.getBundle("miui.focus.pics"), islandParam, packageName, false);
@@ -6524,23 +6565,48 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         return dark == null ? light : dark;
     }
 
-    private boolean isUnadaptedSmallIcon(Icon icon, StatusBarNotification sbn, String packageName) {
+    private FocusIconPixels.SmallIconDecision classifySmallIcon(SelectedFocusIcon candidate,
+            StatusBarNotification sbn, String packageName, HookSettings settings) {
         Context context = systemUiContext;
         if (context == null || sbn == null || !sbn.getPackageName().equals(packageName)
                 || !android.os.Process.myUserHandle().equals(sbn.getUser())
-                || "android".equals(packageName) || SYSTEM_UI.equals(packageName)) return false;
+                || "android".equals(packageName) || SYSTEM_UI.equals(packageName)) {
+            return FocusIconPixels.SmallIconDecision.KEEP;
+        }
+        Bitmap bitmap = null;
         try {
+            Icon icon = candidate.icon;
             int type = icon.getType();
             if (type != Icon.TYPE_BITMAP && (type != Icon.TYPE_RESOURCE
-                    || icon.getResId() == 0 || !packageName.equals(icon.getResPackage()))) return false;
-            boolean solidWhite = FocusIconStyler.isSolidWhiteSmallIcon(context, icon);
-            if (solidWhite && BuildConfig.DEBUG && firstDiagnosis("small-icon-white|" + packageName + "|" + type)) {
-                debug("small-icon fallback eligible package=" + packageName + " type=" + type);
+                    || icon.getResId() == 0 || !packageName.equals(icon.getResPackage()))) {
+                return FocusIconPixels.SmallIconDecision.KEEP;
             }
-            return solidWhite;
+            FocusIconStyler.SmallIconSample sample = FocusIconStyler.renderSmallIcon(context, icon,
+                    FocusIconStyler.statusBarSizePx(context, settings.focusIconSizeDp));
+            bitmap = sample.bitmap;
+            FocusIconPixels.SmallIconAnalysis shape = null;
+            FocusIconPixels.SmallIconDecision decision = FocusIconPixels.SmallIconDecision.KEEP;
+            if (bitmap != null && sample.squareSource) {
+                int[] pixels = sample.readPixels();
+                int size = bitmap.getWidth();
+                shape = FocusIconPixels.analyzeSmallIcon(pixels, size, bitmap.getHeight());
+                decision = FocusIconPixels.smallIconDecision(pixels, size, shape, candidate.tint,
+                        settings.autoFallbackSmallIcon, settings.skipUnadaptedColorSmallIcon);
+            }
+            if (BuildConfig.DEBUG && firstDiagnosis("small-icon|" + packageName + "|" + type
+                    + "|" + (type == Icon.TYPE_RESOURCE ? icon.getResId() : 0) + "|" + candidate.tint
+                    + "|" + decision)) {
+                debug("DIAG small-icon package=" + packageName + " type=" + type + " tint=" + candidate.tint
+                        + " " + sample.sourceDiagnostic + (shape != null ? " " + shape.diagnostic()
+                        : bitmap != null ? " classification=non-square" : " pixels=unavailable")
+                        + " decision=" + decision);
+            }
+            return decision;
         } catch (RuntimeException failure) {
             if (firstDiagnosis("small-icon-classify|" + packageName)) error("classify small icon", failure);
-            return false;
+            return FocusIconPixels.SmallIconDecision.KEEP;
+        } finally {
+            if (bitmap != null) bitmap.recycle();
         }
     }
 
@@ -7116,7 +7182,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     light == null ? null : light.icon, dark == null ? null : dark.icon,
                     light != null && light.tint, dark != null && dark.tint,
                     light != null && light.islandIcon, dark != null && dark.islandIcon,
-                    90, FocusKind.MEDIA);
+                    90, FocusKind.MEDIA, light == null ? null : light.captureSample);
         }
 
         if (data.isOriginalFocus && hasNativeStatusBarContent) {
@@ -7165,7 +7231,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                         focusIcon != null && focusIcon.islandIcon,
                         focusIconDark != null && focusIconDark.islandIcon,
                         OS4FocusPriorityPolicy.PRIORITY_ISLAND_WHITELIST,
-                        constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL), entry, data);
+                        constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL,
+                        focusIcon == null ? null : focusIcon.captureSample), entry, data);
             }
             return new HyperOS4FocusController.DisplayItem(entry, key, data.packageName,
                     cleanText(data.ticker), "nativeFocus", data.barRv, data.barNightRv,
@@ -7176,7 +7243,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     focusIcon != null && focusIcon.islandIcon,
                     focusIconDark != null && focusIconDark.islandIcon,
                     OS4FocusPriorityPolicy.PRIORITY_NATIVE_FOCUS,
-                    constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL);
+                    constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL,
+                    focusIcon == null ? null : focusIcon.captureSample);
         }
 
         // OS4 may mark an island notification as Focus before it has any native
@@ -7213,7 +7281,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 focusIconDark != null && focusIconDark.tint,
                 focusIcon != null && focusIcon.islandIcon,
                 focusIconDark != null && focusIconDark.islandIcon, priority,
-                constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL), entry, data);
+                constructedDevice ? FocusKind.DEVICE : FocusKind.NORMAL,
+                focusIcon == null ? null : focusIcon.captureSample), entry, data);
     }
 
     private HyperOS4FocusController.DisplayItem bindOS4RuleCandidate(
@@ -7551,9 +7620,10 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
 
     private static final class SelectedFocusIcon {
         final Icon icon;
-        final boolean tint;
+        boolean tint;
         final boolean islandIcon;
         final String source;
+        String captureSample;
 
         SelectedFocusIcon(Icon icon, boolean tint, boolean islandIcon, String source) {
             this.icon = icon;
