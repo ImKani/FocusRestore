@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.Test;
@@ -52,6 +53,60 @@ public class IslandRuleTextEngineTest {
                 IslandRuleTextEngine.Outcome.FALLBACK, IslandRuleTextEngine.Reason.NO_MATCH_OR_INVALID);
         assertOutcome(snapshot, "[1]", IslandRuleTextEngine.Outcome.FALLBACK,
                 IslandRuleTextEngine.Reason.NO_MATCH_OR_INVALID);
+    }
+
+    @Test public void ruleCpuBudgetDoesNotCountWorkerWait() throws Exception {
+        AtomicInteger clockReads = new AtomicInteger();
+        IslandRuleExecutor executor = new IslandRuleExecutor(() -> {
+            int read = clockReads.getAndIncrement();
+            if (read == 0) {
+                try {
+                    Thread.sleep(75L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            }
+            // 模拟调度暂停越过旧的 50 ms，而线程仍只使用了少量 CPU 时间。
+            return TimeUnit.MICROSECONDS.toNanos(read);
+        });
+        CountDownLatch delivered = new CountDownLatch(1);
+        AtomicReference<IslandRuleTextEngine.Result> result = new AtomicReference<>();
+        IslandRuleSetLoader.Snapshot snapshot = snapshot(1, RULE_JSON);
+        try (IslandRuleTextEngine engine = new IslandRuleTextEngine(1, 1, 1000,
+                new IslandRuleContextAdapter(), executor)) {
+            assertEquals(IslandRuleTextEngine.Submission.ACCEPTED, engine.submit(request(
+                    "worker-wait", new Object(), 1, snapshot, snapshot, 1, RAW, () -> true,
+                    Runnable::run, value -> { result.set(value); delivered.countDown(); })));
+            assertTrue(delivered.await(2, TimeUnit.SECONDS));
+        }
+        assertEquals(IslandRuleTextEngine.Reason.MATCHED, result.get().reason);
+        assertEquals("Platform 4", result.get().customText);
+    }
+
+    @Test public void liveNotificationChecksDoNotConsumeRuleBudget() throws Exception {
+        AtomicLong clock = new AtomicLong();
+        IslandRuleSetLoader.Snapshot snapshot = snapshot(1, RULE_JSON);
+        CountDownLatch delivered = new CountDownLatch(1);
+        AtomicReference<IslandRuleTextEngine.Result> result = new AtomicReference<>();
+        try (IslandRuleTextEngine engine = new IslandRuleTextEngine(1, 1, 1000,
+                new IslandRuleContextAdapter(), new IslandRuleExecutor(clock::get))) {
+            // 模拟 ROM 隐私检查的 CPU 开销，规则解析期间不得反复调用它。
+            BooleanSupplier notificationIsCurrent = () -> {
+                clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(30));
+                return true;
+            };
+            assertEquals(IslandRuleTextEngine.Submission.ACCEPTED, engine.submit(request(
+                    "live-check-budget", new Object(), 1, snapshot, snapshot, 1, RAW,
+                    notificationIsCurrent, Runnable::run, value -> {
+                        result.set(value);
+                        delivered.countDown();
+                    })));
+            assertTrue(delivered.await(2, TimeUnit.SECONDS));
+        }
+        assertEquals(IslandRuleTextEngine.Reason.MATCHED, result.get().reason);
+        assertEquals("Platform 4", result.get().customText);
+        assertTrue(clock.get() >= TimeUnit.MILLISECONDS.toNanos(60));
     }
 
     @Test public void notificationDeadlineIncludesBlockedExecution() throws Exception {

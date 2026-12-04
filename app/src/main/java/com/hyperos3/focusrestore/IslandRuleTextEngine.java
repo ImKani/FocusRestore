@@ -124,6 +124,11 @@ public final class IslandRuleTextEngine implements AutoCloseable {
         this(DEFAULT_WORKERS, DEFAULT_QUEUE_CAPACITY, DEFAULT_DEADLINE_MILLIS);
     }
 
+    IslandRuleTextEngine(IslandRuleBudget.Clock ruleClock) {
+        this(DEFAULT_WORKERS, DEFAULT_QUEUE_CAPACITY, DEFAULT_DEADLINE_MILLIS,
+                new IslandRuleContextAdapter(), new IslandRuleExecutor(ruleClock));
+    }
+
     public IslandRuleTextEngine(int workerCount, int queueCapacity, long deadlineMillis) {
         this(workerCount, queueCapacity, deadlineMillis, new IslandRuleContextAdapter(),
                 new IslandRuleExecutor());
@@ -184,7 +189,7 @@ public final class IslandRuleTextEngine implements AutoCloseable {
     }
 
     private void runJob(Job job) {
-        if (job.expiredOrInvalid()) {
+        if (job.expiredOrFinished() || !job.current()) {
             job.finish(Outcome.CANCELLED, job.expired() ? Reason.DEADLINE : Reason.CANCELLED, true);
             return;
         }
@@ -193,9 +198,8 @@ public final class IslandRuleTextEngine implements AutoCloseable {
                     job.request.notificationPackageName, job.request.rawPayload, false);
             IslandRuleExecutor.Result executed = ruleExecutor.execute(
                     job.request.snapshot.orderedActiveEntries, adapted.context,
-                    job.request.rawPayload, new BooleanSupplier() {
-                        @Override public boolean getAsBoolean() { return job.expiredOrInvalid(); }
-                    });
+                    // 每个解析检查点只检查取消和期限。ROM 通知身份及隐私检查在执行前和发布前完成。
+                    job.request.rawPayload, job::expiredOrFinished);
             if (job.expired()) {
                 job.finish(Outcome.CANCELLED, Reason.DEADLINE, true, null, executed, adapted.findings);
             } else if (!job.current()) {
@@ -265,7 +269,7 @@ public final class IslandRuleTextEngine implements AutoCloseable {
         }
         boolean expired() { return System.nanoTime() - deadlineAt >= 0; }
         boolean current() { return isCurrent(request.isCurrent); }
-        boolean expiredOrInvalid() { return finished.get() || expired() || !current(); }
+        boolean expiredOrFinished() { return finished.get() || expired(); }
 
         void finish(Outcome outcome, Reason reason, boolean interrupt) {
             finish(outcome, reason, interrupt, null, null, null);

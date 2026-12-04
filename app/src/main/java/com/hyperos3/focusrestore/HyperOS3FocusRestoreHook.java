@@ -162,7 +162,10 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     private int installedHookMode;
     private HyperOS4FocusController os4Controller;
     private IslandRuleSystemUi islandRuleSnapshots;
-    private final IslandRuleTextEngine islandRuleTextEngine = new IslandRuleTextEngine();
+    // https://developer.android.com/reference/android/os/SystemClock#currentThreadTimeMillis()
+    // Android 工作线程的 CPU 时间不计入调度等待，整条通知的截止时间仍由引擎控制。
+    private final IslandRuleTextEngine islandRuleTextEngine = new IslandRuleTextEngine(
+            () -> SystemClock.currentThreadTimeMillis() * 1_000_000L);
     private final Map<String, RuleTextCacheEntry> islandRuleTextCache =
             Collections.synchronizedMap(new HashMap<String, RuleTextCacheEntry>());
     private final Map<String, RuleRequestState> islandRuleRequests =

@@ -68,8 +68,6 @@ public final class IslandRuleExecutor {
                     entry = orderedActiveEntries.get(index);
                     IslandRuleBudget budget = entry != null && entry.enabled
                             ? new IslandRuleBudget(clock, isCancelled) : null;
-                    phase = Phase.MATCH;
-                    path = "$.match";
                     boolean classify = budget != null && entry.rule.ruleVersion == IslandRule.CURRENT_VERSION
                             && entry.rule.notificationType != null && entry.rule.meta.packageName.equals(context.packageName);
                     if (classify && typedContext == null) {
@@ -79,9 +77,13 @@ public final class IslandRuleExecutor {
                             addProblem(diagnostics, index, entry.id, Phase.PREPARATION, typedPayload.failure);
                             continue;
                         }
+                        phase = Phase.PREPARATION;
+                        path = "$.notificationType";
                         typedContext = new IslandRuleContext(context.packageName, context.protocolVersion,
                                 context.business, context.scene, typedPayload.payload.notificationType(budget));
                     }
+                    phase = Phase.MATCH;
+                    path = "$.match";
                     if (!IslandRuleSelector.matchesCandidate(entry, classify ? typedContext : context, index, diagnostics,
                             budget == null ? null : meter(budget))) continue;
 
