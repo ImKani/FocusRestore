@@ -3788,6 +3788,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     private static boolean sameFocusIconSelection(HookSettings first, HookSettings second) {
         return first.autoFallbackSmallIcon == second.autoFallbackSmallIcon
                 && first.skipUnadaptedColorSmallIcon == second.skipUnadaptedColorSmallIcon
+                && first.adaptiveSmallIconCoverage == second.adaptiveSmallIconCoverage
+                && first.adaptiveSmallIconRadius == second.adaptiveSmallIconRadius
                 && first.focusIconPriority == second.focusIconPriority
                 && first.tintIslandIcon == second.tintIslandIcon;
     }
@@ -6590,8 +6592,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 int[] pixels = sample.readPixels();
                 int size = bitmap.getWidth();
                 shape = FocusIconPixels.analyzeSmallIcon(pixels, size, bitmap.getHeight());
-                decision = FocusIconPixels.smallIconDecision(pixels, size, shape, candidate.tint,
-                        settings.autoFallbackSmallIcon, settings.skipUnadaptedColorSmallIcon);
+                decision = FocusIconPixels.smallIconDecision(pixels, size, shape, sample.adaptive, candidate.tint,
+                        settings.autoFallbackSmallIcon, settings.skipUnadaptedColorSmallIcon,
+                        settings.adaptiveSmallIconCoverage, settings.adaptiveSmallIconRadius);
             }
             if (BuildConfig.DEBUG && firstDiagnosis("small-icon|" + packageName + "|" + type
                     + "|" + (type == Icon.TYPE_RESOURCE ? icon.getResId() : 0) + "|" + candidate.tint

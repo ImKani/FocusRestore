@@ -155,6 +155,29 @@ public class ExperimentalSettingsTest {
     }
 
     @Test
+    public void adaptiveSmallIconThresholdsRoundTripThroughPreferencesBackupAndProvider() throws Exception {
+        SharedPreferences store = memoryPreferences(new HashMap<>());
+        FocusRestoreSettings defaults = FocusRestoreSettings.fromPreferences(store);
+        assertEquals(82, defaults.adaptiveSmallIconCoverage);
+        assertEquals(98, defaults.adaptiveSmallIconRadius);
+        FocusRestoreSettings chosen = FocusRestoreSettings.edit()
+                .adaptiveSmallIconCoverage(85).adaptiveSmallIconRadius(96).build();
+        assertTrue(chosen.save(store));
+        for (FocusRestoreSettings restored : new FocusRestoreSettings[]{
+                FocusRestoreSettings.fromPreferences(store),
+                SettingsBackupCodec.decode(SettingsBackupCodec.encode(chosen))}) {
+            HookSettings hook = HookSettings.fromCursor(SettingsContractTest.namedCursor(
+                    SettingsContract.COLUMNS, SettingsContract.toRow(restored, "")));
+            assertEquals(85, hook.adaptiveSmallIconCoverage);
+            assertEquals(96, hook.adaptiveSmallIconRadius);
+        }
+        HookSettings legacy = HookSettings.fromCursor(SettingsContractTest.namedCursor(SettingsContractTest.LEGACY_COLUMNS,
+                SettingsContract.toRow(chosen, "", SettingsContractTest.LEGACY_COLUMNS)));
+        assertEquals(82, legacy.adaptiveSmallIconCoverage);
+        assertEquals(98, legacy.adaptiveSmallIconRadius);
+    }
+
+    @Test
     public void smallIconSizesRoundTripThroughPreferencesBackupAndProvider() throws Exception {
         SharedPreferences store = memoryPreferences(new HashMap<>());
         for (int size = 1; size < 8; size++) {

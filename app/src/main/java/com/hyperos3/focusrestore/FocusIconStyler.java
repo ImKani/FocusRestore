@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -84,11 +85,13 @@ final class FocusIconStyler {
         final Bitmap bitmap;
         final String sourceDiagnostic;
         final boolean squareSource;
+        final boolean adaptive;
 
-        SmallIconSample(Bitmap bitmap, String sourceDiagnostic, boolean squareSource) {
+        SmallIconSample(Bitmap bitmap, String sourceDiagnostic, boolean squareSource, boolean adaptive) {
             this.bitmap = bitmap;
             this.sourceDiagnostic = sourceDiagnostic;
             this.squareSource = squareSource;
+            this.adaptive = adaptive;
         }
 
         FocusIconPixels.SmallIconAnalysis analyze() {
@@ -108,17 +111,17 @@ final class FocusIconStyler {
 
     static SmallIconSample renderSmallIcon(Context context, Icon source, int renderSize) {
         Drawable drawable = source.loadDrawable(context);
-        if (drawable == null) return new SmallIconSample(null, "sampleStatus=drawable-unavailable", false);
+        if (drawable == null) return new SmallIconSample(null, "sampleStatus=drawable-unavailable", false, false);
         String drawableType = "drawable=" + drawable.getClass().getSimpleName();
         if (!hasStableSmallIconFrame(drawable, 0)) {
-            return new SmallIconSample(null, drawableType + " sampleStatus=unstable-drawable", false);
+            return new SmallIconSample(null, drawableType + " sampleStatus=unstable-drawable", false, false);
         }
         int width = drawable.getIntrinsicWidth();
         int height = drawable.getIntrinsicHeight();
         if (drawable instanceof BitmapDrawable) {
             Bitmap original = ((BitmapDrawable) drawable).getBitmap();
             if (original == null || original.isRecycled()) {
-                return new SmallIconSample(null, drawableType + " sampleStatus=bitmap-unavailable", false);
+                return new SmallIconSample(null, drawableType + " sampleStatus=bitmap-unavailable", false, false);
             }
             // 保留位图原始采样分辨率，避免缩小后丢掉透明边缘或细节。
             width = original.getWidth();
@@ -135,7 +138,8 @@ final class FocusIconStyler {
             String sampleMode = noIntrinsicSize ? "render-bounds"
                     : width == size[0] && height == size[1] ? "intrinsic" : "scaled";
             return new SmallIconSample(sample, drawableType + " sourceSize=" + width + "x" + height
-                    + " sampleMode=" + sampleMode, noIntrinsicSize || width == height);
+                    + " sampleMode=" + sampleMode, noIntrinsicSize || width == height,
+                    drawable instanceof AdaptiveIconDrawable);
         } catch (RuntimeException failure) {
             sample.recycle();
             throw failure;
@@ -145,6 +149,11 @@ final class FocusIconStyler {
     private static boolean hasStableSmallIconFrame(Drawable drawable, int depth) {
         if (drawable == null || depth >= 12 || drawable instanceof Animatable
                 || drawable instanceof RippleDrawable || drawable instanceof TransitionDrawable) return false;
+        if (drawable instanceof AdaptiveIconDrawable) {
+            AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) drawable;
+            return hasStableSmallIconFrame(adaptive.getBackground(), depth + 1)
+                    && hasStableSmallIconFrame(adaptive.getForeground(), depth + 1);
+        }
         // 包裹层本身可能是静态的，仍需检查它实际绘制的子图层。
         if (drawable instanceof LayerDrawable) {
             LayerDrawable layers = (LayerDrawable) drawable;

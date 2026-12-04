@@ -121,6 +121,8 @@ final class SettingsBackupCodec {
             JSONObject icons = group(groups, "icons", "show_island_icon", "tint_island_icon",
                     FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON,
                     FocusRestoreSettings.KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON,
+                    FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_COVERAGE,
+                    FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_RADIUS,
                     "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon", "focus_icon_size_dp", "focus_icon_text_gap_dp");
             JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms");
             JSONObject compatibility = group(groups, "compatibility", "compat_retry",
@@ -210,6 +212,10 @@ final class SettingsBackupCodec {
                             defaults.autoFallbackSmallIcon))
                     .skipUnadaptedColorSmallIcon(bool(icons, FocusRestoreSettings.KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON,
                             defaults.skipUnadaptedColorSmallIcon))
+                    .adaptiveSmallIconCoverage(rangedInteger(icons, FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_COVERAGE,
+                            defaults.adaptiveSmallIconCoverage, FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE, 100))
+                    .adaptiveSmallIconRadius(rangedInteger(icons, FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_RADIUS,
+                            defaults.adaptiveSmallIconRadius, FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS, 100))
                     .useSmallIconFallback(bool(icons, "use_small_icon_fallback", defaults.useSmallIconFallback))
                     .build();
         } catch (JSONException malformed) {
@@ -265,6 +271,8 @@ final class SettingsBackupCodec {
                 "icons", entries("tint_island_icon", settings.tintIslandIcon,
                         FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON, settings.autoFallbackSmallIcon,
                         FocusRestoreSettings.KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON, settings.skipUnadaptedColorSmallIcon,
+                        FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_COVERAGE, settings.adaptiveSmallIconCoverage,
+                        FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_RADIUS, settings.adaptiveSmallIconRadius,
                         "use_small_icon_fallback", settings.useSmallIconFallback,
                         "focus_icon_priority", settings.focusIconPriority,
                         "tint_device_icon", settings.tintDeviceIcon, "focus_icon_size_dp", settings.focusIconSizeDp,

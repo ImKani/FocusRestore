@@ -60,6 +60,7 @@ final class SettingsSearchIndex {
         add(entries, "iconTint", "超级岛解析图标与通知小图标跟随状态栏反色", 1, "图标与分隔线", "颜色 反色 着色 smallIcon");
         add(entries, "autoFallbackSmallIcon", "自动跳过呈白块的通知小图标", 1, "图标与分隔线", "图标降级 未适配 smallIcon 白块小图标 实心块");
         add(entries, "skipUnadaptedColorSmallIcon", "跳过未适配的彩色通知小图标", 1, "图标与分隔线", "图标降级 smallIcon 未适配彩色小图标 保留原色");
+        add(entries, "adaptiveSmallIconThresholds", "自适应小图标识别阈值", 1, "图标与分隔线", "通知小图标 smallIcon 自定义 白块 阈值 覆盖率 半径");
         add(entries, "deviceTint", "设备通知图标跟随状态栏反色", 1, "图标与分隔线", "颜色 着色 设备图标");
         add(entries, "iconSize", "焦点图标尺寸", 1, "图标与分隔线", "图标大小 宽高 缩放");
         add(entries, "iconGap", "图标与文字间距", 1, "图标与分隔线", "图文距离 空隙 左右间距");

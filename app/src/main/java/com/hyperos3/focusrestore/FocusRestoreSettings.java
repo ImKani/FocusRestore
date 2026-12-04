@@ -77,6 +77,8 @@ public final class FocusRestoreSettings {
     public static final String KEY_TINT_ISLAND_ICON = "tint_island_icon";
     public static final String KEY_AUTO_FALLBACK_SMALL_ICON = "auto_fallback_small_icon";
     public static final String KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON = "skip_unadapted_color_small_icon";
+    public static final String KEY_ADAPTIVE_SMALL_ICON_COVERAGE = "adaptive_small_icon_coverage";
+    public static final String KEY_ADAPTIVE_SMALL_ICON_RADIUS = "adaptive_small_icon_radius";
     public static final String KEY_EXPAND_ISLAND_ON_CLICK = "expand_island_on_click";
     public static final String KEY_FOCUS_ICON_PRIORITY = "focus_icon_priority";
     public static final String KEY_TINT_DEVICE_ICON = "tint_device_icon";
@@ -144,6 +146,10 @@ public final class FocusRestoreSettings {
     public static final boolean DEFAULT_TINT_ISLAND_ICON = true;
     public static final boolean DEFAULT_AUTO_FALLBACK_SMALL_ICON = false;
     public static final boolean DEFAULT_SKIP_UNADAPTED_COLOR_SMALL_ICON = false;
+    static final int MIN_ADAPTIVE_SMALL_ICON_COVERAGE = 79;
+    static final int DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE = 82;
+    static final int MIN_ADAPTIVE_SMALL_ICON_RADIUS = 90;
+    static final int DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS = 98;
     public static final int ICON_APP_FIRST = 0;
     public static final int ICON_FOCUS_FIRST = 1;
     public static final int ICON_SMALL_FIRST = 2;
@@ -209,6 +215,8 @@ public final class FocusRestoreSettings {
     public final boolean tintIslandIcon;
     public final boolean autoFallbackSmallIcon;
     public final boolean skipUnadaptedColorSmallIcon;
+    public final int adaptiveSmallIconCoverage;
+    public final int adaptiveSmallIconRadius;
     public final int focusIconPriority;
     public final boolean tintDeviceIcon;
     public final boolean useSmallIconFallback;
@@ -269,6 +277,8 @@ public final class FocusRestoreSettings {
         this.tintIslandIcon = editor.tintIslandIcon;
         this.autoFallbackSmallIcon = editor.autoFallbackSmallIcon;
         this.skipUnadaptedColorSmallIcon = editor.skipUnadaptedColorSmallIcon;
+        this.adaptiveSmallIconCoverage = normalizeAdaptiveSmallIconCoverage(editor.adaptiveSmallIconCoverage);
+        this.adaptiveSmallIconRadius = normalizeAdaptiveSmallIconRadius(editor.adaptiveSmallIconRadius);
         // 旧开关只在读取旧数据时迁移位置，当前模型不再保存启用状态。
         this.focusIconPriority = editor.focusIconPriority == null
                 ? editor.useSmallIconFallback ? FocusIconPriority.migrate(ICON_SMALL_FIRST, false)
@@ -340,6 +350,8 @@ public final class FocusRestoreSettings {
         private boolean tintIslandIcon = DEFAULT_TINT_ISLAND_ICON;
         private boolean autoFallbackSmallIcon = DEFAULT_AUTO_FALLBACK_SMALL_ICON;
         private boolean skipUnadaptedColorSmallIcon = DEFAULT_SKIP_UNADAPTED_COLOR_SMALL_ICON;
+        private int adaptiveSmallIconCoverage = DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE;
+        private int adaptiveSmallIconRadius = DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS;
         private Integer focusIconPriority;
         private boolean tintDeviceIcon = DEFAULT_TINT_DEVICE_ICON;
         private boolean useSmallIconFallback = DEFAULT_USE_SMALL_ICON_FALLBACK;
@@ -401,6 +413,8 @@ public final class FocusRestoreSettings {
             this.tintIslandIcon = source.tintIslandIcon;
             this.autoFallbackSmallIcon = source.autoFallbackSmallIcon;
             this.skipUnadaptedColorSmallIcon = source.skipUnadaptedColorSmallIcon;
+            this.adaptiveSmallIconCoverage = source.adaptiveSmallIconCoverage;
+            this.adaptiveSmallIconRadius = source.adaptiveSmallIconRadius;
             this.focusIconPriority = source.focusIconPriority;
             this.tintDeviceIcon = source.tintDeviceIcon;
             this.useSmallIconFallback = source.useSmallIconFallback;
@@ -470,6 +484,8 @@ public final class FocusRestoreSettings {
         public Editor tintIslandIcon(boolean value) { this.tintIslandIcon = value; return this; }
         public Editor autoFallbackSmallIcon(boolean value) { this.autoFallbackSmallIcon = value; return this; }
         public Editor skipUnadaptedColorSmallIcon(boolean value) { this.skipUnadaptedColorSmallIcon = value; return this; }
+        public Editor adaptiveSmallIconCoverage(int value) { this.adaptiveSmallIconCoverage = value; return this; }
+        public Editor adaptiveSmallIconRadius(int value) { this.adaptiveSmallIconRadius = value; return this; }
         public Editor focusIconPriority(int value) { this.focusIconPriority = value; return this; }
         public Editor tintDeviceIcon(boolean value) { this.tintDeviceIcon = value; return this; }
         public Editor useSmallIconFallback(boolean value) {
@@ -786,6 +802,10 @@ public final class FocusRestoreSettings {
                         DEFAULT_AUTO_FALLBACK_SMALL_ICON))
                 .skipUnadaptedColorSmallIcon(values.getBoolean(KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON,
                         DEFAULT_SKIP_UNADAPTED_COLOR_SMALL_ICON))
+                .adaptiveSmallIconCoverage(values.getInt(KEY_ADAPTIVE_SMALL_ICON_COVERAGE,
+                        DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE))
+                .adaptiveSmallIconRadius(values.getInt(KEY_ADAPTIVE_SMALL_ICON_RADIUS,
+                        DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS))
                 .tintIslandIcon(values.getBoolean(KEY_TINT_ISLAND_ICON,
                         DEFAULT_TINT_ISLAND_ICON))
                 .useSmallIconFallback(useSmallIconFallback)
@@ -849,6 +869,8 @@ public final class FocusRestoreSettings {
                 + " tintIslandIcon=" + tintIslandIcon
                 + " autoFallbackSmallIcon=" + autoFallbackSmallIcon
                 + " skipUnadaptedColorSmallIcon=" + skipUnadaptedColorSmallIcon
+                + " adaptiveSmallIconCoverage=" + adaptiveSmallIconCoverage
+                + " adaptiveSmallIconRadius=" + adaptiveSmallIconRadius
                 + " expandIslandOnClick=false(deprecated)"
                 + " focusIconPriority=" + focusIconPriority + " tintDeviceIcon=" + tintDeviceIcon
                 + " useSmallIconFallback=" + useSmallIconFallback
@@ -922,6 +944,8 @@ public final class FocusRestoreSettings {
                 .putBoolean(KEY_TINT_ISLAND_ICON, tintIslandIcon)
                 .putBoolean(KEY_AUTO_FALLBACK_SMALL_ICON, autoFallbackSmallIcon)
                 .putBoolean(KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON, skipUnadaptedColorSmallIcon)
+                .putInt(KEY_ADAPTIVE_SMALL_ICON_COVERAGE, adaptiveSmallIconCoverage)
+                .putInt(KEY_ADAPTIVE_SMALL_ICON_RADIUS, adaptiveSmallIconRadius)
                 .putBoolean(KEY_EXPAND_ISLAND_ON_CLICK, false)
                 .putInt(KEY_FOCUS_ICON_PRIORITY, focusIconPriority)
                 .putBoolean(KEY_TINT_DEVICE_ICON, tintDeviceIcon)
@@ -950,6 +974,14 @@ public final class FocusRestoreSettings {
     }
 
     // 0 继续表示跟随 ROM；新增 1～7dp 不改变已保存数值的单位和含义。
+    static int normalizeAdaptiveSmallIconCoverage(int value) {
+        return value < MIN_ADAPTIVE_SMALL_ICON_COVERAGE || value > 100 ? DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE : value;
+    }
+
+    static int normalizeAdaptiveSmallIconRadius(int value) {
+        return value < MIN_ADAPTIVE_SMALL_ICON_RADIUS || value > 100 ? DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS : value;
+    }
+
     static int normalizeFocusIconSizeDp(int value) {
         return value < 0 ? DEFAULT_FOCUS_ICON_SIZE_DP : Math.min(32, value);
     }

@@ -16,19 +16,19 @@ public class FocusIconPixelsTest {
     public void opaqueColorfulSquareOnlyQualifiesWhenTintWouldEraseItsColors() {
         int[] colorful = {0xffffffff, 0xff00aaff, 0xff663311, 0xffcc0000};
         FocusIconPixels.SmallIconAnalysis block = FocusIconPixels.analyzeSmallIcon(colorful, 2, 2);
-        assertFalse(block.isSolidBlock(false));
-        assertTrue(block.isSolidBlock(true));
+        assertFalse(block.isPureWhiteSquare());
+        assertTrue(block.isSolidBlockAfterTint(false));
         assertTrue(FocusIconPixels.tint(colorful, 2, new int[]{0, 0, 2, 2}, false, 0xffffffff));
         assertArrayEquals(new int[]{-1, -1, -1, -1}, colorful);
     }
 
     @Test
     public void solidWhiteStillQualifiesAndTransparencyIsPreserved() {
-        assertTrue(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, -1, -1}, 2, 2).isSolidBlock(false));
-        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0, -1}, 2, 2).isSolidBlock(true));
-        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0xfeffffff, -1}, 2, 2).isSolidBlock(true));
-        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0xfffefefe, -1}, 2, 2).isSolidBlock(false));
-        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[0], 0, 0).isSolidBlock(true));
+        assertTrue(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, -1, -1}, 2, 2).isPureWhiteSquare());
+        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0, -1}, 2, 2).isSolidBlockAfterTint(false));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0xfeffffff, -1}, 2, 2).isSolidBlockAfterTint(false));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[]{-1, -1, 0xfffefefe, -1}, 2, 2).isPureWhiteSquare());
+        assertFalse(FocusIconPixels.analyzeSmallIcon(new int[0], 0, 0).isSolidBlockAfterTint(false));
     }
 
     @Test
@@ -42,8 +42,8 @@ public class FocusIconPixelsTest {
     @Test
     public void opaqueRectangularAndIncompleteSamplesDoNotQualify() {
         int[] white = {-1, -1, -1, -1};
-        assertFalse(FocusIconPixels.analyzeSmallIcon(white, 4, 1).isSolidBlock(true));
-        assertFalse(FocusIconPixels.analyzeSmallIcon(white, 3, 3).isSolidBlock(true));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(white, 4, 1).isSolidBlockAfterTint(false));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(white, 3, 3).isSolidBlockAfterTint(false));
     }
 
     @Test
@@ -54,11 +54,11 @@ public class FocusIconPixelsTest {
 
         FocusIconPixels.SmallIconAnalysis roundedSquare = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
         assertEquals(90, roundedSquare.opaque);
-        assertTrue(roundedSquare.isSolidBlock(true));
-        assertFalse(roundedSquare.isSolidBlock(false));
+        assertTrue(roundedSquare.isSolidBlockAfterTint(false));
+        assertFalse(roundedSquare.isPureWhiteSquare());
 
         pixels[97] = 0x803388bb;
-        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlock(true));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlockAfterTint(false));
     }
 
     @Test
@@ -66,10 +66,48 @@ public class FocusIconPixelsTest {
         int[] pixels = new int[100];
         Arrays.fill(pixels, 0xff3388bb);
         pixels[55] = 0;
-        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlock(true));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlockAfterTint(false));
         pixels[55] = 0xff3388bb;
         pixels[5] = 0xfe3388bb;
-        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlock(true));
+        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, 10, 10).isSolidBlockAfterTint(false));
+    }
+
+    @Test
+    public void adaptiveMaskAllowsOuterAntialiasingButRejectsCirclesAndInteriorHoles() {
+        int size = 100;
+        int[] pixels = new int[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                // 大圆角方形约覆盖 86%，中心像素保持完整。
+                int dx = Math.max(0, Math.abs(2 * x + 1 - size) - 20);
+                int dy = Math.max(0, Math.abs(2 * y + 1 - size) - 20);
+                if (dx * dx + dy * dy <= 80 * 80) {
+                    pixels[y * size + x] = x < size / 2 ? 0xffff6600 : 0xffffffff;
+                }
+            }
+        }
+        pixels[50] = 0xfeffffff;
+        FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, size, size);
+        assertFalse(shape.isSolidBlockAfterTint(false));
+        assertTrue(shape.isSolidBlockAfterTint(true));
+        assertFalse(shape.isSolidBlockAfterTint(true, 95, 98));
+        assertFalse(shape.isSolidBlockAfterTint(true, 82, 100));
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, size, shape, true, true, true, false));
+        assertEquals(FocusIconPixels.SmallIconDecision.DEFER_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, size, shape, true, true, true, true));
+        pixels[50 * size + 50] = 0;
+        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, size, size).isSolidBlockAfterTint(true));
+
+        Arrays.fill(pixels, 0);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                int dx = 2 * x + 1 - size;
+                int dy = 2 * y + 1 - size;
+                if (dx * dx + dy * dy <= size * size) pixels[y * size + x] = 0xffff6600;
+            }
+        }
+        assertFalse(FocusIconPixels.analyzeSmallIcon(pixels, size, size).isSolidBlockAfterTint(true));
     }
 
     @Test
@@ -96,18 +134,18 @@ public class FocusIconPixelsTest {
         Arrays.fill(pixels, 50, 100, 0xff0099cc);
         FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
         assertEquals(FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, true, false));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, true, false));
         assertEquals(FocusIconPixels.SmallIconDecision.DEFER_COLOR,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, false, true));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, false, true));
         assertEquals(FocusIconPixels.SmallIconDecision.DEFER_COLOR,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, false, true));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, false, false, true));
         assertTrue(FocusIconPixels.SmallIconDecision.DEFER_COLOR.preserveColor);
         assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, false));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, false, true, false));
         pixels[55] = 0;
         assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
                 FocusIconPixels.smallIconDecision(pixels, 10, FocusIconPixels.analyzeSmallIcon(pixels, 10, 10),
-                        true, true, true));
+                        false, true, true, true));
     }
 
     @Test
@@ -117,13 +155,13 @@ public class FocusIconPixelsTest {
         Arrays.fill(pixels, 50, 100, 0xffffffff);
         FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
         assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, false, true));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, false, true));
         assertEquals(FocusIconPixels.SmallIconDecision.DEFER_WHITE_BLOCK,
-                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, true, false));
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, true, false));
         Arrays.fill(pixels, 0xffffffff);
         assertEquals(FocusIconPixels.SmallIconDecision.DEFER_WHITE_BLOCK,
                 FocusIconPixels.smallIconDecision(pixels, 10, FocusIconPixels.analyzeSmallIcon(pixels, 10, 10),
-                        false, true, true));
+                        false, false, true, true));
     }
     @Test public void recoloringPreservesHoleAndAntialiasAlpha() {
         assertEquals(0, FocusIconPixels.recolor(0, 0xff000000) >>> 24);

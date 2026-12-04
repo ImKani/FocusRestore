@@ -358,6 +358,7 @@ public final class SettingsActivity extends Activity {
     private Switch tintIslandIconSwitch;
     private Switch autoFallbackSmallIconSwitch;
     private Switch skipUnadaptedColorSmallIconSwitch;
+    private View adaptiveSmallIconThresholdsButton;
     private static final String[] ICON_TYPE_LABELS = {"应用图标", "焦点专用图标", "通知小图标", "超级岛解析图标"};
     private LinearLayout focusIconOrderContainer;
     private SettingsSortRows focusIconDragHandler;
@@ -424,6 +425,8 @@ public final class SettingsActivity extends Activity {
     private int pendingFocusIconPriority;
     private boolean pendingAdaptiveFocusWidth;
     private int pendingFocusIconSizeDp;
+    private int pendingAdaptiveSmallIconCoverage;
+    private int pendingAdaptiveSmallIconRadius;
     private int pendingFocusIconTextGapDp;
     private int pendingFocusDividerStartDp;
     private int pendingFocusDividerEndDp;
@@ -1025,6 +1028,7 @@ public final class SettingsActivity extends Activity {
         searchTarget("iconTint", tintIslandIconSwitch);
         searchTarget("autoFallbackSmallIcon", autoFallbackSmallIconSwitch);
         searchTarget("skipUnadaptedColorSmallIcon", skipUnadaptedColorSmallIconSwitch);
+        searchTarget("adaptiveSmallIconThresholds", adaptiveSmallIconThresholdsButton);
         searchTarget("deviceTint", tintDeviceIconSwitch);
         searchTarget("iconSize", focusIconSizeSeekBar);
         searchTarget("iconGap", focusIconTextGapSeekBar);
@@ -1248,6 +1252,7 @@ public final class SettingsActivity extends Activity {
         tintIslandIconSwitch = null;
         autoFallbackSmallIconSwitch = null;
         skipUnadaptedColorSmallIconSwitch = null;
+        adaptiveSmallIconThresholdsButton = null;
         if (focusIconDragHandler != null) focusIconDragHandler.unbind();
         focusIconDragHandler = null;
         focusIconOrderContainer = null;
@@ -1817,6 +1822,10 @@ public final class SettingsActivity extends Activity {
         skipUnadaptedColorSmallIconSwitch = createSwitch("跳过未适配的彩色通知小图标");
         iconPanel.addView(skipUnadaptedColorSmallIconSwitch, matchWrap(dp(4)));
         addSettingSummary(iconPanel, "如果反色会让通知小图标丢失彩色图案，关闭时保留原色，开启时按上方顺序尝试下一个可用图标。");
+        Button thresholdButton = actionButton("自适应小图标识别阈值", COLOR_SURFACE_HIGH, COLOR_PRIMARY);
+        thresholdButton.setOnClickListener(view -> showAdaptiveSmallIconThresholds());
+        adaptiveSmallIconThresholdsButton = thresholdButton;
+        iconPanel.addView(thresholdButton, matchWrap(dp(4)));
         tintIslandIconSwitch = createSwitch("超级岛解析图标与通知小图标跟随状态栏反色");
         addSettingDivider(iconPanel);
         addSettingSubheading(iconPanel, "图标颜色");
@@ -2709,6 +2718,8 @@ public final class SettingsActivity extends Activity {
         outState.putBoolean("m3.hide", pendingHideNotificationIcons);
         outState.putBoolean("m3.divider", pendingShowFocusDivider);
         outState.putInt("m3.focusIconSizeDp", pendingFocusIconSizeDp);
+        outState.putInt("m3.adaptiveSmallIconCoverage", pendingAdaptiveSmallIconCoverage);
+        outState.putInt("m3.adaptiveSmallIconRadius", pendingAdaptiveSmallIconRadius);
         outState.putInt("m3.focusIconTextGapDp", pendingFocusIconTextGapDp);
         outState.putInt("m3.focusDividerStartOffsetDp", pendingFocusDividerStartDp);
         outState.putInt("m3.focusDividerEndOffsetDp", pendingFocusDividerEndDp);
@@ -2810,6 +2821,10 @@ public final class SettingsActivity extends Activity {
         // 旧 Bundle 缺外观字段时保留已加载值；恢复数据也须遵守可保存范围。
         pendingFocusIconSizeDp = FocusRestoreSettings.normalizeFocusIconSizeDp(
                 state.getInt("m3.focusIconSizeDp", pendingFocusIconSizeDp));
+        pendingAdaptiveSmallIconCoverage = FocusRestoreSettings.normalizeAdaptiveSmallIconCoverage(
+                state.getInt("m3.adaptiveSmallIconCoverage", pendingAdaptiveSmallIconCoverage));
+        pendingAdaptiveSmallIconRadius = FocusRestoreSettings.normalizeAdaptiveSmallIconRadius(
+                state.getInt("m3.adaptiveSmallIconRadius", pendingAdaptiveSmallIconRadius));
         pendingFocusIconTextGapDp = FocusRestoreSettings.normalizeFocusIconTextGapDp(
                 state.getInt("m3.focusIconTextGapDp", pendingFocusIconTextGapDp));
         pendingFocusDividerStartDp = state.containsKey("m3.focusDividerStartOffsetDp")
@@ -4168,6 +4183,8 @@ public final class SettingsActivity extends Activity {
         pendingHideNotificationIcons = settings.hideNotificationIcons;
         pendingShowFocusDivider = settings.showFocusDivider;
         pendingFocusIconSizeDp = settings.focusIconSizeDp;
+        pendingAdaptiveSmallIconCoverage = settings.adaptiveSmallIconCoverage;
+        pendingAdaptiveSmallIconRadius = settings.adaptiveSmallIconRadius;
         pendingFocusIconTextGapDp = settings.focusIconTextGapDp;
         pendingFocusDividerStartDp = settings.focusDividerStartDp;
         pendingFocusDividerEndDp = settings.focusDividerEndDp;
@@ -4234,6 +4251,8 @@ public final class SettingsActivity extends Activity {
                 .hideNotificationIcons(pendingHideNotificationIcons)
                 .showFocusDivider(pendingShowFocusDivider)
                 .focusIconSizeDp(pendingFocusIconSizeDp)
+                .adaptiveSmallIconCoverage(pendingAdaptiveSmallIconCoverage)
+                .adaptiveSmallIconRadius(pendingAdaptiveSmallIconRadius)
                 .focusIconTextGapDp(pendingFocusIconTextGapDp)
                 .focusDividerStartDp(pendingFocusDividerStartDp)
                 .focusDividerEndDp(pendingFocusDividerEndDp)
@@ -4408,6 +4427,93 @@ public final class SettingsActivity extends Activity {
         if (feedbackToast != null) feedbackToast.cancel();
         feedbackToast = Toast.makeText(this, message, Toast.LENGTH_SHORT);
         feedbackToast.show();
+    }
+
+    private void showAdaptiveSmallIconThresholds() {
+        if (destroyed || isFinishing() || activeDialog != null) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(roundedBg(COLOR_SURFACE_HIGH, 12));
+        panel.setForceDarkAllowed(false);
+        panel.setPadding(dp(20), dp(18), dp(16), dp(16));
+        TextView title = text("自适应小图标识别阈值", 18, COLOR_TEXT_PRIMARY);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        panel.addView(title, matchWrap(dp(8)));
+        addSettingSummary(panel, "两项条件须同时满足。数值越高，识别越严格。");
+        SeekBar coverage = smallIconPercentSlider(panel, "最低不透明覆盖率",
+                FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE, pendingAdaptiveSmallIconCoverage);
+        SeekBar radius = smallIconPercentSlider(panel, "中心不透明区域半径",
+                FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS, pendingAdaptiveSmallIconRadius);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        Button reset = actionButton("恢复默认", Color.TRANSPARENT, COLOR_PRIMARY);
+        reset.setOnClickListener(view -> {
+            coverage.setProgress(FocusRestoreSettings.DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE
+                    - FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE);
+            radius.setProgress(FocusRestoreSettings.DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS
+                    - FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS);
+        });
+        actions.addView(reset, new LinearLayout.LayoutParams(-2, dp(40)));
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+        Button cancel = actionButton("取消", Color.TRANSPARENT, COLOR_TEXT_SECONDARY);
+        cancel.setOnClickListener(view -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(-2, dp(40)));
+        Button apply = actionButton("应用", COLOR_PRIMARY, Color.WHITE);
+        // 底部有三个操作，缩小横向留白以适配窄屏和大字号。
+        for (Button button : new Button[]{reset, cancel, apply}) {
+            button.setPaddingRelative(dp(10), 0, dp(10), 0);
+        }
+        apply.setOnClickListener(view -> {
+            pendingAdaptiveSmallIconCoverage = coverage.getProgress()
+                    + FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE;
+            pendingAdaptiveSmallIconRadius = radius.getProgress()
+                    + FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS;
+            dialog.dismiss();
+            markPending();
+        });
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(-2, dp(40));
+        applyParams.setMarginStart(dp(8));
+        actions.addView(apply, applyParams);
+        panel.addView(actions, matchWrap(dp(12)));
+
+        activeDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (activeDialog == dialog) activeDialog = null;
+        });
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        dialog.setContentView(scroll);
+        Window window = dialog.getWindow();
+        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.show();
+        if (window != null) {
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
+            window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private SeekBar smallIconPercentSlider(LinearLayout panel, String label, int min, int value) {
+        LinearLayout row = valueRow(label, value + "%");
+        TextView valueLabel = (TextView) row.getChildAt(1);
+        panel.addView(row, matchWrap(dp(8)));
+        SeekBar slider = new SeekBar(this);
+        styleSeekBar(slider);
+        slider.setContentDescription(label);
+        slider.setMax(100 - min);
+        slider.setProgress(value - min);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                valueLabel.setText((progress + min) + "%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        panel.addView(slider, matchWrap(dp(2)));
+        panel.addView(rangeRow(min + "%", "100%"), matchWrap(dp(4)));
+        return slider;
     }
 
     private LinearLayout valueRow(String label, String value) {
