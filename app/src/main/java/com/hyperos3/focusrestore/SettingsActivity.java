@@ -342,6 +342,7 @@ public final class SettingsActivity extends Activity {
     private ChoiceButton islandTextModeField;
     private EditText focusMaxDisplayInput;
     private TextView focusMaxDisplayValue;
+    private Switch showExpiredFocusIconSwitch;
     private final List<Runnable> defaultActionRefreshers = new ArrayList<>();
     private Switch disableIslandPropertySwitch;
     private Switch disableIslandFeatureCacheSwitch;
@@ -438,6 +439,7 @@ public final class SettingsActivity extends Activity {
     private float pendingLongPressSeconds;
     private int pendingHookMode, pendingWidthDp, pendingDelayMs, pendingIslandTextMode;
     private float pendingFocusMaxDisplaySeconds;
+    private boolean pendingShowExpiredFocusIcon;
     private String pendingGeneralSeparator, pendingSideSeparator;
     private boolean focusMaxDisplaySyncing;
     private final List<Runnable> pageListenerCleanup = new ArrayList<>();
@@ -1072,6 +1074,7 @@ public final class SettingsActivity extends Activity {
         searchTarget("width", widthValueRow);
         searchTarget("landscapeWidth", landscapeWidthValueRow);
         searchTarget("maxDisplay", focusMaxDisplayInput);
+        searchTarget("showExpiredFocusIcon", showExpiredFocusIconSwitch);
         searchTarget("timeoutExempt", timeoutExemptButton);
         searchTarget("iconOrder", focusIconOrderContainer);
         searchTarget("iconTint", tintIslandIconSwitch);
@@ -1286,6 +1289,7 @@ public final class SettingsActivity extends Activity {
         islandTextModeField = null;
         focusMaxDisplayInput = null;
         focusMaxDisplayValue = null;
+        showExpiredFocusIconSwitch = null;
         disableIslandPropertySwitch = null;
         disableIslandFeatureCacheSwitch = null;
         allowFocusClickSwitch = null;
@@ -1665,8 +1669,13 @@ public final class SettingsActivity extends Activity {
             syncFocusMaxDisplayInput();
         }, () -> pendingFocusMaxDisplaySeconds == FocusRestoreSettings.DEFAULT_FOCUS_MAX_DISPLAY_SECONDS, () -> true);
         focusPanel.addView(text(
-                "到期只隐藏焦点，通知仍保留；支持两位小数。",
+                "到期收起焦点并保留原通知。时长支持两位小数。",
                 13, COLOR_TEXT_SECONDARY), matchWrap(dp(6)));
+        addSettingDivider(focusPanel);
+        showExpiredFocusIconSwitch = createSwitch("超时后显示普通通知图标");
+        showExpiredFocusIconSwitch.setChecked(pendingShowExpiredFocusIcon);
+        focusPanel.addView(showExpiredFocusIconSwitch, matchWrap(dp(4)));
+        addSettingSummary(focusPanel, "焦点收起后，交由系统按普通通知的优先级和数量上限显示小图标。");
         addSettingDivider(focusPanel);
         timeoutExemptButton = new Button(this);
         timeoutExemptButton.setText(timeoutExemptLabel());
@@ -2762,6 +2771,7 @@ public final class SettingsActivity extends Activity {
         outState.putBoolean("m3.islandRichText", pendingIslandRichText);
         outState.putInt("m3.islandTextMode", pendingIslandTextMode);
         outState.putFloat("m3.focusMaxSeconds", pendingFocusMaxDisplaySeconds);
+        outState.putBoolean("m3.showExpiredFocusIcon", pendingShowExpiredFocusIcon);
         outState.putBoolean("m3.property", pendingDisableIslandProperty);
         outState.putBoolean("m3.cache", pendingDisableIslandFeatureCache);
         outState.putBoolean("m3.click", pendingAllowFocusClick);
@@ -2863,6 +2873,7 @@ public final class SettingsActivity extends Activity {
         pendingIslandTextMode = state.getInt("m3.islandTextMode", pendingIslandTextMode);
         pendingFocusMaxDisplaySeconds = state.getFloat("m3.focusMaxSeconds",
                 pendingFocusMaxDisplaySeconds);
+        pendingShowExpiredFocusIcon = state.getBoolean("m3.showExpiredFocusIcon", pendingShowExpiredFocusIcon);
         pendingDisableIslandProperty = state.getBoolean("m3.property", pendingDisableIslandProperty);
         pendingDisableIslandFeatureCache = state.getBoolean("m3.cache", pendingDisableIslandFeatureCache);
         pendingAllowFocusClick = state.getBoolean("m3.click", pendingAllowFocusClick);
@@ -3043,6 +3054,12 @@ public final class SettingsActivity extends Activity {
             });
         }
         if (disableIslandPropertySwitch != null) disableIslandPropertySwitch.setOnCheckedChangeListener((b, c) -> { pendingDisableIslandProperty = c; markPending(); });
+        if (showExpiredFocusIconSwitch != null) {
+            showExpiredFocusIconSwitch.setOnCheckedChangeListener((button, checked) -> {
+                pendingShowExpiredFocusIcon = checked;
+                markPending();
+            });
+        }
         if (disableIslandFeatureCacheSwitch != null) disableIslandFeatureCacheSwitch.setOnCheckedChangeListener((b, c) -> { pendingDisableIslandFeatureCache = c; markPending(); });
         if (tintIslandIconSwitch != null) tintIslandIconSwitch.setOnCheckedChangeListener((b, c) -> {
             pendingTintIslandIcon = c;
@@ -4221,6 +4238,7 @@ public final class SettingsActivity extends Activity {
         pendingIslandRichText = settings.islandRichText;
         pendingIslandTextMode = settings.islandTextMode;
         pendingFocusMaxDisplaySeconds = settings.focusMaxDisplaySeconds;
+        pendingShowExpiredFocusIcon = settings.showExpiredFocusIcon;
         pendingShowDesktopIcon = settings.showDesktopIcon;
         pendingUseLegacyLogo = settings.useLegacyLogo;
         if (showDesktopIconSwitch != null) {
@@ -4325,6 +4343,7 @@ public final class SettingsActivity extends Activity {
                 .touchWidthLandscapeDp(pendingTouchWidthLandscapeDp)
                 .islandTextMode(pendingIslandTextMode)
                 .focusMaxDisplaySeconds(pendingFocusMaxDisplaySeconds)
+                .showExpiredFocusIcon(pendingShowExpiredFocusIcon)
                 .showDesktopIcon(pendingShowDesktopIcon)
                 .useLegacyLogo(pendingUseLegacyLogo)
                 .islandGeneralSeparator(pendingGeneralSeparator)

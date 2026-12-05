@@ -800,6 +800,7 @@ public class ExperimentalSettingsTest {
                 .islandCompat(true)
                 .islandTextMode(FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT)
                 .focusMaxDisplaySeconds(7.25f)
+                .showExpiredFocusIcon(false)
                 .islandGeneralSeparator("·")
                 .islandSideSeparator("·")
                 .build();
@@ -813,6 +814,7 @@ public class ExperimentalSettingsTest {
                 memoryPreferences(values));
         assertEquals(FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT, reloaded.islandTextMode);
         assertEquals(7.25f, reloaded.focusMaxDisplaySeconds, 0.0001f);
+        assertFalse(reloaded.showExpiredFocusIcon);
 
         // ...and reach SystemUI through the provider wire format.
         Object[] row = legacyProviderRow(reloaded, "·");
@@ -820,6 +822,7 @@ public class ExperimentalSettingsTest {
         HookSettings hook = HookSettings.fromCursor(positionedCursor(row));
         assertEquals(FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT, hook.islandTextMode);
         assertEquals(7.25f, hook.focusMaxDisplaySeconds, 0.0001f);
+        assertTrue(hook.showExpiredFocusIcon);
     }
 
     @Test

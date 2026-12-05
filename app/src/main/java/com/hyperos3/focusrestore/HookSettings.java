@@ -67,6 +67,7 @@ final class HookSettings {
     final int touchWidthLandscapeDp;
     final int islandTextMode;
     final float focusMaxDisplaySeconds;
+    final boolean showExpiredFocusIcon;
     final String generalSeparator;
     final String sideSeparator;
     final Set<String> islandForcePackages;
@@ -89,7 +90,7 @@ final class HookSettings {
                          boolean notificationRowClickFallback, boolean independentFocusBanner,
                           boolean longPressNotificationRowClick, float longPressSeconds, boolean focusSwipeEnabled, boolean adaptiveFocusWidth,
                          boolean customTouchWidth, int touchWidthDp, int touchWidthLandscapeDp,
-                         int islandTextMode, float focusMaxDisplaySeconds,
+                         int islandTextMode, float focusMaxDisplaySeconds, boolean showExpiredFocusIcon,
                          String generalSeparator,
                          String sideSeparator, Set<String> forcePackages,
                          Set<String> timeoutExemptPackages,
@@ -148,6 +149,7 @@ final class HookSettings {
         this.islandTextMode = FocusRestoreSettings.normalizeIslandTextMode(islandTextMode);
         this.focusMaxDisplaySeconds =
                 FocusRestoreSettings.normalizeMaxDisplaySeconds(focusMaxDisplaySeconds);
+        this.showExpiredFocusIcon = showExpiredFocusIcon;
         this.generalSeparator = InputLimits.limitSeparator(generalSeparator == null
                 ? FocusRestoreSettings.DEFAULT_ISLAND_SEPARATOR : generalSeparator);
         this.sideSeparator = InputLimits.limitSeparator(sideSeparator == null
@@ -188,7 +190,7 @@ final class HookSettings {
                 source.notificationRowClickFallback, source.independentFocusBanner,
                 source.longPressNotificationRowClick, source.longPressSeconds, source.focusSwipeEnabled, source.adaptiveFocusWidth,
                 source.customTouchWidth, source.touchWidthDp, source.touchWidthLandscapeDp,
-                source.islandTextMode, source.focusMaxDisplaySeconds,
+                source.islandTextMode, source.focusMaxDisplaySeconds, source.showExpiredFocusIcon,
                 source.islandGeneralSeparator, source.islandSideSeparator,
                 source.islandForcePackages, source.focusTimeoutExemptPackages,
                 source.hideTimeNormal, source.hideTimeMedia, source.hideTimeDevice,
@@ -289,6 +291,8 @@ final class HookSettings {
                 readInt(cursor, SettingsContract.ISLAND_TEXT_MODE,
                         FocusRestoreSettings.DEFAULT_ISLAND_TEXT_MODE),
                 focusMaxDisplaySeconds,
+                readBoolean(cursor, SettingsContract.SHOW_EXPIRED_FOCUS_ICON,
+                        FocusRestoreSettings.DEFAULT_SHOW_EXPIRED_FOCUS_ICON),
                 readString(cursor, SettingsContract.ISLAND_GENERAL_SEPARATOR, legacySeparator),
                 readString(cursor, SettingsContract.ISLAND_SIDE_SEPARATOR, legacySeparator),
                 splitPackages(readString(cursor, SettingsContract.ISLAND_FORCE_PACKAGES, "")),
@@ -359,6 +363,7 @@ final class HookSettings {
                 + " interceptElementAnimation=" + interceptElementAnimation
                 + " islandTextMode=" + islandTextMode
                 + " focusMaxDisplaySeconds=" + focusMaxDisplaySeconds
+                + " showExpiredFocusIcon=" + showExpiredFocusIcon
                 + " forcePackages=" + islandForcePackages
                 + " timeoutExemptPackages=" + focusTimeoutExemptPackages
                 + " islandSeparator=" + displaySeparator(generalSeparator)

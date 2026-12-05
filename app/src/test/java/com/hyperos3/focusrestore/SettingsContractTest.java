@@ -56,7 +56,7 @@ public class SettingsContractTest {
                 "notification_row_click_fallback", "long_press_notification_row_click", "long_press_seconds",
                 "focus_swipe_enabled", "adaptive_focus_width",
                 "custom_touch_width", "touch_width_dp", "touch_width_landscape_dp",
-                "focus_max_display_seconds", "focus_timeout_exempt_packages",
+                "focus_max_display_seconds", "show_expired_focus_icon", "focus_timeout_exempt_packages",
                 "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
                 "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
                 "intercept_element_animation",
@@ -85,7 +85,8 @@ public class SettingsContractTest {
                 SettingsContract.FOCUS_SWIPE_ENABLED, SettingsContract.ADAPTIVE_FOCUS_WIDTH,
                 SettingsContract.CUSTOM_TOUCH_WIDTH, SettingsContract.TOUCH_WIDTH_DP,
                 SettingsContract.TOUCH_WIDTH_LANDSCAPE_DP,
-                SettingsContract.FOCUS_MAX_DISPLAY_SECONDS, SettingsContract.FOCUS_TIMEOUT_EXEMPT_PACKAGES,
+                SettingsContract.FOCUS_MAX_DISPLAY_SECONDS, SettingsContract.SHOW_EXPIRED_FOCUS_ICON,
+                SettingsContract.FOCUS_TIMEOUT_EXEMPT_PACKAGES,
                 SettingsContract.MEDIA_FOCUS_ENABLED, SettingsContract.MEDIA_FOCUS_NATIVE_BANNER,
                 SettingsContract.MEDIA_FOCUS_CAST_PICKER, SettingsContract.MEDIA_FOCUS_CAST_DIRECT,
                 SettingsContract.HIDE_TIME_NORMAL, SettingsContract.HIDE_TIME_MEDIA,
@@ -95,7 +96,7 @@ public class SettingsContractTest {
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(63, SettingsContract.COLUMNS.length);
+        assertEquals(64, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);
@@ -496,6 +497,22 @@ public class SettingsContractTest {
         assertEquals(-25, fallback.focusDividerStartDp);
         assertEquals(0, fallback.focusDividerEndDp);
         assertEquals(160, fallback.widthDp);
+    }
+
+    @Test
+    public void expiredFocusIconDefaultsOnAndProviderPreservesOptOut() {
+        FocusRestoreSettings enabled = FocusRestoreSettings.defaults();
+        assertTrue(enabled.showExpiredFocusIcon);
+        assertTrue(HookSettings.fromSettings(enabled).showExpiredFocusIcon);
+        assertTrue(HookSettings.fromCursor(namedCursor(LEGACY_COLUMNS,
+                SettingsContract.toRow(enabled, "legacy", LEGACY_COLUMNS))).showExpiredFocusIcon);
+
+        FocusRestoreSettings disabled = FocusRestoreSettings.edit().showExpiredFocusIcon(false).build();
+        String[] projection = {"text_width_dp", "show_expired_focus_icon", "limit_text_width", "marquee_delay_ms"};
+        Object[] row = SettingsContract.toRow(disabled, "legacy", projection);
+        assertEquals(0, row[1]);
+        assertFalse(HookSettings.fromCursor(namedCursor(projection, row)).showExpiredFocusIcon);
+        assertFalse(HookSettings.fromSettings(disabled).showExpiredFocusIcon);
     }
 
     private static FocusRestoreSettings distinctiveSettings() {

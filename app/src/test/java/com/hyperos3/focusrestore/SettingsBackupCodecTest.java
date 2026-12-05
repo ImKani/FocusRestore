@@ -127,7 +127,8 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(55, fields);
+        assertEquals(56, fields);
+        assertFalse(groups.getJSONObject("focus").getBoolean("show_expired_focus_icon"));
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
                 "focus_divider_start_dp", "focus_divider_end_dp"}) {
@@ -631,7 +632,8 @@ public class SettingsBackupCodecTest {
                 .notificationRowClickFallback(true).independentFocusBanner(true)
                 .longPressNotificationRowClick(true).longPressSeconds(2.75f).focusSwipeEnabled(true).adaptiveFocusWidth(true).islandTextMode(1)
                 .customTouchWidth(true).touchWidthDp(100).touchWidthLandscapeDp(720)
-                .focusMaxDisplaySeconds(12.34f).islandGeneralSeparator("general").islandSideSeparator("side")
+                .focusMaxDisplaySeconds(12.34f).showExpiredFocusIcon(false)
+                .islandGeneralSeparator("general").islandSideSeparator("side")
                 .showDesktopIcon(direct).useLegacyLogo(!direct)
                 .islandForcePackages(new HashSet<>(Arrays.asList("com.example.z", "com.example.a")))
                 .focusTimeoutExemptPackages(Collections.singleton("com.example.travel"))
@@ -678,7 +680,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 57, count);
+        assertEquals("current user snapshot field count", 58, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

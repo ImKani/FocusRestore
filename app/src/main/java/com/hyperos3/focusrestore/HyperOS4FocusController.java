@@ -166,13 +166,10 @@ final class HyperOS4FocusController {
         @Override public void set(View target, int visibility) { target.setVisibility(visibility); }
     });
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Runnable expiryCheck = this::runExpiryCheck;
-    private String displayedKey;
     private volatile Object nativeHomeModel;
     private volatile NativeChipPolicy nativeChipPolicy = NativeChipPolicy.unknown();
     private final Map<ViewGroup, java.lang.ref.WeakReference<Object>> nativeBindings = new WeakHashMap<>();
     private boolean nativeChipReadQueued, nativeChipFailureLogged;
-    private long displayedStamp = -1L;
     private long remoteViewsApplyCount, remoteViewsApplyNanos, renderReuseCount;
     private final NotificationIconHider notificationIconHider;
     /** notificationIcons 资源 id；渲染时用它重新解析容器，避免只依赖 onFinishInflate 时的一次性绑定。 */
@@ -660,7 +657,6 @@ final class HyperOS4FocusController {
         renderGeneration++;
         renderPosted = false;
         renderPostHost = null;
-        mainHandler.removeCallbacks(expiryCheck);
         notificationIconHider.clear();
         visibilityOwner.releaseAll();
         unregisterDarkReceiver();
@@ -768,14 +764,10 @@ final class HyperOS4FocusController {
                 + " generation=" + generation + " version=" + BuildConfig.VERSION_NAME
                 + " code=" + BuildConfig.VERSION_CODE + " pid=" + android.os.Process.myPid());
         boolean committed = render(host, best, generation);
-        if (best == null) {
-            displayedKey = null;
-            displayedStamp = -1L;
-        } else if (committed) {
+        if (best != null && committed) {
             // View提交后等待布局；失败和已失效的渲染不得启动期限。
             host.postOnAnimation(() -> commitDisplayed(host, best, generation));
         }
-        if (best == null) scheduleExpiryCheck(null);
     }
 
     private void commitDisplayed(FocusHostView host, DisplayItem item, long generation) {
@@ -785,31 +777,10 @@ final class HyperOS4FocusController {
                 || host.currentNotificationEntry != item.notificationEntry
                 || notificationStamp(item.notificationEntry) != item.postTime
                 || !currentlyAllowed(item.notificationEntry, item.key)) return;
-        long stamp = notificationStamp(item.notificationEntry);
-        if (!item.key.equals(displayedKey) || stamp != displayedStamp) {
-            itemFactory.onDisplayed(item.notificationEntry);
-            displayedKey = item.key;
-            displayedStamp = stamp;
-        }
-        scheduleExpiryCheck(item);
+        itemFactory.onDisplayed(item.notificationEntry);
     }
 
-    /**
-     * The candidate list only changes on notification events, so a displayed focus with a finite
-     * limit needs its own wake-up to disappear exactly when the user's time is up.
-     */
-    private void scheduleExpiryCheck(DisplayItem item) {
-        mainHandler.removeCallbacks(expiryCheck);
-        if (item == null) return;
-        long remaining = itemFactory.expiryRemainingMillis(item.notificationEntry);
-        if (remaining == Long.MAX_VALUE) return;
-        mainHandler.postDelayed(expiryCheck, Math.max(0L, remaining) + 32L);
-    }
-
-    private void runExpiryCheck() {
-        FocusHostView host = focusHost;
-        if (host == null) return;
-        logger.log("OS4 display limit reached; re-evaluating focus candidates");
+    void onDisplayLimitChanged() {
         renderBest();
     }
 

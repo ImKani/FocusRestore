@@ -245,13 +245,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     private final Map<String, WeakReference<Object>> notificationEntries =
             Collections.synchronizedMap(new LinkedHashMap<>());
     private final FocusDisplayLedger focusDisplayWindows = new FocusDisplayLedger(SystemClock::elapsedRealtime);
-    private final Runnable os3ExpiryCheck = () -> {
-        Object controller = os3PromptControllerRef.get();
-        if (controller != null) {
-            try { FocusReflection.callMethod(controller, "updateVisibilityCore"); }
-            catch (Throwable failure) { error("OS3 display expiry", failure); }
-        }
+    private final Runnable focusExpiryCheck = () -> {
+        updateFocusExpiry();
+        if (currentSettings.showExpiredFocusIcon) refreshExpiredFocusIcons();
     };
+    private ExpiredFocusNotificationIcons expiredFocusIcons;
+    private long lastFocusExpiryCheck;
+    private long scheduledFocusExpiry = Long.MAX_VALUE;
 
     @Override
     public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam lpparam) {
@@ -413,6 +413,22 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             visibilityPolicy.install();
         }
         hookNotificationEntries();
+        boolean os4 = installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4;
+        expiredFocusIcons = new ExpiredFocusNotificationIcons(hookInstaller, () -> {
+            HookSettings settings = currentSettings;
+            if (!settings.showExpiredFocusIcon || settings.focusMaxDisplaySeconds <= 0f) return null;
+            long now = SystemClock.elapsedRealtime();
+            long firstExpiry = focusDisplayWindows.nextExpiryAfter(-1L,
+                    pkg -> displayLimitMillis(settings, pkg));
+            if (firstExpiry > now) return null;
+            return sbn -> focusDisplayWindows.remainingAt(sbn.getKey(), sbn.getPostTime(),
+                    displayLimitMillis(settings, sbn.getPackageName()), now) == 0;
+        });
+        try {
+            expiredFocusIcons.install(classLoader, os4);
+        } catch (Throwable failure) {
+            error("install expired Focus ordinary notification icons", failure);
+        }
         log("installing configuredMode=OS" + installedHookMode
                 + " settings=" + currentSettings.describe());
         try {
@@ -3646,6 +3662,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             boolean advancedMaterialChanged;
             boolean iconSelectionChanged;
             boolean hideTimeChanged;
+            boolean displayLimitChanged;
+            boolean expiredIconSettingChanged;
             synchronized (this) {
                 if (generation != settingsReadGeneration) return false;
                 swipeChanged = currentSettings.focusSwipeEnabled != next.focusSwipeEnabled;
@@ -3658,6 +3676,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                         || !currentSettings.islandForcePackages.equals(next.islandForcePackages);
                 richTextChanged = currentSettings.islandRichText != next.islandRichText;
                 advancedMaterialChanged = currentSettings.advancedMaterialEnabled != next.advancedMaterialEnabled;
+                displayLimitChanged = currentSettings.focusMaxDisplaySeconds != next.focusMaxDisplaySeconds
+                        || !currentSettings.focusTimeoutExemptPackages.equals(next.focusTimeoutExemptPackages);
+                expiredIconSettingChanged = currentSettings.showExpiredFocusIcon != next.showExpiredFocusIcon;
                 hideTimeChanged = false;
                 for (int kind : new int[]{FocusKind.NORMAL, FocusKind.MEDIA, FocusKind.DEVICE}) {
                     hideTimeChanged |= currentSettings.hideTimeForKind(kind) != next.hideTimeForKind(kind);
@@ -3670,6 +3691,15 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                             + " installedMode=OS" + installedHookMode
                             + "; restart SystemUI or device to apply");
                 }
+            }
+            if ((displayLimitChanged || expiredIconSettingChanged) && modeHooksInstalled && mainHandler != null) {
+                mainHandler.post(() -> {
+                    if (displayLimitChanged) updateFocusExpiry();
+                    // 关闭时重建一次，撤回仍存活的到期通知在原生列表中的普通图标分类。
+                    if (expiredIconSettingChanged || currentSettings.showExpiredFocusIcon) {
+                        refreshExpiredFocusIcons();
+                    }
+                });
             }
             if (advancedMaterialChanged && mainHandler != null) {
                 // 设置读取在后台；刷新时使用最新门控，不捕获旧配置，后续无关更新也不丢清理。
@@ -4754,7 +4784,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         os3CommitQueued = true;
         mainHandler.post(() -> {
             os3CommitQueued = false;
-            mainHandler.removeCallbacks(os3ExpiryCheck);
             Object controller = os3PromptControllerRef.get();
             if (controller == null || !getBooleanField(controller, "mIsFocusedNotifPromptShowing", false)) return;
             Object rawView = getField(controller, "mView");
@@ -4763,8 +4792,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             View view = (View) rawView;
             if (!view.isAttachedToWindow() || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) return;
             markFocusDisplayed(current);
-            long remaining = remainingDisplayMillis(current);
-            if (remaining != Long.MAX_VALUE) mainHandler.postDelayed(os3ExpiryCheck, Math.max(1L, remaining));
         });
     }
 
@@ -7074,13 +7101,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
      * window; plain content updates do not extend the current one.
      */
     private long remainingDisplayMillis(FocusData data) {
-        float seconds = currentSettings == null ? 0f : currentSettings.focusMaxDisplaySeconds;
-        if (seconds <= 0f || data == null || TextUtils.isEmpty(data.key)) {
-            return Long.MAX_VALUE;
-        }
-        // An exempt app keeps the duration the system itself gives the focus notification.
-        if (isTimeoutExempt(data.packageName)) return Long.MAX_VALUE;
-        long limit = Math.max(1L, (long) (seconds * 1000f));
+        if (data == null || TextUtils.isEmpty(data.key)) return Long.MAX_VALUE;
+        long limit = displayLimitMillis(currentSettings, data.packageName);
+        if (limit == Long.MAX_VALUE) return limit;
         return focusDisplayWindows.remaining(data.key, displayGeneration(data), limit);
     }
 
@@ -7089,10 +7112,12 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
      * separate from the focus whitelist: the whitelist decides whether island content becomes a focus
      * notification at all, this decides how long the module lets it stay on the status bar.
      */
-    private boolean isTimeoutExempt(String packageName) {
-        if (TextUtils.isEmpty(packageName)) return false;
-        HookSettings settings = currentSettings;
-        return settings != null && settings.focusTimeoutExemptPackages.contains(packageName);
+    private static long displayLimitMillis(HookSettings settings, String packageName) {
+        if (settings == null || settings.focusMaxDisplaySeconds <= 0f
+                || (packageName != null && settings.focusTimeoutExemptPackages.contains(packageName))) {
+            return Long.MAX_VALUE;
+        }
+        return Math.max(1L, (long) (settings.focusMaxDisplaySeconds * 1000f));
     }
 
     /**
@@ -7108,10 +7133,49 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     }
 
     private void markFocusDisplayed(FocusData data) {
-        float seconds = currentSettings == null ? 0f : currentSettings.focusMaxDisplaySeconds;
-        if (seconds <= 0f || data == null || TextUtils.isEmpty(data.key)) return;
-        if (isTimeoutExempt(data.packageName)) return;
-        focusDisplayWindows.displayed(data.key, displayGeneration(data));
+        if (data == null || displayLimitMillis(currentSettings, data.packageName) == Long.MAX_VALUE) return;
+        if (focusDisplayWindows.displayed(data.key, displayGeneration(data), data.packageName)) {
+            scheduleFocusExpiryCheck();
+        }
+    }
+
+    private void scheduleFocusExpiryCheck() {
+        HookSettings settings = currentSettings;
+        long next = focusDisplayWindows.nextExpiryAfter(lastFocusExpiryCheck,
+                pkg -> displayLimitMillis(settings, pkg));
+        if (next == scheduledFocusExpiry) return;
+        mainHandler.removeCallbacks(focusExpiryCheck);
+        scheduledFocusExpiry = next;
+        if (next != Long.MAX_VALUE) {
+            mainHandler.postDelayed(focusExpiryCheck, Math.max(0L, next - SystemClock.elapsedRealtime()));
+        }
+    }
+
+    private void updateFocusExpiry() {
+        mainHandler.removeCallbacks(focusExpiryCheck);
+        scheduledFocusExpiry = Long.MAX_VALUE;
+        lastFocusExpiryCheck = SystemClock.elapsedRealtime();
+        // 最近期限同时覆盖已让位、已手动切走的 Focus，通知列表没有新事件时也会自行更新。
+        scheduleFocusExpiryCheck();
+        if (os4Controller != null) {
+            os4Controller.onDisplayLimitChanged();
+        } else {
+            Object controller = os3PromptControllerRef.get();
+            if (controller != null) {
+                try { FocusReflection.callMethod(controller, "updateVisibilityCore"); }
+                catch (Throwable failure) { error("OS3 display expiry", failure); }
+            }
+        }
+    }
+
+    private void refreshExpiredFocusIcons() {
+        try {
+            if (expiredFocusIcons != null && expiredFocusIcons.refresh()) {
+                debug("focus display expiry requested native notification list rebuild");
+            }
+        } catch (Throwable failure) {
+            error("rebuild native notification icons after display expiry", failure);
+        }
     }
 
     private long remainingDisplayMillis(Object entry) {

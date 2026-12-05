@@ -105,6 +105,7 @@ final class SettingsBackupCodec {
                     "island_separator", "island_force_packages");
             JSONObject focus = group(groups, "focus", "limit_text_width", "text_width_dp",
                     "text_width_landscape_dp", "focus_max_display_seconds",
+                    FocusRestoreSettings.KEY_SHOW_EXPIRED_FOCUS_ICON,
                     "focus_timeout_exempt_packages", "hide_notification_icons", "show_focus_divider",
                     "focus_divider_start_offset_dp", "focus_divider_end_offset_dp", "focus_divider_start_dp", "focus_divider_end_dp", "focus_divider_width_dp", "focus_divider_style",
                     "hide_time_normal", "hide_time_media", "hide_time_device");
@@ -173,6 +174,8 @@ final class SettingsBackupCodec {
                     .islandSideSeparator(separator(island, "island_side_separator", legacySeparator))
                     .islandForcePackages(forcePackages)
                     .focusMaxDisplaySeconds(seconds(focus, "focus_max_display_seconds", defaults.focusMaxDisplaySeconds))
+                    .showExpiredFocusIcon(bool(focus, FocusRestoreSettings.KEY_SHOW_EXPIRED_FOCUS_ICON,
+                            defaults.showExpiredFocusIcon))
                     .focusTimeoutExemptPackages(timeoutExemptPackages)
                     .hideNotificationIcons(bool(focus, "hide_notification_icons", defaults.hideNotificationIcons))
                     .showFocusDivider(bool(focus, "show_focus_divider", defaults.showFocusDivider))
@@ -239,6 +242,7 @@ final class SettingsBackupCodec {
                 "focus", entries("limit_text_width", settings.limitWidth,
                         "text_width_dp", settings.widthDp, "text_width_landscape_dp", settings.widthLandscapeDp,
                         "focus_max_display_seconds", settings.focusMaxDisplaySeconds,
+                        FocusRestoreSettings.KEY_SHOW_EXPIRED_FOCUS_ICON, settings.showExpiredFocusIcon,
                         "focus_timeout_exempt_packages", new TreeSet<>(settings.focusTimeoutExemptPackages),
                         "hide_notification_icons", settings.hideNotificationIcons,
                         "show_focus_divider", settings.showFocusDivider,

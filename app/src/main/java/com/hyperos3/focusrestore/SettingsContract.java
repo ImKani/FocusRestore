@@ -71,29 +71,30 @@ final class SettingsContract {
 
     // 最大显示时间与独立豁免名单。
     static final int FOCUS_MAX_DISPLAY_SECONDS = 45;
-    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 46;
+    static final int SHOW_EXPIRED_FOCUS_ICON = 46;
+    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 47;
 
     // 媒体焦点与流转。
-    static final int MEDIA_FOCUS_ENABLED = 47;
-    static final int MEDIA_FOCUS_NATIVE_BANNER = 48;
-    static final int MEDIA_FOCUS_CAST_PICKER = 49;
-    static final int MEDIA_FOCUS_CAST_DIRECT = 50;
+    static final int MEDIA_FOCUS_ENABLED = 48;
+    static final int MEDIA_FOCUS_NATIVE_BANNER = 49;
+    static final int MEDIA_FOCUS_CAST_PICKER = 50;
+    static final int MEDIA_FOCUS_CAST_DIRECT = 51;
 
     // 隐藏状态栏时间与媒体简短显示。
-    static final int HIDE_TIME_NORMAL = 51;
-    static final int HIDE_TIME_MEDIA = 52;
-    static final int HIDE_TIME_DEVICE = 53;
-    static final int MEDIA_BRIEF_DISPLAY = 54;
-    static final int MEDIA_BRIEF_FIELDS = 55;
-    static final int INTERCEPT_ELEMENT_ANIMATION = 56;
+    static final int HIDE_TIME_NORMAL = 52;
+    static final int HIDE_TIME_MEDIA = 53;
+    static final int HIDE_TIME_DEVICE = 54;
+    static final int MEDIA_BRIEF_DISPLAY = 55;
+    static final int MEDIA_BRIEF_FIELDS = 56;
+    static final int INTERCEPT_ELEMENT_ANIMATION = 57;
 
     // 历史字段仍响应旧 projection；废弃功能不恢复，旧分隔符只供缺列回退。
-    static final int LEGACY_ISLAND_SEPARATOR = 57;
-    static final int EXPAND_ISLAND_ON_CLICK = 58;
-    static final int NOTIFICATION_ICON_HIDE_MODE = 59;
-    static final int ISLAND_CUSTOM_RULES = 60;
-    static final int SHOW_DESKTOP_ICON = 61;
-    static final int USE_LEGACY_LOGO = 62;
+    static final int LEGACY_ISLAND_SEPARATOR = 58;
+    static final int EXPAND_ISLAND_ON_CLICK = 59;
+    static final int NOTIFICATION_ICON_HIDE_MODE = 60;
+    static final int ISLAND_CUSTOM_RULES = 61;
+    static final int SHOW_DESKTOP_ICON = 62;
+    static final int USE_LEGACY_LOGO = 63;
 
     static final String[] COLUMNS = {
             "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
@@ -111,7 +112,7 @@ final class SettingsContract {
             "notification_row_click_fallback", "long_press_notification_row_click", "long_press_seconds",
             "focus_swipe_enabled", "adaptive_focus_width",
             "custom_touch_width", "touch_width_dp", "touch_width_landscape_dp",
-            "focus_max_display_seconds", "focus_timeout_exempt_packages",
+            "focus_max_display_seconds", FocusRestoreSettings.KEY_SHOW_EXPIRED_FOCUS_ICON, "focus_timeout_exempt_packages",
             "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
             "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
             "intercept_element_animation",
@@ -193,6 +194,7 @@ final class SettingsContract {
         row[TOUCH_WIDTH_LANDSCAPE_DP] = settings.touchWidthLandscapeDp;
 
         row[FOCUS_MAX_DISPLAY_SECONDS] = settings.focusMaxDisplaySeconds;
+        row[SHOW_EXPIRED_FOCUS_ICON] = settings.showExpiredFocusIcon ? 1 : 0;
         row[FOCUS_TIMEOUT_EXEMPT_PACKAGES] = joinPackages(settings.focusTimeoutExemptPackages);
 
         row[MEDIA_FOCUS_ENABLED] = settings.mediaFocusEnabled ? 1 : 0;

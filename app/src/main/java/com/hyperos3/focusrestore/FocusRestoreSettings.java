@@ -94,6 +94,7 @@ public final class FocusRestoreSettings {
     public static final String KEY_TOUCH_WIDTH_LANDSCAPE_DP = "touch_width_landscape_dp";
     public static final String KEY_ISLAND_TEXT_MODE = "island_text_mode";
     public static final String KEY_FOCUS_MAX_DISPLAY_SECONDS = "focus_max_display_seconds";
+    public static final String KEY_SHOW_EXPIRED_FOCUS_ICON = "show_expired_focus_icon";
     public static final String KEY_SHOW_DESKTOP_ICON = "show_desktop_icon";
     public static final String KEY_USE_LEGACY_LOGO = "use_legacy_logo";
     static final String KEY_HOOK_SETTINGS_READY = "hook_settings_ready";
@@ -171,6 +172,7 @@ public final class FocusRestoreSettings {
     public static final String DEFAULT_ISLAND_SEPARATOR = "·";
     /** Seconds, so the settings input can accept two decimal places. Zero means unlimited. */
     public static final float DEFAULT_FOCUS_MAX_DISPLAY_SECONDS = 0f;
+    public static final boolean DEFAULT_SHOW_EXPIRED_FOCUS_ICON = true;
     public static final float MIN_FOCUS_MAX_DISPLAY_SECONDS = 2f;
     public static final float MAX_FOCUS_MAX_DISPLAY_SECONDS = 3600f;
     public static final int ISLAND_TEXT_MODE_FULL = 0;
@@ -231,6 +233,7 @@ public final class FocusRestoreSettings {
     public final int touchWidthLandscapeDp;
     public final int islandTextMode;
     public final float focusMaxDisplaySeconds;
+    public final boolean showExpiredFocusIcon;
     public final boolean showDesktopIcon;
     public final boolean useLegacyLogo;
     public final String islandGeneralSeparator;
@@ -298,6 +301,7 @@ public final class FocusRestoreSettings {
                 MAX_LANDSCAPE_WIDTH_DP);
         this.islandTextMode = normalizeIslandTextMode(editor.islandTextMode);
         this.focusMaxDisplaySeconds = normalizeMaxDisplaySeconds(editor.focusMaxDisplaySeconds);
+        this.showExpiredFocusIcon = editor.showExpiredFocusIcon;
         this.showDesktopIcon = editor.showDesktopIcon;
         this.useLegacyLogo = editor.useLegacyLogo;
         this.islandGeneralSeparator = valueOrDefault(editor.islandGeneralSeparator);
@@ -366,6 +370,7 @@ public final class FocusRestoreSettings {
         private int touchWidthLandscapeDp = DEFAULT_TOUCH_WIDTH_LANDSCAPE_DP;
         private int islandTextMode = DEFAULT_ISLAND_TEXT_MODE;
         private float focusMaxDisplaySeconds = DEFAULT_FOCUS_MAX_DISPLAY_SECONDS;
+        private boolean showExpiredFocusIcon = DEFAULT_SHOW_EXPIRED_FOCUS_ICON;
         private boolean showDesktopIcon = DEFAULT_SHOW_DESKTOP_ICON;
         private boolean useLegacyLogo = DEFAULT_USE_LEGACY_LOGO;
         private String islandGeneralSeparator = DEFAULT_ISLAND_SEPARATOR;
@@ -429,6 +434,7 @@ public final class FocusRestoreSettings {
             this.touchWidthLandscapeDp = source.touchWidthLandscapeDp;
             this.islandTextMode = source.islandTextMode;
             this.focusMaxDisplaySeconds = source.focusMaxDisplaySeconds;
+            this.showExpiredFocusIcon = source.showExpiredFocusIcon;
             this.showDesktopIcon = source.showDesktopIcon;
             this.useLegacyLogo = source.useLegacyLogo;
             this.islandGeneralSeparator = source.islandGeneralSeparator;
@@ -509,6 +515,9 @@ public final class FocusRestoreSettings {
         public Editor islandTextMode(int value) { this.islandTextMode = value; return this; }
         public Editor focusMaxDisplaySeconds(float value) {
             this.focusMaxDisplaySeconds = value; return this;
+        }
+        public Editor showExpiredFocusIcon(boolean value) {
+            this.showExpiredFocusIcon = value; return this;
         }
         public Editor showDesktopIcon(boolean value) { this.showDesktopIcon = value; return this; }
         public Editor useLegacyLogo(boolean value) { this.useLegacyLogo = value; return this; }
@@ -834,6 +843,7 @@ public final class FocusRestoreSettings {
                         DEFAULT_TOUCH_WIDTH_LANDSCAPE_DP))
                 .islandTextMode(values.getInt(KEY_ISLAND_TEXT_MODE, DEFAULT_ISLAND_TEXT_MODE))
                 .focusMaxDisplaySeconds(values.readMaxDisplaySeconds())
+                .showExpiredFocusIcon(values.getBoolean(KEY_SHOW_EXPIRED_FOCUS_ICON, DEFAULT_SHOW_EXPIRED_FOCUS_ICON))
                 .showDesktopIcon(values.getBoolean(KEY_SHOW_DESKTOP_ICON,
                         DEFAULT_SHOW_DESKTOP_ICON))
                 .useLegacyLogo(values.getBoolean(KEY_USE_LEGACY_LOGO, DEFAULT_USE_LEGACY_LOGO))
@@ -892,6 +902,7 @@ public final class FocusRestoreSettings {
                 + " interceptElementAnimation=" + interceptElementAnimation
                 + " islandTextMode=" + islandTextMode
                 + " focusMaxDisplaySeconds=" + focusMaxDisplaySeconds
+                + " showExpiredFocusIcon=" + showExpiredFocusIcon
                 + " showDesktopIcon=" + showDesktopIcon
                 + " useLegacyLogo=" + useLegacyLogo
                 + " forcePackages=" + islandForcePackages
@@ -961,6 +972,7 @@ public final class FocusRestoreSettings {
                 .putInt(KEY_TOUCH_WIDTH_LANDSCAPE_DP, touchWidthLandscapeDp)
                 .putInt(KEY_ISLAND_TEXT_MODE, islandTextMode)
                 .putFloat(KEY_FOCUS_MAX_DISPLAY_SECONDS, focusMaxDisplaySeconds)
+                .putBoolean(KEY_SHOW_EXPIRED_FOCUS_ICON, showExpiredFocusIcon)
                 .putBoolean(KEY_SHOW_DESKTOP_ICON, showDesktopIcon)
                 .putBoolean(KEY_USE_LEGACY_LOGO, useLegacyLogo)
                 .putString(KEY_ISLAND_GENERAL_SEPARATOR, islandGeneralSeparator)
