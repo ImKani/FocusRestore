@@ -52,17 +52,34 @@ public class NotificationTestCasesTest {
                     island.getJSONObject("smallIslandArea").has("picInfo"));
         }
     }
+
+    @Test public void customIslandImageIsReferencedOnlyWhenSelected() throws Exception {
+        NotificationTestCases.Spec custom = NotificationTestCases.at(9);
+        assertEquals(NotificationTestCases.CUSTOM_ICONS, custom.icons);
+        assertFalse(custom.hasTickerIcon());
+        JSONObject defaultIsland = new JSONObject(custom.payload()).getJSONObject("param_v2")
+                .getJSONObject("param_island");
+        assertFalse(defaultIsland.getJSONObject("smallIslandArea").has("picInfo"));
+        JSONObject withImage = new JSONObject(custom.payload(true)).getJSONObject("param_v2")
+                .getJSONObject("param_island");
+        assertEquals(NotificationTestCases.ISLAND_PICTURE, withImage.getJSONObject("smallIslandArea")
+                .getJSONObject("picInfo").getString("pic"));
+        assertEquals(NotificationTestCases.ISLAND_PICTURE, withImage.getJSONObject("bigIslandArea")
+                .getJSONObject("imageTextInfoLeft").getJSONObject("picInfo").getString("pic"));
+        NotificationTestCases.Spec normal = NotificationTestCases.at(5);
+        assertEquals(normal.payload(), normal.payload(true));
+    }
     @Test public void sidesAreAvailableInBothBodyAndIsland() throws Exception {
-        JSONObject v2 = new JSONObject(NotificationTestCases.at(4).payload()).getJSONObject("param_v2");
+        JSONObject v2 = new JSONObject(NotificationTestCases.at(3).payload()).getJSONObject("param_v2");
         assertEquals("起点", v2.getJSONObject("baseInfo").getString("title"));
         assertEquals("终点", v2.getJSONObject("baseInfo").getString("content"));
         assertEquals("终点", v2.getJSONObject("param_island").getJSONObject("bigIslandArea")
                 .getJSONObject("imageTextInfoRight").getJSONObject("textInfo").getString("title"));
     }
     @Test public void longTextAndColorRemainActualInputs() {
-        assertTrue(NotificationTestCases.at(3).left.length() > NotificationTestCases.at(2).left.length() * 5);
-        assertTrue(NotificationTestCases.at(5).payload().contains("<font color='#0FAD50'>"));
-        assertFalse(NotificationTestCases.at(5).payload().contains("com.miui.voiceassist"));
+        assertTrue(NotificationTestCases.at(2).left.length() > NotificationTestCases.at(5).left.length() * 5);
+        assertTrue(NotificationTestCases.at(4).payload().contains("<font color='#0FAD50'>"));
+        assertFalse(NotificationTestCases.at(4).payload().contains("com.miui.voiceassist"));
     }
     @Test public void restoredPositionIsBounded() {
         assertSame(NotificationTestCases.ALL.get(0), NotificationTestCases.at(-1));
@@ -72,7 +89,7 @@ public class NotificationTestCasesTest {
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {
             assertEquals(spec.id == 10, spec.usesWhiteBlockSmallIcon());
         }
-        NotificationTestCases.Spec whiteBlock = NotificationTestCases.at(9);
+        NotificationTestCases.Spec whiteBlock = NotificationTestCases.at(8);
         assertTrue(whiteBlock.hasTickerIcon());
         assertNotNull(whiteBlock.payload());
         assertFalse(whiteBlock.nativeFocus);

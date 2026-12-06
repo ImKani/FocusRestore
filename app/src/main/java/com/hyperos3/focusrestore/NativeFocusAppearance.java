@@ -12,8 +12,12 @@
 package com.hyperos3.focusrestore;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 
 /** Reads native notification geometry and themed resources without retaining or moving row Views. */
@@ -103,6 +107,23 @@ final class NativeFocusAppearance {
         Context live = app != null ? app : context;
         return (live.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static int transitionColor(View template, Context context) {
+        Drawable background = template.getBackground();
+        Drawable drawable = background == null ? null : background.getCurrent();
+        if (drawable instanceof ColorDrawable) {
+            int color = ((ColorDrawable) drawable).getColor();
+            if (Color.alpha(color) > 0) return color;
+        } else if (drawable instanceof GradientDrawable) {
+            ColorStateList fill = ((GradientDrawable) drawable).getColor();
+            if (fill != null) {
+                int color = fill.getColorForState(template.getDrawableState(), fill.getDefaultColor());
+                if (Color.alpha(color) > 0) return color;
+            }
+        }
+        return context.getResources().getColor(isSystemDark(context)
+                ? android.R.color.background_dark : android.R.color.background_light, null);
     }
 
     static boolean isDarkTemplate(Context sysuiContext, boolean materialFailed) {

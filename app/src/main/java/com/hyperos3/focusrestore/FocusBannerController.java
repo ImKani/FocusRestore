@@ -19,10 +19,14 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Region;
 import android.hardware.display.DisplayManager;
 import android.os.Binder;
 import android.os.Build;
@@ -34,6 +38,7 @@ import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.AttachedSurfaceControl;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -60,6 +65,11 @@ public final class FocusBannerController {
         boolean open(String key, StatusBarNotification expected);
     }
 
+    interface MiniWindowOpener {
+        /** source 为空时只检查小窗资格。 */
+        boolean handle(String key, StatusBarNotification expected, BannerMiniWindowTransition.Source source);
+    }
+
     private static final long VISIBLE_MS = 10_000L;
     private static final long MAX_VISIBLE_MS = 20_000L;
     private static final long INTERACTION_MS = 4_000L;
@@ -67,10 +77,12 @@ public final class FocusBannerController {
     private static final long UPDATE_MS = 80L;
     private static final long NATIVE_RETRY_MS = 250L;
     private static final long NATIVE_GRACE_MS = 1_500L;
-    private static final long OPEN_MOTION_MS = 280L;
-    private static final long CLOSE_MOTION_MS = 190L;
-    private static final PathInterpolator OPEN_CURVE = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    private static final long OPEN_MOTION_MS = 360L;
+    private static final long CLOSE_MOTION_MS = 240L;
+    private static final float CONTENT_DELAY = 50f / OPEN_MOTION_MS;
+    private static final PathInterpolator OPEN_CURVE = new PathInterpolator(0.16f, 1f, 0.3f, 1f);
     private static final PathInterpolator CLOSE_CURVE = new PathInterpolator(0.35f, 0f, 0.8f, 1f);
+    private static final PathInterpolator CONTENT_CURVE = new PathInterpolator(0.25f, 0.1f, 0.25f, 1f);
     /**
      * 同一条横幅上，长按成立后这么久内的正文点击记为同一手势，仅用于机会性归因。
      *
@@ -117,6 +129,7 @@ public final class FocusBannerController {
     private final Logger logger;
     private final NativeFocusTemplateRenderer renderer;
     private final NotificationOpener notificationOpener;
+    private final MiniWindowOpener miniWindowOpener;
     private volatile Handler main;
     private volatile boolean nativeOperation;
     private int nativeOperationDepth;
@@ -205,13 +218,14 @@ public final class FocusBannerController {
             };
 
     public FocusBannerController(Logger logger, NativeFocusTemplateRenderer renderer,
-                                 NotificationOpener notificationOpener) {
-        if (logger == null || notificationOpener == null) {
+                                 NotificationOpener notificationOpener, MiniWindowOpener miniWindowOpener) {
+        if (logger == null || notificationOpener == null || miniWindowOpener == null) {
             throw new IllegalArgumentException("logger/opener == null");
         }
         this.logger = logger;
         this.renderer = renderer;
         this.notificationOpener = notificationOpener;
+        this.miniWindowOpener = miniWindowOpener;
         // 长按来自 prompt 侧的手势对象，与本控制器没有直接引用；用一次性的静态回调把
         // "长按已成立"这一刻交给当前横幅记录，供短按归因诊断比对时间差。
         longPressDiagnostic = () -> {
@@ -357,7 +371,7 @@ public final class FocusBannerController {
             windowParams.token = new Binder();
             windowParams.gravity = Gravity.TOP | Gravity.LEFT;
             windowParams.x = geometry.left;
-            windowParams.y = geometry.top;
+            windowParams.y = geometry.top - geometry.motionInset;
             windowParams.setTitle("FocusRestore independent native focus banner");
             if (prepared.render instanceof RemoteViewsFocusBannerSource) {
                 event(key, "banner container background="
@@ -507,7 +521,7 @@ public final class FocusBannerController {
             banner.install(prepared);
             windowParams.width = prepared.geometry.width;
             windowParams.x = prepared.geometry.left;
-            windowParams.y = prepared.geometry.top;
+            windowParams.y = prepared.geometry.top - prepared.geometry.motionInset;
             windowManager.updateViewLayout(banner, windowParams);
             clearNativeRetry();
         } catch (Throwable error) {
@@ -891,6 +905,14 @@ public final class FocusBannerController {
         result.width = Math.min(nativeWidth, usableWidth);
         result.left = bounds.left + left + margin + (usableWidth - result.width) / 2;
         result.top = bounds.top + top + dp(windowContext, 6);
+        if (Build.VERSION.SDK_INT >= 33 && (banner == null || !banner.touchRegionUnavailable)
+                && ValueAnimator.areAnimatorsEnabled()
+                && anchor.getWidth() > 0 && anchor.getHeight() > 0) {
+            int[] anchorLocation = new int[2];
+            anchor.getLocationOnScreen(anchorLocation);
+            // 预留焦点到横幅的通道，始终用同一 Surface 驱动裁剪和材质。
+            result.motionInset = result.top - Math.max(bounds.top, Math.min(anchorLocation[1], result.top));
+        }
         result.maxHeight = Math.max(0, bounds.bottom - bottom - margin - result.top);
         return result;
     }
@@ -912,14 +934,36 @@ public final class FocusBannerController {
         private boolean openingPending = true;
         private boolean closing;
         private float revealFraction = 1f;
+        private float contentFraction = 1f;
         private ValueAnimator revealAnimator;
+        private int motionInset;
+        private boolean touchRegionUnavailable;
+        private final Rect touchBounds = new Rect();
+        private float revealRadius;
+        private float targetRadius;
+        private float templateAlpha = 1f;
+        private float templateTranslationY;
+        private boolean miniWindowAvailable;
+        private boolean miniWindowTouch;
+        private boolean miniWindowLaunching;
+        private float miniWindowDownX;
+        private float miniWindowDownY;
+        private int miniWindowSpace;
+        private float miniWindowExtension;
+        private float miniWindowRadius;
+        private ValueAnimator miniWindowReturn;
+        private final Paint miniWindowGrip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint miniWindowSurface = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path miniWindowOriginalOutline = new Path();
+        private final Outline miniWindowTemplateOutline = new Outline();
         private final Rect revealBounds = new Rect();
         private final Rect revealOrigin = new Rect();
+        private final Paint revealSurface = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int revealSurfaceAlpha;
         private final int[] revealLocation = new int[2];
         private final ViewOutlineProvider revealOutline = new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
-                float radius = revealOrigin.height() * (1f - revealFraction) / 2f;
-                outline.setRoundRect(revealBounds, radius);
+                outline.setRoundRect(revealBounds, revealRadius);
             }
         };
         /** 长按与短按双触发诊断：最近一次模块长按的时刻。 */
@@ -932,6 +976,7 @@ public final class FocusBannerController {
             if (material == null || render == null || !canDraw()) return true;
             try {
                 if (!checkAppearance()) return false;
+                if (!prepareTouchRegion()) return false;
                 // 仅高级材质的非媒体外壳提前完成原有attach；文字布局请求交给下一次遍历。
                 if (NativeFocusAppearance.useNativeMaterial() && render.materialTarget() != null) {
                     notifyNativeAttached();
@@ -1035,19 +1080,30 @@ public final class FocusBannerController {
         }
 
         // 岛窗口的实机证据见 Knowledge/rom/os4-dynamic-island-banner.md。
-        // 展开外观由模块窗口自己的裁剪生成，尺寸和材质宿主在动画期间保持稳定。
+        // ROM 的位移和正文分轨；模块在同一个窗口内独立驱动轮廓与内容显隐。
         private void animateReveal(boolean opening, String closeReason) {
-            float start = opening ? 0f : revealFraction;
+            float startBounds = opening ? 0f : revealFraction;
+            float startContent = opening ? 0f : contentFraction;
             cancelReveal();
             locateRevealOrigin();
+            updateRevealSurface();
             setOutlineProvider(revealOutline);
-            updateReveal(start);
+            updateReveal(startBounds, startContent);
             setClipToOutline(true);
-            ValueAnimator motion = ValueAnimator.ofFloat(start, opening ? 1f : 0f);
+            ValueAnimator motion = ValueAnimator.ofFloat(0f, 1f);
             revealAnimator = motion;
             motion.setDuration(opening ? OPEN_MOTION_MS : CLOSE_MOTION_MS);
-            motion.setInterpolator(opening ? OPEN_CURVE : CLOSE_CURVE);
-            motion.addUpdateListener(animator -> updateReveal((float) animator.getAnimatedValue()));
+            motion.setInterpolator(null);
+            motion.addUpdateListener(animator -> {
+                float time = animator.getAnimatedFraction();
+                float bounds = (opening ? OPEN_CURVE : CLOSE_CURVE).getInterpolation(time);
+                float contentTime = opening ? Math.max(0f, (time - CONTENT_DELAY) / (1f - CONTENT_DELAY))
+                        : Math.min(1f, time * 1.65f);
+                float content = CONTENT_CURVE.getInterpolation(contentTime);
+                float end = opening ? 1f : 0f;
+                updateReveal(startBounds + (end - startBounds) * bounds,
+                        startContent + (end - startContent) * content);
+            });
             motion.addListener(new AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(Animator animation) {
                     if (revealAnimator != animation || banner != BannerFrame.this) return;
@@ -1062,29 +1118,52 @@ public final class FocusBannerController {
         private void locateRevealOrigin() {
             View anchor = anchorRef.get();
             int width = getWidth();
-            int height = Math.min(getHeight(), dp(getContext(), 18));
+            int height = Math.min(cardBottom() - motionInset, dp(getContext(), 18));
             int originWidth = Math.min(width, dp(getContext(), 72));
             int center = width / 2;
+            int top = motionInset;
             if (anchor != null && anchor.isAttachedToWindow()) {
                 getLocationOnScreen(revealLocation);
                 int windowLeft = revealLocation[0];
+                int windowTop = revealLocation[1];
                 anchor.getLocationOnScreen(revealLocation);
                 center = revealLocation[0] - windowLeft + anchor.getWidth() / 2;
-                originWidth = Math.min(originWidth, Math.max(height, anchor.getWidth()));
+                originWidth = Math.min(width, Math.max(1, anchor.getWidth()));
+                height = Math.min(cardBottom() - motionInset, Math.max(1, anchor.getHeight()));
+                top = Math.max(0, Math.min(motionInset, revealLocation[1] - windowTop));
             }
             int left = Math.max(0, Math.min(width - originWidth, center - originWidth / 2));
-            revealOrigin.set(left, 0, left + originWidth, height);
+            revealOrigin.set(left, top, left + originWidth, top + height);
+            targetRadius = Math.min(dp(getContext(), 24), (cardBottom() - motionInset) / 2f);
         }
 
-        private void updateReveal(float fraction) {
+        private void updateReveal(float fraction, float content) {
             revealFraction = fraction;
+            contentFraction = content;
             revealBounds.set(
                     Math.round(revealOrigin.left * (1f - fraction)),
-                    0,
+                    Math.round(revealOrigin.top + (motionInset - revealOrigin.top) * fraction),
                     Math.round(revealOrigin.right + (getWidth() - revealOrigin.right) * fraction),
-                    Math.round(revealOrigin.bottom + (getHeight() - revealOrigin.bottom) * fraction));
+                    Math.round(revealOrigin.bottom + (cardBottom() - revealOrigin.bottom) * fraction));
+            float startRadius = Math.min(revealOrigin.width(), revealOrigin.height()) / 2f;
+            revealRadius = startRadius + (targetRadius - startRadius) * fraction;
+            applyRevealContent();
             invalidateOutline();
-            setAlpha(0.25f + 0.75f * Math.min(1f, fraction * 2f));
+            invalidate();
+        }
+
+        private void applyRevealContent() {
+            if (render == null) return;
+            render.view().setAlpha(templateAlpha * contentFraction);
+            render.view().setTranslationY(templateTranslationY - dp(getContext(), 8) * (1f - contentFraction));
+        }
+
+        private void updateRevealSurface() {
+            int color = NativeFocusAppearance.transitionColor(render.view(), render.context());
+            revealSurface.setColor(color);
+            // 材质继续由模板承载。已应用玻璃或模糊时，动画底色只提供很淡的过渡。
+            revealSurfaceAlpha = material.hasMaterial()
+                    ? Math.min(Color.alpha(color), 51) : Color.alpha(color);
         }
 
         private void cancelReveal() {
@@ -1094,7 +1173,39 @@ public final class FocusBannerController {
             setClipToOutline(false);
             setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             revealFraction = 1f;
-            setAlpha(1f);
+            contentFraction = 1f;
+            applyRevealContent();
+            invalidate();
+        }
+
+        private boolean prepareTouchRegion() {
+            int bottom = cardBottom();
+            if (Build.VERSION.SDK_INT < 33 || touchRegionUnavailable || bottom <= motionInset) return true;
+            if (motionInset == 0 && miniWindowSpace == 0 && touchBounds.isEmpty()) return true;
+            if (touchBounds.top == motionInset && touchBounds.right == getWidth()
+                    && touchBounds.bottom == bottom) return true;
+            try {
+                AttachedSurfaceControl surface = getRootSurfaceControl();
+                if (surface == null) throw new IllegalStateException("banner surface unavailable");
+                // 预留区域只用于绘制。触摸仍从实际横幅接收，避免挡住状态栏与下方应用。
+                surface.setTouchableRegion(new Region(0, motionInset, getWidth(), bottom));
+                touchBounds.set(0, motionInset, getWidth(), bottom);
+                return true;
+            } catch (RuntimeException error) {
+                fail(notificationKey, "banner motion touch region; using card bounds", error);
+                if (!touchBounds.isEmpty()) {
+                    // 曾经设置过区域时，无法保证旧区域已撤销，直接撤下窗口。
+                    renderingFailure("banner touch region", error);
+                    return false;
+                }
+                touchRegionUnavailable = true;
+                windowParams.y += motionInset;
+                motionInset = 0;
+                setPadding(0, 0, 0, 0);
+                requestLayout();
+                windowManager.updateViewLayout(this, windowParams);
+                return false;
+            }
         }
 
         void install(Prepared prepared) {
@@ -1102,9 +1213,16 @@ public final class FocusBannerController {
             try {
                 releaseContent();
                 render = prepared.render;
+                templateAlpha = render.view().getAlpha();
+                templateTranslationY = render.view().getTranslationY();
+                miniWindowAvailable = !currentMediaRemoteViews && currentSbn != null
+                        && miniWindowOpener.handle(notificationKey, currentSbn, null);
+                if (miniWindowAvailable) event(notificationKey, "banner mini-window handle available");
                 material = new NativeBannerMaterial.Session(render.materialTarget(), render.hunMaterialEligible());
                 material.prepare();
                 maxHeight = prepared.geometry.maxHeight;
+                motionInset = prepared.geometry.motionInset;
+                setPadding(0, motionInset, 0, 0);
                 setMinimumHeight(0);
                 renderAttached = false;
                 lastLayoutWidth = -1;
@@ -1114,6 +1232,10 @@ public final class FocusBannerController {
                 renderingFailed = false;
                 addView(render.view(), new FrameLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
+                if (revealAnimator != null) {
+                    updateRevealSurface();
+                    applyRevealContent();
+                }
                 if (isAttachedToWindow()) mainHandler().post(attachedCallback);
                 requestLayout();
                 invalidate();
@@ -1124,6 +1246,7 @@ public final class FocusBannerController {
 
         void releaseContent() {
             cancelNativeGesture();
+            miniWindowAvailable = false;
             mainHandler().removeCallbacks(attachedCallback);
             if (material != null) material.clear();
             material = null;
@@ -1169,13 +1292,16 @@ public final class FocusBannerController {
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int cap = maxHeight;
+            int cap = maxHeight + motionInset;
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
                 cap = Math.min(cap, MeasureSpec.getSize(heightSpec));
             }
             try {
                 super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(Math.max(1, cap), MeasureSpec.AT_MOST));
                 if (getMeasuredHeight() <= 0) throw new IllegalStateException("native host measured empty");
+                miniWindowSpace = miniWindowAvailable && !touchRegionUnavailable
+                        ? Math.min(dp(getContext(), 44), Math.max(0, cap - getMeasuredHeight())) : 0;
+                setMeasuredDimension(getMeasuredWidthAndState(), getMeasuredHeightAndState() + miniWindowSpace);
             } catch (Throwable error) {
                 setMeasuredDimension(MeasureSpec.getSize(widthSpec), 1);
                 renderingFailure("measure", error);
@@ -1186,9 +1312,10 @@ public final class FocusBannerController {
             if (renderingFailed) return;
             try {
                 super.onLayout(changed, left, top, right, bottom);
+                if (miniWindowExtension > 0f) prepareMiniWindowSurface();
                 if (revealAnimator != null) {
                     locateRevealOrigin();
-                    updateReveal(revealFraction);
+                    updateReveal(revealFraction, contentFraction);
                 }
                 if (material != null) material.refresh();
             } catch (Throwable error) { renderingFailure("layout", error); return; }
@@ -1226,7 +1353,31 @@ public final class FocusBannerController {
             // A background-free FrameLayout can be drawn through dispatchDraw directly.
             if (!canDraw()) return;
             try {
+                if (revealAnimator != null && contentFraction < 1f) {
+                    revealSurface.setAlpha(Math.round(revealSurfaceAlpha * (1f - contentFraction)));
+                    canvas.drawRoundRect(revealBounds.left, revealBounds.top, revealBounds.right,
+                            revealBounds.bottom, revealRadius, revealRadius, revealSurface);
+                }
                 super.dispatchDraw(canvas);
+                if (miniWindowAvailable && !openingPending && revealAnimator == null
+                        && (!closing || miniWindowLaunching)) {
+                    float bottom = cardBottom() + Math.min(miniWindowExtension, miniWindowSpace);
+                    if (bottom > cardBottom()) {
+                        int saved = canvas.save();
+                        canvas.clipOutPath(miniWindowOriginalOutline);
+                        canvas.drawRoundRect(0f, motionInset, getWidth(), bottom,
+                                miniWindowRadius, miniWindowRadius, miniWindowSurface);
+                        canvas.restoreToCount(saved);
+                    }
+                    int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                    miniWindowGrip.setColor(night == Configuration.UI_MODE_NIGHT_YES ? 0x99ffffff : 0x99000000);
+                    float center = getWidth() / 2f;
+                    float halfWidth = dp(getContext(), 14);
+                    float y = bottom - dp(getContext(), 7);
+                    float radius = dp(getContext(), 3) / 2f;
+                    canvas.drawRoundRect(center - halfWidth, y - radius, center + halfWidth, y + radius,
+                            radius, radius, miniWindowGrip);
+                }
                 if (!drawnLogged && getWidth() > 0 && getHeight() > 0 && render != null) {
                     drawnLogged = true;
                     event(notificationKey, "native draw source=" + safe(render.source(), 240)
@@ -1245,6 +1396,8 @@ public final class FocusBannerController {
         }
 
         void cancelNativeGesture() {
+            miniWindowTouch = false;
+            resetMiniWindowDrag(false);
             bodyTap.cancel();
             long now = SystemClock.uptimeMillis();
             MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
@@ -1263,21 +1416,140 @@ public final class FocusBannerController {
             if (blocked != null) { dismiss(blocked); return true; }
             // A superseded frame may remain visible briefly while native binding catches up,
             // but its old PendingIntents must never accept a new gesture.
-            if (updateScheduled || nativeGraceDeadline != 0L || !render.isCurrent(currentSbn)) {
+            if (render == null || updateScheduled || nativeGraceDeadline != 0L || !render.isCurrent(currentSbn)) {
                 cancelNativeGesture();
                 return true;
             }
             int action = event.getActionMasked();
-            if (revealAnimator != null && action == MotionEvent.ACTION_DOWN
-                    && !revealBounds.contains((int) event.getX(), (int) event.getY())) return true;
+            if (action == MotionEvent.ACTION_DOWN && (event.getY() < motionInset || openingPending
+                    || (revealAnimator != null && (contentFraction < 0.5f
+                    || !revealBounds.contains((int) event.getX(), (int) event.getY()))))) return true;
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
                 extendDeadline(INTERACTION_MS);
             }
-            try { return super.dispatchTouchEvent(event); }
+            try { return handleMiniWindowTouch(event) || super.dispatchTouchEvent(event); }
             catch (Throwable error) {
                 renderingFailure("native touch", error);
                 return true;
             }
+        }
+
+        private boolean handleMiniWindowTouch(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                // 只占用短条周围的手势区，正文和 RemoteViews 按钮照常接收事件。
+                if (!miniWindowAvailable || revealAnimator != null
+                        || Math.abs(event.getX() - getWidth() / 2f) > dp(getContext(), 34)
+                        || event.getY() < cardBottom() - dp(getContext(), 18)
+                        || event.getY() >= cardBottom()) return false;
+                resetMiniWindowDrag(false);
+                prepareMiniWindowSurface();
+                miniWindowTouch = true;
+                miniWindowDownX = event.getRawX();
+                miniWindowDownY = event.getRawY();
+                return true;
+            }
+            if (!miniWindowTouch) return false;
+            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+                float dy = event.getRawY() - miniWindowDownY;
+                float dx = Math.abs(event.getRawX() - miniWindowDownX);
+                if (action == MotionEvent.ACTION_MOVE) {
+                    setMiniWindowExtension(dy > dx ? miniWindowSpace * dy / (dy + dp(getContext(), 36)) : 0f);
+                } else {
+                    miniWindowTouch = false;
+                    if (dy >= dp(getContext(), 60) && dy > dx) {
+                        event(notificationKey, "banner mini-window pull threshold reached");
+                        setMiniWindowExtension(miniWindowSpace * dy / (dy + dp(getContext(), 36)));
+                        if (miniWindowOpener.handle(notificationKey, currentSbn, miniWindowTransitionSource())) {
+                            if (banner == this && !removalPending) {
+                                closing = true;
+                                miniWindowLaunching = true;
+                                setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                                windowParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                                windowManager.updateViewLayout(this, windowParams);
+                            }
+                            return true;
+                        }
+                        miniWindowAvailable = miniWindowOpener.handle(notificationKey, currentSbn, null);
+                        invalidate();
+                    }
+                    resetMiniWindowDrag(true);
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                miniWindowTouch = false;
+                resetMiniWindowDrag(true);
+            }
+            return true;
+        }
+
+        private BannerMiniWindowTransition.Source miniWindowTransitionSource() {
+            return new BannerMiniWindowTransition.Source() {
+                @Override public Rect bounds() {
+                    getLocationOnScreen(revealLocation);
+                    int left = revealLocation[0];
+                    int top = revealLocation[1];
+                    return new Rect(left, top + motionInset, left + getWidth(),
+                            top + cardBottom() + Math.round(Math.min(miniWindowExtension, miniWindowSpace)));
+                }
+
+                @Override public boolean isVisible() {
+                    return banner == BannerFrame.this && !removalPending && !renderingFailed
+                            && isAttachedToWindow() && displayId == Display.DEFAULT_DISPLAY
+                            && displayBlockedReason() == null;
+                }
+
+                @Override public void progress(float alpha) {
+                    if (isVisible()) setAlpha(alpha);
+                }
+
+                @Override public void finish(String reason) {
+                    if (banner == BannerFrame.this && !removalPending) dismissMain("mini-window-" + reason);
+                }
+            };
+        }
+
+        private int cardBottom() {
+            return getHeight() - miniWindowSpace;
+        }
+
+        private void prepareMiniWindowSurface() {
+            int color = NativeFocusAppearance.transitionColor(render.view(), render.context());
+            miniWindowSurface.setColor(color);
+            if (material.hasMaterial()) miniWindowSurface.setAlpha(Math.min(Color.alpha(color), 51));
+            float radius = dp(getContext(), 24);
+            View target = render.view();
+            if (target.getOutlineProvider() != null) {
+                miniWindowTemplateOutline.setEmpty();
+                target.getOutlineProvider().getOutline(target, miniWindowTemplateOutline);
+                if (miniWindowTemplateOutline.getRadius() > 0f) radius = miniWindowTemplateOutline.getRadius();
+            }
+            miniWindowRadius = Math.min(radius, (cardBottom() - motionInset) / 2f);
+            // 模板保留原有材质和布局，只补绘原轮廓以外的延伸区。
+            miniWindowOriginalOutline.reset();
+            miniWindowOriginalOutline.addRoundRect(0f, motionInset, getWidth(), cardBottom(),
+                    miniWindowRadius, miniWindowRadius, Path.Direction.CW);
+        }
+
+        private void setMiniWindowExtension(float extension) {
+            if (miniWindowExtension == extension) return;
+            miniWindowExtension = extension;
+            invalidate();
+        }
+
+        private void resetMiniWindowDrag(boolean animate) {
+            if (miniWindowReturn != null) {
+                miniWindowReturn.cancel();
+                miniWindowReturn = null;
+            }
+            if (miniWindowExtension == 0f) return;
+            if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+                setMiniWindowExtension(0f);
+                return;
+            }
+            miniWindowReturn = ValueAnimator.ofFloat(miniWindowExtension, 0f);
+            miniWindowReturn.setDuration(160L);
+            miniWindowReturn.addUpdateListener(animator -> setMiniWindowExtension((float) animator.getAnimatedValue()));
+            miniWindowReturn.start();
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
@@ -1291,7 +1563,7 @@ public final class FocusBannerController {
                     break;
                 case MotionEvent.ACTION_UP:
                     if (event.getX() >= 0 && event.getX() < getWidth()
-                            && event.getY() >= 0 && event.getY() < getHeight()
+                            && event.getY() >= 0 && event.getY() < cardBottom()
                             && bodyTap.finish(render, event.getX(), event.getY(), event.getEventTime())) {
                         // Synchronous delivery avoids Android's posted click reaching a newer frame.
                         performClick();
@@ -1330,6 +1602,8 @@ public final class FocusBannerController {
         }
 
         @Override protected void onDetachedFromWindow() {
+            miniWindowTouch = false;
+            resetMiniWindowDrag(false);
             cancelReveal();
             if (materialObserver != null && materialObserver.isAlive()) {
                 materialObserver.removeOnPreDrawListener(materialPreDraw);
@@ -1376,7 +1650,7 @@ public final class FocusBannerController {
         catch (Throwable loggingError) { Log.e("FocusRestore", "FocusBanner error logger failed", loggingError); }
     }
 
-    private static final class Geometry { int width; int left; int top; int maxHeight; }
+    private static final class Geometry { int width; int left; int top; int maxHeight; int motionInset; }
 
     private static final class Prepared {
         final FocusBannerSource render;

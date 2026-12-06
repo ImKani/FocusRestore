@@ -26,6 +26,13 @@ import static org.junit.Assert.*;
 
 /** Runtime codec tests; Android document UI and lifecycle still require device verification. */
 public class SettingsBackupCodecTest {
+    @Test public void dominantColorThresholdRoundTripsAndDefaultsForOlderBackups() throws Exception {
+        assertEquals(95, decodeGroups("{\"icons\":{}}").iconDominantColorPercent);
+        FocusRestoreSettings custom = decodeGroups("{\"icons\":{\"icon_dominant_color_percent\":93}}");
+        assertEquals(93, custom.iconDominantColorPercent);
+        assertEquals(93, SettingsBackupCodec.decode(SettingsBackupCodec.encode(custom)).iconDominantColorPercent);
+    }
+
     @Test
     public void autoFallbackSmallIconRoundTripsAndOldBackupDefaultsToOff() throws Exception {
         FocusRestoreSettings enabled = FocusRestoreSettings.edit().autoFallbackSmallIcon(true).build();
@@ -127,7 +134,7 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(56, fields);
+        assertEquals(57, fields);
         assertFalse(groups.getJSONObject("focus").getBoolean("show_expired_focus_icon"));
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
@@ -680,7 +687,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 58, count);
+        assertEquals("current user snapshot field count", 59, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

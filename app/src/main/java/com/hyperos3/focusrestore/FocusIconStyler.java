@@ -172,6 +172,12 @@ final class FocusIconStyler {
 
     static Result loadAtSize(Context context, Icon source, boolean islandIcon,
                              boolean tint, int tintColor, int sizePx) {
+        return loadAtSize(context, source, islandIcon, tint, tintColor, sizePx,
+                FocusRestoreSettings.DEFAULT_ICON_DOMINANT_COLOR_PERCENT);
+    }
+
+    static Result loadAtSize(Context context, Icon source, boolean islandIcon,
+                             boolean tint, int tintColor, int sizePx, int dominantColorPercent) {
         if (context == null || source == null) return null;
         Drawable drawable = source.loadDrawable(context);
         if (drawable == null) return null;
@@ -194,11 +200,12 @@ final class FocusIconStyler {
             int[] pixels = new int[size * size];
             bitmap.getPixels(pixels, 0, size, 0, 0, size, size);
             FocusIconPixels.Analysis analysis = islandIcon
-                    ? FocusIconPixels.analyze(pixels, size, bounds) : null;
+                    ? FocusIconPixels.analyze(pixels, size, bounds, dominantColorPercent) : null;
             tintApplied = FocusIconPixels.tint(pixels, tintColor, analysis);
             if (BuildConfig.DEBUG && analysis != null) {
                 android.util.Log.i("HyperOS3FocusRestore", "DIAG island-icon-pixels sizePx=" + size
-                        + " " + analysis.diagnostic() + " tintRequested=true tintApplied=" + tintApplied);
+                        + " " + analysis.diagnostic() + " dominantThreshold=" + dominantColorPercent
+                        + " tintRequested=true tintApplied=" + tintApplied);
             }
             if (tintApplied) bitmap.setPixels(pixels, 0, size, 0, 0, size, size);
         }

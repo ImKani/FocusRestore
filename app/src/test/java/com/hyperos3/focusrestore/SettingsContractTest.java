@@ -51,7 +51,7 @@ public class SettingsContractTest {
                 "show_island_icon", "tint_island_icon",
                 "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon",
                 "auto_fallback_small_icon", "skip_unadapted_color_small_icon",
-                "adaptive_small_icon_coverage", "adaptive_small_icon_radius",
+                "adaptive_small_icon_coverage", "adaptive_small_icon_radius", "icon_dominant_color_percent",
                 "independent_focus_banner", "special_banner_normal_background", "advanced_material_enabled", "os4_glass_hun_blend_enabled", "allow_focus_click",
                 "notification_row_click_fallback", "long_press_notification_row_click", "long_press_seconds",
                 "focus_swipe_enabled", "adaptive_focus_width",
@@ -78,6 +78,7 @@ public class SettingsContractTest {
                 SettingsContract.FOCUS_ICON_PRIORITY, SettingsContract.TINT_DEVICE_ICON,
                 SettingsContract.AUTO_FALLBACK_SMALL_ICON, SettingsContract.SKIP_UNADAPTED_COLOR_SMALL_ICON,
                 SettingsContract.ADAPTIVE_SMALL_ICON_COVERAGE, SettingsContract.ADAPTIVE_SMALL_ICON_RADIUS,
+                SettingsContract.ICON_DOMINANT_COLOR_PERCENT,
                 SettingsContract.INDEPENDENT_FOCUS_BANNER, SettingsContract.SPECIAL_BANNER_NORMAL_BACKGROUND,
                 SettingsContract.ADVANCED_MATERIAL_ENABLED, SettingsContract.OS4_GLASS_HUN_BLEND_ENABLED,
                 SettingsContract.ALLOW_FOCUS_CLICK, SettingsContract.NOTIFICATION_ROW_CLICK_FALLBACK,
@@ -96,7 +97,7 @@ public class SettingsContractTest {
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(64, SettingsContract.COLUMNS.length);
+        assertEquals(65, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);

@@ -180,6 +180,8 @@ final class NativeBannerMaterial {
 
         boolean hasFailed() { return failed; }
 
+        boolean hasMaterial() { return !failed && materialReady && appliedRadius > 0; }
+
         /** 安装到宿主前预建0×0装饰层，避免在draw遍历中改变子树。 */
         void prepare() {
             if (target == null || failed || !NativeFocusAppearance.useNativeMaterial()) return;

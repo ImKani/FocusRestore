@@ -34,54 +34,10 @@ final class FocusPayloads {
     static final String TRAVEL_WITHOUT_AOD_TITLE =
             TRAVEL_PARAM_CUSTOM.replace(",\"aodTitle\":\"检票口 检票口\"", "");
 
-    /** {@code miui.focus.param} of the SystemUI HyperIsland notification (focusType=PARAMS). */
-    static final String ISLAND_PARAM =
-            "{\"param_v2\":{\"protocol\":3,\"business\":\"hyper_island_dispatch\",\"updatable\":true,"
-                    + "\"ticker\":\"欢迎使用\",\"enableFloat\":false,\"isShowNotification\":false,"
-                    + "\"islandFirstFloat\":false,\"param_island\":{\"islandProperty\":1,"
-                    + "\"islandPriority\":2,\"islandTimeout\":5,\"islandOrder\":false,"
-                    + "\"dismissIsland\":false,\"maxSize\":false,\"needCloseAnimation\":true,"
-                    + "\"highlightColor\":\"#E040FB\",\"bigIslandArea\":{"
-                    + "\"imageTextInfoLeft\":{\"type\":1,\"picInfo\":{\"type\":1,"
-                    + "\"pic\":\"miui.focus.pic_key_island_icon\",\"loop\":false,\"autoplay\":false,"
-                    + "\"number\":0},\"textInfo\":{\"title\":\"欢迎使用\",\"showHighlightColor\":false,"
-                    + "\"narrowFont\":false}},\"imageTextInfoRight\":{\"type\":2,"
-                    + "\"textInfo\":{\"title\":\"HyperIsland\",\"showHighlightColor\":false,"
-                    + "\"narrowFont\":false}}},\"smallIslandArea\":{\"picInfo\":{\"type\":1,"
-                    + "\"pic\":\"miui.focus.pic_key_island_icon\",\"loop\":false,\"autoplay\":false,"
-                    + "\"number\":0}},\"outEffectSrc\":\"outer_glow\"},\"iconTextInfo\":{"
-                    + "\"animIconInfo\":{\"type\":0,\"src\":\"miui.focus.pic_key_focus_icon\","
-                    + "\"loop\":true,\"autoplay\":true},\"title\":\"欢迎使用\",\"content\":\"HyperIsland\"},"
-                    + "\"aodTitle\":\"HyperIsland\",\"aodPic\":\"miui.focus.pic_aod\"},"
-                    + "\"isShowNotification\":true}";
-
-    /**
-     * Left/right island areas. Full mode joins them with the general separator while compact mode
-     * uses the side separator, so this single payload distinguishes 焦点内容模式.
-     */
-    static final String ISLAND_SIDES =
-            "{\"param_v2\":{\"param_island\":{\"bigIslandArea\":{"
-                    + "\"imageTextInfoLeft\":{\"textInfo\":{\"title\":\"测试起点站\"}},"
-                    + "\"imageTextInfoRight\":{\"textInfo\":{\"title\":\"测试终点站\"}}}}}}";
-
     /** Island content that only exists in the compact/small area. */
     static final String ISLAND_SMALL_ONLY =
             "{\"protocol\":1,\"scene\":\"small-only\",\"param_island\":{"
                     + "\"smallIslandArea\":{\"title\":\"进站中\"}}}";
-
-    /**
-     * Island payload whose only job is to reference {@code miui.focus.pic_island_test} in the
-     * small/big island areas. Combined with {@code FocusTestNotifier#pictures()} publishing that
-     * exact key under {@code miui.focus.pics}, this exercises the island-icon main contract
-     * ({@code island:<ref>}) instead of the app-icon fallback.
-     */
-    static final String ISLAND_ICON_PARAM =
-            "{\"param_v2\":{\"param_island\":{"
-                    + "\"bigIslandArea\":{\"imageTextInfoLeft\":{\"type\":1,"
-                    + "\"picInfo\":{\"type\":1,\"pic\":\"miui.focus.pic_island_test\"},"
-                    + "\"textInfo\":{\"title\":\"岛图标测试\",\"showHighlightColor\":false}}},"
-                    + "\"smallIslandArea\":{\"picInfo\":{\"type\":1,"
-                    + "\"pic\":\"miui.focus.pic_island_test\"}}}}}";
 
     /**
      * 0.40.2 日志中 {@code com.taobao.taobao} 外卖通知的 {@code miui.focus.param} 结构

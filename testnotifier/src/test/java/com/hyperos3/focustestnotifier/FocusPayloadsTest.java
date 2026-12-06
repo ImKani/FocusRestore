@@ -17,8 +17,7 @@ import static org.junit.Assert.*;
 public class FocusPayloadsTest {
     private static final List<String> PAYLOADS = Arrays.asList(
             FocusPayloads.TRAVEL_PARAM_CUSTOM, FocusPayloads.TRAVEL_WITHOUT_AOD_TITLE,
-            FocusPayloads.ISLAND_PARAM, FocusPayloads.ISLAND_SIDES,
-            FocusPayloads.ISLAND_SMALL_ONLY, FocusPayloads.ISLAND_ICON_PARAM,
+            FocusPayloads.ISLAND_SMALL_ONLY,
             FocusPayloads.TAKEOUT_COLORED_FONT);
 
     @Test public void allHistoricalStructuresRemainValidJson() throws Exception {
@@ -45,16 +44,12 @@ public class FocusPayloadsTest {
         assertEquals(2, v2.getJSONObject("baseInfo").getInt("type"));
     }
 
-    @Test public void travelUsesFictionalTrainAndEndpoints() throws Exception {
+    @Test public void travelUsesFictionalTrain() throws Exception {
         for (String payload : Arrays.asList(FocusPayloads.TRAVEL_PARAM_CUSTOM, FocusPayloads.TRAVEL_WITHOUT_AOD_TITLE)) {
             assertEquals("测试车次", new JSONObject(payload).getJSONObject("param_island")
                     .getJSONObject("bigIslandArea").getJSONObject("imageTextInfoLeft")
                     .getJSONObject("textInfo").getString("title"));
         }
-        JSONObject sides = new JSONObject(FocusPayloads.ISLAND_SIDES).getJSONObject("param_v2")
-                .getJSONObject("param_island").getJSONObject("bigIslandArea");
-        assertEquals("测试起点站", sides.getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
-        assertEquals("测试终点站", sides.getJSONObject("imageTextInfoRight").getJSONObject("textInfo").getString("title"));
     }
 
     @Test public void payloadsCarryNoOrderLinksOrPersonalIdentifierFields() throws Exception {

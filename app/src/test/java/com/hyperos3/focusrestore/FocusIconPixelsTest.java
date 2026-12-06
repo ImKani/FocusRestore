@@ -111,6 +111,28 @@ public class FocusIconPixelsTest {
     }
 
     @Test
+    public void translucentWeatherArtworkUsesTheColorOptionEvenWithStrictWhiteBlockSettings() {
+        int[] pixels = new int[100];
+        Arrays.fill(pixels, 0xff0099ee);
+        for (int corner : new int[]{0, 1, 8, 9, 90, 91, 98, 99}) pixels[corner] = 0;
+        for (int y = 3; y < 7; y++) Arrays.fill(pixels, y * 10 + 3, y * 10 + 7, 0xc0fff299);
+
+        FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
+        assertEquals(76, shape.opaque);
+        assertEquals(92, shape.visible);
+        assertFalse(shape.isSolidBlockAfterTint(true, 100, 100));
+        assertEquals(FocusIconPixels.SmallIconDecision.DEFER_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, true, true, true, 100, 100));
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, true, true, false, 100, 100));
+
+        pixels[55] = 0;
+        shape = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, true, true, true, true, 100, 100));
+    }
+
+    @Test
     public void deferredSmallIconUsesTheNextAvailableSourceInTheConfiguredOrder() {
         int order = FocusIconPriority.indexOf(new int[]{
                 FocusIconPriority.SMALL, FocusIconPriority.ISLAND, FocusIconPriority.FOCUS, FocusIconPriority.APP
@@ -273,17 +295,24 @@ public class FocusIconPixelsTest {
         assertArrayEquals(original, pixels);
         System.out.println("synthetic-blue-gradient " + result.diagnostic());
     }
-    @Test public void dominantClusterUsesExactNinetyPercentBoundary() {
+    @Test public void dominantClusterUsesTheConfiguredBoundaryInBothPaths() {
         int[] pixels = new int[100];
         java.util.Arrays.fill(pixels, 0xff2196f3);
         java.util.Arrays.fill(pixels, 90, 100, 0xffffffff);
-        FocusIconPixels.Analysis accepted = FocusIconPixels.analyze(pixels, 10, new int[]{0, 0, 10, 10});
+        int[] bounds = {0, 0, 10, 10};
+        FocusIconPixels.Analysis accepted = FocusIconPixels.analyze(pixels, 10, bounds, 90);
         assertTrue(accepted.monochrome);
         assertEquals(90, accepted.near);
         assertEquals(0x2196f3, accepted.average);
         assertTrue(accepted.maxDistanceSquared > 64 * 64);
+        assertFalse(FocusIconPixels.analyze(pixels, 10, bounds).monochrome);
+        FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 10, 10);
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, false, false, 90, 98, 95));
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                FocusIconPixels.smallIconDecision(pixels, 10, shape, false, true, false, false, 90, 98, 90));
         pixels[89] = 0xffffffff;
-        FocusIconPixels.Analysis rejected = FocusIconPixels.analyze(pixels, 10, new int[]{0, 0, 10, 10});
+        FocusIconPixels.Analysis rejected = FocusIconPixels.analyze(pixels, 10, bounds, 90);
         assertFalse(rejected.monochrome);
         assertEquals(89, rejected.near);
         assertTrue(rejected.diagnostic().contains("reason=outside-dominant-cluster"));

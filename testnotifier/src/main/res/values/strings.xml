@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) ImKani. Project: FocusRestore
+     Source: https://github.com/ImKani/FocusRestore -->
 <resources>
     <string name="app_name">焦点通知测试</string>
+    <string name="custom_icon_selected">%1$s · 已选</string>
+    <string name="custom_icon_pick">%1$s · 选择图片</string>
 </resources>

@@ -27,6 +27,10 @@ final class NotificationTestSender {
     static final String NOTIFICATION_TAG = "focusrestore.manual-test";
 
     static String post(Context context, NotificationTestCases.Spec spec) {
+        return post(context, spec, null);
+    }
+
+    static String post(Context context, NotificationTestCases.Spec spec, CustomTestIcons custom) {
         NotificationManager manager = manager(context);
         if (!manager.areNotificationsEnabled()) return "尚未允许通知，请在“通知权限设置”中开启。";
         NotificationChannel channel = new NotificationChannel(CHANNEL, "手动通知测试",
@@ -48,6 +52,7 @@ final class NotificationTestSender {
                 .setContentTitle("FocusRestore · " + spec.label)
                 .setContentText(spec.nativeFocus ? spec.left : "手动测试通知，点击返回设置")
                 .setContentIntent(open).setAutoCancel(true).setWhen(System.currentTimeMillis());
+        if (custom != null && custom.small != null) builder.setSmallIcon(custom.small);
         if (spec.plain) {
             builder.setStyle(new Notification.BigTextStyle().bigText("这是一条普通通知，用于与焦点通知对照。"));
         } else {
@@ -62,18 +67,24 @@ final class NotificationTestSender {
                 extras.putParcelable("miui.focus.rvBar", views(context, spec.left, true));
                 extras.putParcelable("miui.focus.rvBarNight", views(context, spec.left, false));
             } else {
-                extras.putString("miui.focus.param", spec.payload());
+                extras.putString("miui.focus.param", spec.payload(custom != null && custom.island != null));
             }
             Bundle pictures = new Bundle();
+            Icon ticker = custom == null ? null : custom.ticker;
             if (spec.hasTickerIcon()) {
-                pictures.putParcelable("miui.focus.pic_test_ticker",
-                        Icon.createWithResource(context, R.drawable.ic_notification_test_ticker));
+                ticker = Icon.createWithResource(context, R.drawable.ic_notification_test_ticker);
+            }
+            if (ticker != null) {
+                pictures.putParcelable("miui.focus.pic_test_ticker", ticker);
                 extras.putString("miui.focus.pic_ticker", "miui.focus.pic_test_ticker");
                 extras.putString("miui.focus.pic_ticker_dark", "miui.focus.pic_test_ticker");
-            } else if (spec.icons == NotificationTestCases.ISLAND) {
-                pictures.putParcelable("miui.focus.pic_test_island",
-                        Icon.createWithResource(context, R.drawable.ic_notification_test_island));
             }
+            Icon island = custom == null ? null : custom.island;
+            if (spec.icons == NotificationTestCases.ISLAND) {
+                island = Icon.createWithResource(context, R.drawable.ic_notification_test_island);
+            }
+            // 三种来源可以同时携带，SystemUI 侧按模块当前优先级选图。
+            if (island != null) pictures.putParcelable(NotificationTestCases.ISLAND_PICTURE, island);
             extras.putBundle("miui.focus.pics", pictures);
         }
         manager.notify(NOTIFICATION_TAG, spec.id, builder.build());
@@ -88,6 +99,11 @@ final class NotificationTestSender {
                         + " structure=" + "baseInfo+param_island"
                         + " json=" + payload + " escaped=" + escapeNonAscii(payload));
             }
+            if (custom != null) {
+                android.util.Log.i(TAG, "DIAG notification-test custom-icons id=" + spec.id
+                        + " small=" + (custom.small != null) + " ticker=" + (custom.ticker != null)
+                        + " island=" + (custom.island != null));
+            }
         }
         return "已提交通知：" + spec.label + "。请回桌面或展开通知栏观察。";
     }
@@ -95,8 +111,9 @@ final class NotificationTestSender {
     static void clear(Context context) {
         NotificationManager manager = manager(context);
         // 只清理本功能的tag与固定id，不用cancelAll影响本包其他通知。
+        manager.cancel(NOTIFICATION_TAG, 3); // 升级后仍可清除旧版短文字样本。
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) manager.cancel(NOTIFICATION_TAG, spec.id);
-        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG notification-test cleared count=" + NotificationTestCases.ALL.size());
+        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG notification-test cleared count=" + (NotificationTestCases.ALL.size() + 1));
     }
 
     private static RemoteViews views(Context context, String title, boolean darkText) {

@@ -37,12 +37,19 @@ final class FocusIconPixels {
     static SmallIconDecision smallIconDecision(int[] pixels, int size, SmallIconAnalysis shape,
                                                boolean adaptive, boolean tint, boolean skipWhiteBlock,
                                                boolean skipColor, int adaptiveCoverage, int adaptiveRadius) {
+        return smallIconDecision(pixels, size, shape, adaptive, tint, skipWhiteBlock, skipColor,
+                adaptiveCoverage, adaptiveRadius, FocusRestoreSettings.DEFAULT_ICON_DOMINANT_COLOR_PERCENT);
+    }
+
+    static SmallIconDecision smallIconDecision(int[] pixels, int size, SmallIconAnalysis shape,
+                                               boolean adaptive, boolean tint, boolean skipWhiteBlock,
+                                               boolean skipColor, int adaptiveCoverage, int adaptiveRadius,
+                                               int dominantColorPercent) {
         boolean solidWhenTinted = shape.isSolidBlockAfterTint(adaptive, adaptiveCoverage, adaptiveRadius);
-        // 仅在反色会抹掉高覆盖率方形内部细节时，复用超级岛的主色分类。
-        // 保留透明蒙版的普通小图标继续跟随状态栏反色。
-        if ((tint || skipColor) && solidWhenTinted
+        // 彩色细节可由半透明像素绘制。按可见轮廓检查大色块，白块仍使用完全不透明的判定。
+        if ((tint || skipColor) && (solidWhenTinted || shape.isFilledColorArtwork())
                 && shape.chromatic * 10L >= shape.opaque
-                && !analyze(pixels, size, new int[]{0, 0, size, size}).monochrome) {
+                && !analyze(pixels, size, new int[]{0, 0, size, size}, dominantColorPercent).monochrome) {
             return skipColor ? SmallIconDecision.DEFER_COLOR : SmallIconDecision.KEEP_ORIGINAL_COLOR;
         }
         if (skipWhiteBlock && (tint ? solidWhenTinted : shape.isPureWhiteSquare())) {
@@ -63,15 +70,19 @@ final class FocusIconPixels {
 
     static SmallIconAnalysis analyzeSmallIcon(int[] pixels, int width, int height) {
         int opaque = 0;
+        int visible = 0;
         int white = 0;
         int chromatic = 0;
         int nonOpaqueInsideCircle = 0;
+        int transparentInsideCircle = 0;
         long nearestNonOpaqueDistanceSquared = Long.MAX_VALUE;
         boolean square = width > 0 && width == height && (long) width * height == pixels.length;
         long diameterSquared = (long) width * width;
         for (int index = 0; index < pixels.length; index++) {
             int pixel = pixels[index];
-            if ((pixel >>> 24) == 255) {
+            int alpha = pixel >>> 24;
+            if (alpha >= 128) visible++;
+            if (alpha == 255) {
                 opaque++;
                 int red = (pixel >>> 16) & 255;
                 int green = (pixel >>> 8) & 255;
@@ -85,33 +96,45 @@ final class FocusIconPixels {
                 long x = 2L * (index % width) + 1 - width;
                 long y = 2L * (index / width) + 1 - width;
                 long distanceSquared = x * x + y * y;
-                if (distanceSquared <= diameterSquared) nonOpaqueInsideCircle++;
+                if (distanceSquared <= diameterSquared) {
+                    nonOpaqueInsideCircle++;
+                    if (alpha < 128) transparentInsideCircle++;
+                }
                 nearestNonOpaqueDistanceSquared = Math.min(nearestNonOpaqueDistanceSquared, distanceSquared);
             }
             if (pixel == 0xffffffff) white++;
         }
-        return new SmallIconAnalysis(width, height, pixels.length, opaque, white, chromatic,
-                nonOpaqueInsideCircle, nearestNonOpaqueDistanceSquared);
+        return new SmallIconAnalysis(width, height, pixels.length, opaque, visible, white, chromatic,
+                nonOpaqueInsideCircle, transparentInsideCircle, nearestNonOpaqueDistanceSquared);
     }
 
     static final class SmallIconAnalysis {
-        final int width, height, total, opaque, white, chromatic, nonOpaqueInsideCircle;
+        final int width, height, total, opaque, visible, white, chromatic;
+        final int nonOpaqueInsideCircle, transparentInsideCircle;
         final long nearestNonOpaqueDistanceSquared;
 
-        SmallIconAnalysis(int width, int height, int total, int opaque, int white,
-                          int chromatic, int nonOpaqueInsideCircle, long nearestNonOpaqueDistanceSquared) {
+        SmallIconAnalysis(int width, int height, int total, int opaque, int visible, int white,
+                          int chromatic, int nonOpaqueInsideCircle, int transparentInsideCircle,
+                          long nearestNonOpaqueDistanceSquared) {
             this.width = width;
             this.height = height;
             this.total = total;
             this.opaque = opaque;
+            this.visible = visible;
             this.white = white;
             this.chromatic = chromatic;
             this.nonOpaqueInsideCircle = nonOpaqueInsideCircle;
+            this.transparentInsideCircle = transparentInsideCircle;
             this.nearestNonOpaqueDistanceSquared = nearestNonOpaqueDistanceSquared;
         }
 
         boolean isPureWhiteSquare() {
             return isSquare() && white == total;
+        }
+
+        boolean isFilledColorArtwork() {
+            // 沿用实心图形的覆盖率和内接圆要求，透明孔洞和线条蒙版继续按原路径处理。
+            return isSquare() && visible * 10L >= total * 9L && transparentInsideCircle == 0;
         }
 
         boolean isSolidBlockAfterTint(boolean adaptive) {
@@ -137,7 +160,8 @@ final class FocusIconPixels {
 
         String diagnostic() {
             return "size=" + width + "x" + height + " opaque=" + opaque + "/" + total + " white=" + white
-                    + " chromatic=" + chromatic + " nonOpaqueInsideCircle=" + nonOpaqueInsideCircle;
+                    + " chromatic=" + chromatic + " nonOpaqueInsideCircle=" + nonOpaqueInsideCircle
+                    + " visible=" + visible + "/" + total + " transparentInsideCircle=" + transparentInsideCircle;
         }
     }
 
@@ -161,6 +185,10 @@ final class FocusIconPixels {
 
     /** 只统计本次加载的绘制区域，不把模块安全边距或动态资源名当作素材身份。 */
     static Analysis analyze(int[] pixels, int size, int[] bounds) {
+        return analyze(pixels, size, bounds, FocusRestoreSettings.DEFAULT_ICON_DOMINANT_COLOR_PERCENT);
+    }
+
+    static Analysis analyze(int[] pixels, int size, int[] bounds, int dominantColorPercent) {
         if (pixels == null || size <= 0 || (long) size * size != pixels.length
                 || bounds == null || bounds.length != 4) return Analysis.empty();
         int left = Math.max(0, bounds[0]);
@@ -212,9 +240,9 @@ final class FocusIconPixels {
         }
         int average = near == 0 ? 0 : (int) (redSum / near) << 16
                 | (int) (greenSum / near) << 8 | (int) (blueSum / near);
-        // 采用整数交叉相乘，精确保留5%有效覆盖率和90%近邻占比边界。
+        // 阈值表示判定为单色所需的最低主色近邻比例。
         boolean monochrome = valid > 0 && (long) valid * 20 >= total
-                && (long) near * 10 >= (long) valid * 9;
+                && (long) near * 100 >= (long) valid * dominantColorPercent;
         return new Analysis(total, valid, bestCount, near, average, maxDistanceSquared, monochrome);
     }
 

@@ -53,48 +53,49 @@ final class SettingsContract {
 
     static final int ADAPTIVE_SMALL_ICON_COVERAGE = 30;
     static final int ADAPTIVE_SMALL_ICON_RADIUS = 31;
+    static final int ICON_DOMINANT_COLOR_PERCENT = 32;
 
 // 横幅与点击手势。
-    static final int INDEPENDENT_FOCUS_BANNER = 32;
-    static final int SPECIAL_BANNER_NORMAL_BACKGROUND = 33;
-    static final int ADVANCED_MATERIAL_ENABLED = 34;
-    static final int OS4_GLASS_HUN_BLEND_ENABLED = 35;
-    static final int ALLOW_FOCUS_CLICK = 36;
-    static final int NOTIFICATION_ROW_CLICK_FALLBACK = 37;
-    static final int LONG_PRESS_NOTIFICATION_ROW_CLICK = 38;
-    static final int LONG_PRESS_SECONDS = 39;
-    static final int FOCUS_SWIPE_ENABLED = 40;
-    static final int ADAPTIVE_FOCUS_WIDTH = 41;
-    static final int CUSTOM_TOUCH_WIDTH = 42;
-    static final int TOUCH_WIDTH_DP = 43;
-    static final int TOUCH_WIDTH_LANDSCAPE_DP = 44;
+    static final int INDEPENDENT_FOCUS_BANNER = 33;
+    static final int SPECIAL_BANNER_NORMAL_BACKGROUND = 34;
+    static final int ADVANCED_MATERIAL_ENABLED = 35;
+    static final int OS4_GLASS_HUN_BLEND_ENABLED = 36;
+    static final int ALLOW_FOCUS_CLICK = 37;
+    static final int NOTIFICATION_ROW_CLICK_FALLBACK = 38;
+    static final int LONG_PRESS_NOTIFICATION_ROW_CLICK = 39;
+    static final int LONG_PRESS_SECONDS = 40;
+    static final int FOCUS_SWIPE_ENABLED = 41;
+    static final int ADAPTIVE_FOCUS_WIDTH = 42;
+    static final int CUSTOM_TOUCH_WIDTH = 43;
+    static final int TOUCH_WIDTH_DP = 44;
+    static final int TOUCH_WIDTH_LANDSCAPE_DP = 45;
 
     // 最大显示时间与独立豁免名单。
-    static final int FOCUS_MAX_DISPLAY_SECONDS = 45;
-    static final int SHOW_EXPIRED_FOCUS_ICON = 46;
-    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 47;
+    static final int FOCUS_MAX_DISPLAY_SECONDS = 46;
+    static final int SHOW_EXPIRED_FOCUS_ICON = 47;
+    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 48;
 
     // 媒体焦点与流转。
-    static final int MEDIA_FOCUS_ENABLED = 48;
-    static final int MEDIA_FOCUS_NATIVE_BANNER = 49;
-    static final int MEDIA_FOCUS_CAST_PICKER = 50;
-    static final int MEDIA_FOCUS_CAST_DIRECT = 51;
+    static final int MEDIA_FOCUS_ENABLED = 49;
+    static final int MEDIA_FOCUS_NATIVE_BANNER = 50;
+    static final int MEDIA_FOCUS_CAST_PICKER = 51;
+    static final int MEDIA_FOCUS_CAST_DIRECT = 52;
 
     // 隐藏状态栏时间与媒体简短显示。
-    static final int HIDE_TIME_NORMAL = 52;
-    static final int HIDE_TIME_MEDIA = 53;
-    static final int HIDE_TIME_DEVICE = 54;
-    static final int MEDIA_BRIEF_DISPLAY = 55;
-    static final int MEDIA_BRIEF_FIELDS = 56;
-    static final int INTERCEPT_ELEMENT_ANIMATION = 57;
+    static final int HIDE_TIME_NORMAL = 53;
+    static final int HIDE_TIME_MEDIA = 54;
+    static final int HIDE_TIME_DEVICE = 55;
+    static final int MEDIA_BRIEF_DISPLAY = 56;
+    static final int MEDIA_BRIEF_FIELDS = 57;
+    static final int INTERCEPT_ELEMENT_ANIMATION = 58;
 
     // 历史字段仍响应旧 projection；废弃功能不恢复，旧分隔符只供缺列回退。
-    static final int LEGACY_ISLAND_SEPARATOR = 58;
-    static final int EXPAND_ISLAND_ON_CLICK = 59;
-    static final int NOTIFICATION_ICON_HIDE_MODE = 60;
-    static final int ISLAND_CUSTOM_RULES = 61;
-    static final int SHOW_DESKTOP_ICON = 62;
-    static final int USE_LEGACY_LOGO = 63;
+    static final int LEGACY_ISLAND_SEPARATOR = 59;
+    static final int EXPAND_ISLAND_ON_CLICK = 60;
+    static final int NOTIFICATION_ICON_HIDE_MODE = 61;
+    static final int ISLAND_CUSTOM_RULES = 62;
+    static final int SHOW_DESKTOP_ICON = 63;
+    static final int USE_LEGACY_LOGO = 64;
 
     static final String[] COLUMNS = {
             "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
@@ -108,6 +109,7 @@ final class SettingsContract {
             FocusRestoreSettings.KEY_AUTO_FALLBACK_SMALL_ICON,
             FocusRestoreSettings.KEY_SKIP_UNADAPTED_COLOR_SMALL_ICON,
             FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_COVERAGE, FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_RADIUS,
+            FocusRestoreSettings.KEY_ICON_DOMINANT_COLOR_PERCENT,
             "independent_focus_banner", "special_banner_normal_background", "advanced_material_enabled", "os4_glass_hun_blend_enabled", "allow_focus_click",
             "notification_row_click_fallback", "long_press_notification_row_click", "long_press_seconds",
             "focus_swipe_enabled", "adaptive_focus_width",
@@ -173,6 +175,7 @@ final class SettingsContract {
         row[SKIP_UNADAPTED_COLOR_SMALL_ICON] = settings.skipUnadaptedColorSmallIcon ? 1 : 0;
         row[ADAPTIVE_SMALL_ICON_COVERAGE] = settings.adaptiveSmallIconCoverage;
         row[ADAPTIVE_SMALL_ICON_RADIUS] = settings.adaptiveSmallIconRadius;
+        row[ICON_DOMINANT_COLOR_PERCENT] = settings.iconDominantColorPercent;
         row[USE_SMALL_ICON_FALLBACK] = settings.useSmallIconFallback ? 1 : 0;
 
         row[FOCUS_ICON_PRIORITY] = settings.focusIconPriority;

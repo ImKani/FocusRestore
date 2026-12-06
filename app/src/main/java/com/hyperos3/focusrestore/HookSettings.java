@@ -53,6 +53,7 @@ final class HookSettings {
     final boolean skipUnadaptedColorSmallIcon;
     final int adaptiveSmallIconCoverage;
     final int adaptiveSmallIconRadius;
+    final int iconDominantColorPercent;
     final boolean useSmallIconFallback;
     final int focusIconPriority;
     final boolean tintDeviceIcon;
@@ -84,7 +85,7 @@ final class HookSettings {
                          int focusIconSizeDp, int focusIconTextGapDp, int focusDividerStartDp, int focusDividerEndDp,
                          int focusDividerWidthDp, int focusDividerStyle,
                          boolean tintIslandIcon, boolean autoFallbackSmallIcon, boolean skipUnadaptedColorSmallIcon,
-                         int adaptiveSmallIconCoverage, int adaptiveSmallIconRadius,
+                         int adaptiveSmallIconCoverage, int adaptiveSmallIconRadius, int iconDominantColorPercent,
                          boolean useSmallIconFallback,
                          int focusIconPriority, boolean tintDeviceIcon,
                          boolean notificationRowClickFallback, boolean independentFocusBanner,
@@ -132,6 +133,7 @@ final class HookSettings {
         this.skipUnadaptedColorSmallIcon = skipUnadaptedColorSmallIcon;
         this.adaptiveSmallIconCoverage = FocusRestoreSettings.normalizeAdaptiveSmallIconCoverage(adaptiveSmallIconCoverage);
         this.adaptiveSmallIconRadius = FocusRestoreSettings.normalizeAdaptiveSmallIconRadius(adaptiveSmallIconRadius);
+        this.iconDominantColorPercent = FocusRestoreSettings.normalizeIconDominantColorPercent(iconDominantColorPercent);
         this.useSmallIconFallback = useSmallIconFallback;
         this.focusIconPriority = FocusIconPriority.migrate(focusIconPriority, false);
         this.tintDeviceIcon = tintDeviceIcon;
@@ -184,7 +186,7 @@ final class HookSettings {
                 source.focusIconSizeDp, source.focusIconTextGapDp, source.focusDividerStartDp, source.focusDividerEndDp,
                 source.focusDividerWidthDp, source.focusDividerStyle,
                 source.tintIslandIcon, source.autoFallbackSmallIcon, source.skipUnadaptedColorSmallIcon,
-                source.adaptiveSmallIconCoverage, source.adaptiveSmallIconRadius,
+                source.adaptiveSmallIconCoverage, source.adaptiveSmallIconRadius, source.iconDominantColorPercent,
                 source.useSmallIconFallback,
                 source.focusIconPriority, source.tintDeviceIcon,
                 source.notificationRowClickFallback, source.independentFocusBanner,
@@ -263,6 +265,8 @@ final class HookSettings {
                         FocusRestoreSettings.DEFAULT_ADAPTIVE_SMALL_ICON_COVERAGE),
                 readInt(cursor, SettingsContract.ADAPTIVE_SMALL_ICON_RADIUS,
                         FocusRestoreSettings.DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS),
+                readInt(cursor, SettingsContract.ICON_DOMINANT_COLOR_PERCENT,
+                        FocusRestoreSettings.DEFAULT_ICON_DOMINANT_COLOR_PERCENT),
                 readBoolean(cursor, SettingsContract.USE_SMALL_ICON_FALLBACK,
                         FocusRestoreSettings.DEFAULT_USE_SMALL_ICON_FALLBACK),
                 FocusIconPriority.migrate(readInt(cursor, SettingsContract.FOCUS_ICON_PRIORITY,

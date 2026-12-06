@@ -8,6 +8,7 @@
 package com.hyperos3.focusrestore;
 
 import android.animation.ValueAnimator;
+import android.app.ActivityOptions;
 import android.app.Application;
 import android.app.Notification;
 import android.app.PendingIntent;
@@ -148,6 +149,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     private volatile WeakReference<Object> deviceListenerRef = new WeakReference<>(null);
     private final DeviceChargingEventPolicy deviceChargingPolicy = new DeviceChargingEventPolicy();
     private volatile Context systemUiContext;
+    private volatile ClassLoader islandMiniWindowPluginLoader;
     // FocusedTextView.startMarqueeLocal() copies this value into TextView.
     // -1 keeps long lyrics moving instead of stopping after one pass.
     private static final int MARQUEE_REPEAT_LIMIT = -1;
@@ -327,10 +329,12 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     });
             new NativeFocusPluginDiscovery(new NativeFocusPluginDiscovery.Listener() {
                 @Override public void onLoader(ClassLoader loader) {
+                    islandMiniWindowPluginLoader = loader;
                     nativeBannerRenderer.install(loader);
                     blockDynamicIslandViews(loader);
                 }
                 @Override public void onUnloaded(ClassLoader loader) {
+                    if (islandMiniWindowPluginLoader == loader) islandMiniWindowPluginLoader = null;
                     FocusBannerController controller = bannerController;
                     if (controller != null) controller.dismiss("native-plugin-unloaded");
                     // 构造的焦点通知是真实通知，插件卸载后不该继续留在通知栏。
@@ -2136,9 +2140,95 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 @Override public void error(String stage, Throwable throwable) {
                     HyperOS3FocusRestoreHook.this.error(stage, throwable);
                 }
-            }, nativeBannerRenderer, this::openBannerNotification);
+            }, nativeBannerRenderer, this::openBannerNotification, this::handleBannerMiniWindow);
         }
         return bannerController;
+    }
+
+    /** 小米 14 OS4 通知行小窗资格及启动参数，来源见 Knowledge/rom/os4-dynamic-island-banner.md。 */
+    private boolean handleBannerMiniWindow(String key, StatusBarNotification expected,
+                                           BannerMiniWindowTransition.Source source) {
+        boolean launch = source != null;
+        Context context = systemUiContext;
+        if (installedHookMode != FocusRestoreSettings.HOOK_MODE_OS4 || Build.VERSION.SDK_INT < 34
+                || context == null || Looper.myLooper() != Looper.getMainLooper()
+                || expected == null || expected.getNotification() == null) return false;
+        Object entry = entryForKey(key);
+        Object live = notificationEntrySbn(entry);
+        if (!(live instanceof StatusBarNotification) || !entryAllowed(entry)
+                || !key.equals(((StatusBarNotification) live).getKey())
+                || !NativeFocusTemplateRenderer.sameNotification(expected, (StatusBarNotification) live)) {
+            debug("banner mini-window unavailable: entry absent, stale, or blocked key=" + key);
+            return false;
+        }
+        Object row = getField(entry, "row");
+        if (!(row instanceof View)) {
+            debug("banner mini-window unavailable: native row missing key=" + key);
+            return false;
+        }
+        try {
+            if (FocusReflection.callMethod(row, "getEntry") != entry) return false;
+            Object injector = FocusReflection.callMethod(row, "getInjector");
+            if (injector == null) return false;
+            Object policy = getField(injector, "appMiniWindowManager");
+            Object target = FocusReflection.callMethod(injector, "getMiniWindowTargetPkg");
+            Object token = FocusReflection.callMethod(injector, "getPendingIntent");
+            PendingIntent contentIntent = expected.getNotification().contentIntent;
+            // 只发送本条通知的正文入口，通知更新或 ROM 返回全屏来电入口时退出。
+            if (policy == null || !(target instanceof String) || TextUtils.isEmpty((String) target)
+                    || contentIntent == null || !contentIntent.isActivity() || !contentIntent.equals(token)) {
+                debug("banner mini-window unavailable: native policy or activity content intent missing key=" + key);
+                return false;
+            }
+            Class<?> multiWindow = FocusReflection.findClass(classLoader, "android.util.MiuiMultiWindowUtils");
+            String route = "notification-row";
+            if (!Boolean.TRUE.equals(FocusReflection.callMethod(policy, "canNotificationSlide", target, token))) {
+                ClassLoader pluginLoader = islandMiniWindowPluginLoader;
+                String blocked = IslandBannerMiniWindow.blockedReason(context, pluginLoader, multiWindow,
+                        policy, expected, (String) target, contentIntent);
+                if (blocked != null) {
+                    debug("banner mini-window rejected by row and island checks key=" + key
+                            + " package=" + target + " reason=" + blocked);
+                    return false;
+                }
+                route = "island";
+            }
+            if (!launch) debug("banner mini-window eligible route=" + route + " key=" + key);
+            if (!launch) return true;
+            Object value = FocusReflection.callStaticMethod(multiWindow, "getActivityOptions", context, target, true, false);
+            if (!(value instanceof ActivityOptions)) return false;
+            ActivityOptions options = (ActivityOptions) value;
+            // 仅确认 ROM 已构造 freeform 选项才发送。模式值及 getter 的来源见同一知识条目。
+            if (!Integer.valueOf(5).equals(FocusReflection.callMethod(options, "getLaunchWindowingMode"))) {
+                log("banner mini-window rejected: SystemUI supplied another windowing mode key=" + key);
+                return false;
+            }
+            options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            Bundle launchOptions = options.toBundle();
+            BannerMiniWindowTransition runner = null;
+            if (ValueAnimator.areAnimatorsEnabled() && source.isVisible()) {
+                try {
+                    int userId = (Integer) FocusReflection.callMethod(expected.getUser(), "getIdentifier");
+                    BannerMiniWindowTransition candidate = new BannerMiniWindowTransition(mainHandler,
+                            (String) target, userId, source);
+                    candidate.attachTo(options);
+                    FocusReflection.callMethod(options, "setFreeformAnimation", false);
+                    launchOptions = options.toBundle();
+                    runner = candidate;
+                } catch (Throwable failure) {
+                    error("banner mini-window remote options; using system launch", failure);
+                }
+            }
+            contentIntent.send(context, 0, null, null, null, null, launchOptions);
+            if (runner != null) runner.awaitStart();
+            else source.finish("request-sent");
+            log("banner mini-window request sent route=" + route + " key=" + key
+                    + " package=" + target + " remoteTransitionRequested=" + (runner != null));
+            return true;
+        } catch (Throwable throwable) {
+            error("banner mini-window " + (launch ? "launch" : "eligibility") + " key=" + key, throwable);
+            return false;
+        }
     }
 
     private boolean openBannerNotification(String key, StatusBarNotification expected) {
@@ -3837,6 +3927,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 && first.skipUnadaptedColorSmallIcon == second.skipUnadaptedColorSmallIcon
                 && first.adaptiveSmallIconCoverage == second.adaptiveSmallIconCoverage
                 && first.adaptiveSmallIconRadius == second.adaptiveSmallIconRadius
+                && first.iconDominantColorPercent == second.iconDominantColorPercent
                 && first.focusIconPriority == second.focusIconPriority
                 && first.tintIslandIcon == second.tintIslandIcon;
     }
@@ -6110,9 +6201,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         final FocusIconStyler.Result styledDark;
         try {
             styledLight = FocusIconStyler.loadAtSize(systemUiContext, light.icon,
-                    light.islandIcon, light.tint, Color.WHITE, iconSizePx);
+                    light.islandIcon, light.tint, Color.WHITE, iconSizePx, currentSettings.iconDominantColorPercent);
             styledDark = FocusIconStyler.loadAtSize(systemUiContext, dark.icon,
-                    dark.islandIcon, dark.tint, Color.BLACK, iconSizePx);
+                    dark.islandIcon, dark.tint, Color.BLACK, iconSizePx, currentSettings.iconDominantColorPercent);
             if (styledLight == null || styledDark == null) {
                 log(stage + " island focus icon load returned null package=" + data.packageName
                         + " lightType=" + light.icon.getType()
@@ -6638,7 +6729,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 shape = FocusIconPixels.analyzeSmallIcon(pixels, size, bitmap.getHeight());
                 decision = FocusIconPixels.smallIconDecision(pixels, size, shape, sample.adaptive, candidate.tint,
                         settings.autoFallbackSmallIcon, settings.skipUnadaptedColorSmallIcon,
-                        settings.adaptiveSmallIconCoverage, settings.adaptiveSmallIconRadius);
+                        settings.adaptiveSmallIconCoverage, settings.adaptiveSmallIconRadius,
+                        settings.iconDominantColorPercent);
             }
             if (BuildConfig.DEBUG && firstDiagnosis("small-icon|" + packageName + "|" + type
                     + "|" + (type == Icon.TYPE_RESOURCE ? icon.getResId() : 0) + "|" + candidate.tint

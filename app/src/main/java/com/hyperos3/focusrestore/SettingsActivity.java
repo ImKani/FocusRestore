@@ -428,6 +428,7 @@ public final class SettingsActivity extends Activity {
     private int pendingFocusIconSizeDp;
     private int pendingAdaptiveSmallIconCoverage;
     private int pendingAdaptiveSmallIconRadius;
+    private int pendingIconDominantColorPercent;
     private int pendingFocusIconTextGapDp;
     private int pendingFocusDividerStartDp;
     private int pendingFocusDividerEndDp;
@@ -1881,7 +1882,7 @@ public final class SettingsActivity extends Activity {
         skipUnadaptedColorSmallIconSwitch = createSwitch("跳过未适配的彩色通知小图标");
         iconPanel.addView(skipUnadaptedColorSmallIconSwitch, matchWrap(dp(4)));
         addSettingSummary(iconPanel, "如果反色会让通知小图标丢失彩色图案，关闭时保留原色，开启时按上方顺序尝试下一个可用图标。");
-        Button thresholdButton = actionButton("自适应小图标识别阈值", COLOR_SURFACE_HIGH, COLOR_PRIMARY);
+        Button thresholdButton = actionButton("图标识别阈值", COLOR_SURFACE_HIGH, COLOR_PRIMARY);
         thresholdButton.setOnClickListener(view -> showAdaptiveSmallIconThresholds());
         adaptiveSmallIconThresholdsButton = thresholdButton;
         iconPanel.addView(thresholdButton, matchWrap(dp(4)));
@@ -2780,6 +2781,7 @@ public final class SettingsActivity extends Activity {
         outState.putInt("m3.focusIconSizeDp", pendingFocusIconSizeDp);
         outState.putInt("m3.adaptiveSmallIconCoverage", pendingAdaptiveSmallIconCoverage);
         outState.putInt("m3.adaptiveSmallIconRadius", pendingAdaptiveSmallIconRadius);
+        outState.putInt("m3.iconDominantColorPercent", pendingIconDominantColorPercent);
         outState.putInt("m3.focusIconTextGapDp", pendingFocusIconTextGapDp);
         outState.putInt("m3.focusDividerStartOffsetDp", pendingFocusDividerStartDp);
         outState.putInt("m3.focusDividerEndOffsetDp", pendingFocusDividerEndDp);
@@ -2886,6 +2888,8 @@ public final class SettingsActivity extends Activity {
                 state.getInt("m3.adaptiveSmallIconCoverage", pendingAdaptiveSmallIconCoverage));
         pendingAdaptiveSmallIconRadius = FocusRestoreSettings.normalizeAdaptiveSmallIconRadius(
                 state.getInt("m3.adaptiveSmallIconRadius", pendingAdaptiveSmallIconRadius));
+        pendingIconDominantColorPercent = FocusRestoreSettings.normalizeIconDominantColorPercent(
+                state.getInt("m3.iconDominantColorPercent", pendingIconDominantColorPercent));
         pendingFocusIconTextGapDp = FocusRestoreSettings.normalizeFocusIconTextGapDp(
                 state.getInt("m3.focusIconTextGapDp", pendingFocusIconTextGapDp));
         pendingFocusDividerStartDp = state.containsKey("m3.focusDividerStartOffsetDp")
@@ -4253,6 +4257,7 @@ public final class SettingsActivity extends Activity {
         pendingFocusIconSizeDp = settings.focusIconSizeDp;
         pendingAdaptiveSmallIconCoverage = settings.adaptiveSmallIconCoverage;
         pendingAdaptiveSmallIconRadius = settings.adaptiveSmallIconRadius;
+        pendingIconDominantColorPercent = settings.iconDominantColorPercent;
         pendingFocusIconTextGapDp = settings.focusIconTextGapDp;
         pendingFocusDividerStartDp = settings.focusDividerStartDp;
         pendingFocusDividerEndDp = settings.focusDividerEndDp;
@@ -4321,6 +4326,7 @@ public final class SettingsActivity extends Activity {
                 .focusIconSizeDp(pendingFocusIconSizeDp)
                 .adaptiveSmallIconCoverage(pendingAdaptiveSmallIconCoverage)
                 .adaptiveSmallIconRadius(pendingAdaptiveSmallIconRadius)
+                .iconDominantColorPercent(pendingIconDominantColorPercent)
                 .focusIconTextGapDp(pendingFocusIconTextGapDp)
                 .focusDividerStartDp(pendingFocusDividerStartDp)
                 .focusDividerEndDp(pendingFocusDividerEndDp)
@@ -4507,14 +4513,17 @@ public final class SettingsActivity extends Activity {
         panel.setBackground(roundedBg(COLOR_SURFACE_HIGH, 12));
         panel.setForceDarkAllowed(false);
         panel.setPadding(dp(20), dp(18), dp(16), dp(16));
-        TextView title = text("自适应小图标识别阈值", 18, COLOR_TEXT_PRIMARY);
+        TextView title = text("图标识别阈值", 18, COLOR_TEXT_PRIMARY);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         panel.addView(title, matchWrap(dp(8)));
-        addSettingSummary(panel, "两项条件须同时满足。数值越高，识别越严格。");
+        addSettingSummary(panel, "自适应小图标的覆盖率和半径须同时满足。");
         SeekBar coverage = smallIconPercentSlider(panel, "最低不透明覆盖率",
                 FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE, pendingAdaptiveSmallIconCoverage);
         SeekBar radius = smallIconPercentSlider(panel, "中心不透明区域半径",
                 FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS, pendingAdaptiveSmallIconRadius);
+        SeekBar dominant = smallIconPercentSlider(panel, "单色主色占比",
+                FocusRestoreSettings.MIN_ICON_DOMINANT_COLOR_PERCENT, pendingIconDominantColorPercent);
+        addSettingSummary(panel, "数值越高，越容易识别为彩色。用于超级岛图标和满足实心判定的通知小图标。");
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -4524,6 +4533,8 @@ public final class SettingsActivity extends Activity {
                     - FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE);
             radius.setProgress(FocusRestoreSettings.DEFAULT_ADAPTIVE_SMALL_ICON_RADIUS
                     - FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS);
+            dominant.setProgress(FocusRestoreSettings.DEFAULT_ICON_DOMINANT_COLOR_PERCENT
+                    - FocusRestoreSettings.MIN_ICON_DOMINANT_COLOR_PERCENT);
         });
         actions.addView(reset, new LinearLayout.LayoutParams(-2, dp(40)));
         actions.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
@@ -4540,6 +4551,8 @@ public final class SettingsActivity extends Activity {
                     + FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_COVERAGE;
             pendingAdaptiveSmallIconRadius = radius.getProgress()
                     + FocusRestoreSettings.MIN_ADAPTIVE_SMALL_ICON_RADIUS;
+            pendingIconDominantColorPercent = dominant.getProgress()
+                    + FocusRestoreSettings.MIN_ICON_DOMINANT_COLOR_PERCENT;
             dialog.dismiss();
             markPending();
         });

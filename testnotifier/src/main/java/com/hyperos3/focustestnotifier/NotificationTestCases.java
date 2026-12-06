@@ -17,6 +17,8 @@ final class NotificationTestCases {
     static final int ISLAND = 1;
     static final int SMALL_ONLY = 2;
     static final int WHITE_BLOCK_SMALL = 3;
+    static final int CUSTOM_ICONS = 4;
+    static final String ISLAND_PICTURE = "miui.focus.pic_test_island";
     static final class Spec {
         final int id;
         final String label;
@@ -40,7 +42,9 @@ final class NotificationTestCases {
 
         boolean hasTickerIcon() { return icons == TICKER || usesWhiteBlockSmallIcon(); }
 
-        String payload() {
+        String payload() { return payload(false); }
+
+        String payload(boolean customIsland) {
             if (plain || nativeFocus) return null;
             try {
                 JSONObject leftInfo = new JSONObject().put("textInfo", new JSONObject().put("title", left));
@@ -49,8 +53,8 @@ final class NotificationTestCases {
                         .put("bigIslandArea", big).put("smallIslandArea", new JSONObject());
                 if (!right.isEmpty()) big.put("imageTextInfoRight",
                         new JSONObject().put("textInfo", new JSONObject().put("title", right)));
-                if (icons == ISLAND) {
-                    JSONObject picture = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_test_island");
+                if (icons == ISLAND || (icons == CUSTOM_ICONS && customIsland)) {
+                    JSONObject picture = new JSONObject().put("type", 1).put("pic", ISLAND_PICTURE);
                     leftInfo.put("type", 1).put("picInfo", picture);
                     island.put("smallIslandArea", new JSONObject().put("picInfo", picture));
                 }
@@ -77,8 +81,6 @@ final class NotificationTestCases {
                     "普通通知对照", "", true, false, SMALL_ONLY),
             new Spec(2, "原生焦点布局", "使用自带焦点布局，检查原生显示；一般不经过超级岛文字转换。",
                     "原生焦点测试", "", false, true, TICKER),
-            new Spec(3, "超级岛 · 短文字", "检查图标、间距和短文字宽度；需开启超级岛内容转换。",
-                    "短文字测试", "", false, false, TICKER),
             new Spec(4, "超级岛 · 长文字滚动", "检查限宽、滚动延迟与往返效果；实际可见范围以状态栏为准。",
                     "这是一条用于检查焦点通知最大宽度、文字裁切和滚动效果的长文字，请回到桌面观察完整滚动过程。",
                     "", false, false, TICKER),
@@ -94,7 +96,9 @@ final class NotificationTestCases {
                     "图标回退测试", "", false, false, SMALL_ONLY),
             new Spec(10, "图标降级 · 纯白小方块",
                     "将通知小图标排第一、焦点专用图标排第二。关闭自动跳过时看方块，开启后重发看三角。",
-                    "小图标白块降级测试", "", false, false, WHITE_BLOCK_SMALL)
+                    "小图标白块降级测试", "", false, false, WHITE_BLOCK_SMALL),
+            new Spec(11, "自定义图标", "可单独选择图片，也可组合测试图标优先级。",
+                    "自定义图标测试", "", false, false, CUSTOM_ICONS)
     ));
 
     static Spec at(int position) { return ALL.get(Math.max(0, Math.min(ALL.size() - 1, position))); }

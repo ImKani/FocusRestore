@@ -1342,7 +1342,7 @@ final class HyperOS4FocusController {
                     currentIcon = selectedIcon;
                     FocusIconStyler.Result iconResult = FocusIconStyler.loadAtSize(getContext(),
                             selectedIcon, currentIslandIcon, tintCurrentIcon,
-                            currentTint, currentIconSizePx);
+                            currentTint, currentIconSizePx, settings.iconDominantColorPercent);
                     if (iconResult == null) {
                         throw new IllegalStateException("Icon.loadDrawable returned null package="
                                 + item.packageName + " type=" + selectedIcon.getType());
@@ -1527,7 +1527,8 @@ final class HyperOS4FocusController {
             if (iconView == null || currentIcon == null || !tintCurrentIcon) return;
             try {
                 FocusIconStyler.Result result = FocusIconStyler.loadAtSize(getContext(), currentIcon,
-                        currentIslandIcon, true, currentTint, currentIconSizePx);
+                        currentIslandIcon, true, currentTint, currentIconSizePx,
+                        itemFactory.settings().iconDominantColorPercent);
                 if (result != null) iconView.setImageDrawable(result.drawable);
             } catch (Throwable throwable) {
                 logger.error("OS4 refresh tinted island icon", throwable);
