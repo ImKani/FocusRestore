@@ -14,6 +14,8 @@ package com.hyperos3.focusrestore;
  * SystemUIApplicationImpl.onCreate、MiuiVendorServices$1.onUserChanged。
  * 原生 FEATURE_DYNAMIC_ISLAND 来自 getBoolean("feature.island.debug", true)，后两处把该字段
  * 写入 persist.sys.feature.island；小爱8.3.30.4420的lw0.n.isSupportIsland读取这个全局属性。
+ * 小米 14 OS4 17.03.260226.r/code202602260 的同名字段为 static final，
+ * 来源为作者提供的 MT MCP http://192.168.31.223:8787/mcp（uga90wdg），详见知识库 os4-first-focus-banner。
  * 私有接口具体版权所有者及许可未确认；仅依据接口与属性事实独立实现，不复制 APK 代码。
  */
 final class IslandCapabilityPublication {
@@ -36,10 +38,9 @@ final class IslandCapabilityPublication {
     void install(ClassLoader loader) {
         try {
             properties = FocusReflection.findClass("android.os.SystemProperties", loader);
-            // 必须先于模块的 getBoolean 覆盖和字段禁用读取，不能拿已被模块改过的 false 当原生值。
-            Class<?> config = FocusReflection.findClass(
-                    "com.android.systemui.statusbar.notification.DynamicFeatureConfig", loader);
-            nativeCapability = FocusReflection.getStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND");
+            // 使用 ROM 初始化器的原始属性与默认值，直接访问静态缓存会在属性 Hook 安装前初始化该类。
+            nativeCapability = (Boolean) FocusReflection.callStaticMethod(
+                    properties, "getBoolean", IslandCapabilityPolicy.LOCAL_FEATURE_PROPERTY, true);
             FocusReflection.findAndHookMethod(properties, "set", String.class, String.class, new FocusHookCallback() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     if (!IslandCapabilityPolicy.DEVICE_CAPABILITY.equals(param.args[0])) return;

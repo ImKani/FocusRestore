@@ -7,6 +7,9 @@
 
 package com.hyperos3.focusrestore;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
@@ -17,6 +20,7 @@ import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Insets;
+import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
@@ -34,11 +38,13 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
@@ -61,6 +67,10 @@ public final class FocusBannerController {
     private static final long UPDATE_MS = 80L;
     private static final long NATIVE_RETRY_MS = 250L;
     private static final long NATIVE_GRACE_MS = 1_500L;
+    private static final long OPEN_MOTION_MS = 280L;
+    private static final long CLOSE_MOTION_MS = 190L;
+    private static final PathInterpolator OPEN_CURVE = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    private static final PathInterpolator CLOSE_CURVE = new PathInterpolator(0.35f, 0f, 0.8f, 1f);
     /**
      * 同一条横幅上，长按成立后这么久内的正文点击记为同一手势，仅用于机会性归因。
      *
@@ -267,7 +277,8 @@ public final class FocusBannerController {
                 event(key, "show rejected: anchor detached or has no display");
                 return false;
             }
-            if (banner != null && sameKey(key) && displayId == display.getDisplayId() && !removalPending) {
+            if (banner != null && sameKey(key) && displayId == display.getDisplayId()
+                    && !removalPending && !banner.closing) {
                 String blocked = displayBlockedReason();
                 if (blocked != null) {
                     dismissMain(blocked);
@@ -340,6 +351,7 @@ public final class FocusBannerController {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             windowParams.token = new Binder();
@@ -393,6 +405,7 @@ public final class FocusBannerController {
                 dismissMain("notification-became-null");
                 return;
             }
+            if (banner.closing) return;
             currentSbn = sbn;
             // Media banners render from the media-session MediaData, which updates far more often
             // than the notification payload. Rebuilding the whole frame on each update cancels
@@ -408,7 +421,7 @@ public final class FocusBannerController {
     /** Refreshes a visible media banner in place when the ROM media data changes. */
     public void refreshMediaContent(String key) {
         runMain("media-refresh", () -> {
-            if (banner == null || removalPending || !sameKey(key)) return;
+            if (banner == null || removalPending || banner.closing || !sameKey(key)) return;
             if (banner.render instanceof MediaNotificationBannerSource) {
                 ((MediaNotificationBannerSource) banner.render).refreshContent();
             }
@@ -452,7 +465,7 @@ public final class FocusBannerController {
     }
 
     private void scheduleUpdate(long delay) {
-        if (banner == null || removalPending || currentSbn == null || updateScheduled) return;
+        if (banner == null || removalPending || banner.closing || currentSbn == null || updateScheduled) return;
         // Once scheduled, subsequent notifications/source events only replace currentSbn.
         // They never move the drain deadline, including while a stale frame is retained.
         long now = SystemClock.uptimeMillis();
@@ -686,8 +699,16 @@ public final class FocusBannerController {
                 return;
             }
             long now = SystemClock.uptimeMillis();
-            if (now >= softDeadline || now >= hardDeadline) {
-                dismissMain(now >= hardDeadline ? "hard-timeout" : "auto-timeout");
+            if (now >= hardDeadline) {
+                dismissMain("hard-timeout");
+                return;
+            }
+            if (banner.closing) {
+                mainHandler().postDelayed(monitor, MONITOR_MS);
+                return;
+            }
+            if (now >= softDeadline) {
+                closeWithMotion("auto-timeout");
                 return;
             }
             if (!banner.checkAppearance()) return;
@@ -709,6 +730,31 @@ public final class FocusBannerController {
     private void clearPendingUpdate() {
         mainHandler().removeCallbacks(applyUpdate);
         updateScheduled = false;
+    }
+
+    private void closeWithMotion(String reason) {
+        BannerFrame frame = banner;
+        if (frame == null || removalPending || frame.closing) return;
+        if (!frame.drawnLogged || frame.renderingFailed || !frame.isAttachedToWindow()
+                || displayBlockedReason() != null || !ValueAnimator.areAnimatorsEnabled()) {
+            dismissMain(reason);
+            return;
+        }
+        try {
+            clearPendingUpdate();
+            clearNativeRetry();
+            frame.closing = true;
+            frame.cancelNativeGesture();
+            frame.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            windowParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            windowManager.updateViewLayout(frame, windowParams);
+            mainHandler().removeCallbacks(monitor);
+            mainHandler().postDelayed(monitor, MONITOR_MS);
+            frame.animateReveal(false, reason);
+        } catch (Throwable error) {
+            fail("banner close animation", error);
+            dismissMain(reason);
+        }
     }
 
     private void dismissMain(String reason) {
@@ -740,6 +786,7 @@ public final class FocusBannerController {
         if (!removalPending) {
             event(currentKey, "dismiss reason=" + safe(reason, 180));
             removalPending = true;
+            banner.cancelReveal();
             try { banner.setVisibility(View.GONE); }
             catch (Throwable error) { fail("hide native host", error); }
         }
@@ -862,11 +909,26 @@ public final class FocusBannerController {
         private boolean bodyClickInProgress;
         private boolean drawnLogged;
         private boolean renderingFailed;
+        private boolean openingPending = true;
+        private boolean closing;
+        private float revealFraction = 1f;
+        private ValueAnimator revealAnimator;
+        private final Rect revealBounds = new Rect();
+        private final Rect revealOrigin = new Rect();
+        private final int[] revealLocation = new int[2];
+        private final ViewOutlineProvider revealOutline = new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                float radius = revealOrigin.height() * (1f - revealFraction) / 2f;
+                outline.setRoundRect(revealBounds, radius);
+            }
+        };
         /** 长按与短按双触发诊断：最近一次模块长按的时刻。 */
         private long lastLongPressAt;
         private final Runnable attachedCallback = this::notifyNativeAttached;
         private ViewTreeObserver materialObserver;
-        private final ViewTreeObserver.OnPreDrawListener materialPreDraw = () -> {
+        private final ViewTreeObserver.OnPreDrawListener materialPreDraw = this::prepareForDraw;
+
+        private boolean prepareForDraw() {
             if (material == null || render == null || !canDraw()) return true;
             try {
                 if (!checkAppearance()) return false;
@@ -877,12 +939,24 @@ public final class FocusBannerController {
                 if (renderingFailed) return true;
                 boolean ready = material.prepareForDraw();
                 if (!ready) postInvalidateOnAnimation();
-                return ready && checkAppearance();
+                if (!ready || !checkAppearance()) return false;
+                // 等窗口布局和材质首帧就绪，再从焦点位置开始揭开完整内容。
+                if (openingPending && getWidth() > 0 && getHeight() > 0) {
+                    openingPending = false;
+                    if (ValueAnimator.areAnimatorsEnabled()) {
+                        try { animateReveal(true, null); }
+                        catch (Throwable error) {
+                            cancelReveal();
+                            fail(notificationKey, "banner open animation; showing static frame", error);
+                        }
+                    }
+                }
+                return true;
             } catch (Throwable error) {
                 renderingFailure("material pre-draw", error);
                 return true;
             }
-        };
+        }
 
         private boolean checkAppearance() {
             if (renderingFailed) return false;
@@ -911,9 +985,9 @@ public final class FocusBannerController {
         }
 
         private void openNotificationBody() {
-            if (bodyClickInProgress || banner != this || removalPending || renderingFailed
+            if (bodyClickInProgress || banner != this || removalPending || closing || renderingFailed
                     || updateScheduled || nativeGraceDeadline != 0L
-                    || !render.isCurrent(currentSbn)) return;
+                    || render == null || !render.isCurrent(currentSbn)) return;
             String blocked = displayBlockedReason();
             if (blocked != null) { dismiss(blocked); return; }
             logBodyClickOrigin();
@@ -958,6 +1032,69 @@ public final class FocusBannerController {
             boolean dispatched = notificationOpener.open(notificationKey, currentSbn);
             event(notificationKey, "body click native-row dispatched=" + dispatched);
             return dispatched;
+        }
+
+        // 岛窗口的实机证据见 Knowledge/rom/os4-dynamic-island-banner.md。
+        // 展开外观由模块窗口自己的裁剪生成，尺寸和材质宿主在动画期间保持稳定。
+        private void animateReveal(boolean opening, String closeReason) {
+            float start = opening ? 0f : revealFraction;
+            cancelReveal();
+            locateRevealOrigin();
+            setOutlineProvider(revealOutline);
+            updateReveal(start);
+            setClipToOutline(true);
+            ValueAnimator motion = ValueAnimator.ofFloat(start, opening ? 1f : 0f);
+            revealAnimator = motion;
+            motion.setDuration(opening ? OPEN_MOTION_MS : CLOSE_MOTION_MS);
+            motion.setInterpolator(opening ? OPEN_CURVE : CLOSE_CURVE);
+            motion.addUpdateListener(animator -> updateReveal((float) animator.getAnimatedValue()));
+            motion.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (revealAnimator != animation || banner != BannerFrame.this) return;
+                    revealAnimator = null;
+                    if (opening) cancelReveal();
+                    else dismissMain(closeReason);
+                }
+            });
+            motion.start();
+        }
+
+        private void locateRevealOrigin() {
+            View anchor = anchorRef.get();
+            int width = getWidth();
+            int height = Math.min(getHeight(), dp(getContext(), 18));
+            int originWidth = Math.min(width, dp(getContext(), 72));
+            int center = width / 2;
+            if (anchor != null && anchor.isAttachedToWindow()) {
+                getLocationOnScreen(revealLocation);
+                int windowLeft = revealLocation[0];
+                anchor.getLocationOnScreen(revealLocation);
+                center = revealLocation[0] - windowLeft + anchor.getWidth() / 2;
+                originWidth = Math.min(originWidth, Math.max(height, anchor.getWidth()));
+            }
+            int left = Math.max(0, Math.min(width - originWidth, center - originWidth / 2));
+            revealOrigin.set(left, 0, left + originWidth, height);
+        }
+
+        private void updateReveal(float fraction) {
+            revealFraction = fraction;
+            revealBounds.set(
+                    Math.round(revealOrigin.left * (1f - fraction)),
+                    0,
+                    Math.round(revealOrigin.right + (getWidth() - revealOrigin.right) * fraction),
+                    Math.round(revealOrigin.bottom + (getHeight() - revealOrigin.bottom) * fraction));
+            invalidateOutline();
+            setAlpha(0.25f + 0.75f * Math.min(1f, fraction * 2f));
+        }
+
+        private void cancelReveal() {
+            ValueAnimator motion = revealAnimator;
+            revealAnimator = null;
+            if (motion != null) motion.cancel();
+            setClipToOutline(false);
+            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+            revealFraction = 1f;
+            setAlpha(1f);
         }
 
         void install(Prepared prepared) {
@@ -1049,6 +1186,10 @@ public final class FocusBannerController {
             if (renderingFailed) return;
             try {
                 super.onLayout(changed, left, top, right, bottom);
+                if (revealAnimator != null) {
+                    locateRevealOrigin();
+                    updateReveal(revealFraction);
+                }
                 if (material != null) material.refresh();
             } catch (Throwable error) { renderingFailure("layout", error); return; }
             // 诊断失败不应撤下已经正常布局的横幅。
@@ -1113,9 +1254,9 @@ public final class FocusBannerController {
         }
 
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
-            if (banner != this || removalPending || renderingFailed) return false;
+            if (banner != this || removalPending || closing || renderingFailed) return false;
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                dismiss("outside-touch");
+                closeWithMotion("outside-touch");
                 return true;
             }
             String blocked = displayBlockedReason();
@@ -1127,6 +1268,8 @@ public final class FocusBannerController {
                 return true;
             }
             int action = event.getActionMasked();
+            if (revealAnimator != null && action == MotionEvent.ACTION_DOWN
+                    && !revealBounds.contains((int) event.getX(), (int) event.getY())) return true;
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
                 extendDeadline(INTERACTION_MS);
             }
@@ -1187,6 +1330,7 @@ public final class FocusBannerController {
         }
 
         @Override protected void onDetachedFromWindow() {
+            cancelReveal();
             if (materialObserver != null && materialObserver.isAlive()) {
                 materialObserver.removeOnPreDrawListener(materialPreDraw);
             }

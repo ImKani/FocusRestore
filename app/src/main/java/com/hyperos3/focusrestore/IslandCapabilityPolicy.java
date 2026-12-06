@@ -9,7 +9,17 @@ package com.hyperos3.focusrestore;
 /** SystemUI 本地禁用岛，不应由 ROM 同步成设备全局不支持；接口来源见 IslandCapabilityPublication。 */
 final class IslandCapabilityPolicy {
     static final String DEVICE_CAPABILITY = "persist.sys.feature.island";
+    static final String LOCAL_FEATURE_PROPERTY = "feature.island.debug";
+    static final String LOCAL_FEATURE_CONFIG = "com.android.systemui.statusbar.notification.DynamicFeatureConfig";
     private IslandCapabilityPolicy() { }
+
+    static boolean isLocalFeatureInitializer(StackTraceElement[] stack) {
+        for (StackTraceElement frame : stack) {
+            if (LOCAL_FEATURE_CONFIG.equals(frame.getClassName())
+                    && "<clinit>".equals(frame.getMethodName())) return true;
+        }
+        return false;
+    }
 
     static boolean isPublisher(StackTraceElement[] stack) {
         for (StackTraceElement frame : stack) {

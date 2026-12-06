@@ -45,7 +45,9 @@ import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -284,11 +286,11 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             @Override public void error(String stage, Throwable failure) { HyperOS3FocusRestoreHook.this.error(stage, failure); }
         });
         islandCapabilityPublication.install(classLoader);
+        hookDynamicIslandSystemProperty();
+        disableDynamicIslandFeatureCache();
         hookNativeBannerPlugin();
         NativeBannerMaterial.install(classLoader);
         hookApplicationAttach();
-        hookDynamicIslandSystemProperty();
-        disableDynamicIslandFeatureCache();
         if (!com.hyperos3.focusrestore.BuildConfig.DEBUG
                 || currentSettings.disableIslandFeatureCache) {
             hideDisplayCutoutPainting();
@@ -2287,11 +2289,15 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     new FocusHookCallback() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
-                            if ((!com.hyperos3.focusrestore.BuildConfig.DEBUG || currentSettings.disableIslandProperty)
-                                    && "feature.island.debug".equals(param.args[0])) {
-                                param.setResult(false);
-                                log("Dynamic Island property override: feature.island.debug=false");
-                            }
+                            if (!IslandCapabilityPolicy.LOCAL_FEATURE_PROPERTY.equals(param.args[0])) return;
+                            HookSettings settings = currentSettings;
+                            boolean suppressProperty = !BuildConfig.DEBUG || settings.disableIslandProperty;
+                            // Debug 只开缓存屏蔽时，仍让只读缓存从初始化器取 false。
+                            boolean suppressCache = !suppressProperty && settings.disableIslandFeatureCache
+                                    && IslandCapabilityPolicy.isLocalFeatureInitializer(new Throwable().getStackTrace());
+                            if (!suppressProperty && !suppressCache) return;
+                            param.setResult(false);
+                            log("Dynamic Island property override: feature.island.debug=false");
                         }
                     });
         } catch (Throwable t) {
@@ -2300,16 +2306,24 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     }
 
     private void disableDynamicIslandFeatureCache() {
-        if (com.hyperos3.focusrestore.BuildConfig.DEBUG && !currentSettings.disableIslandFeatureCache) return;
+        if (BuildConfig.DEBUG && !currentSettings.disableIslandFeatureCache) return;
         try {
-            Class<?> config = FocusReflection.findClass(
-                    "com.android.systemui.statusbar.notification.DynamicFeatureConfig",
-                    classLoader);
-            FocusReflection.setStaticBooleanField(config, "FEATURE_DYNAMIC_ISLAND", false);
-            log("Dynamic Island feature cache disabled: FEATURE_DYNAMIC_ISLAND=false");
+            Class<?> config = FocusReflection.findClass(classLoader, IslandCapabilityPolicy.LOCAL_FEATURE_CONFIG);
+            Field cache = FocusReflection.findField(config, "FEATURE_DYNAMIC_ISLAND");
+            if (cache == null) throw new NoSuchFieldException("FEATURE_DYNAMIC_ISLAND");
+            // 首次静态读取可能执行 ROM 初始化器，此时属性覆盖已经就绪。
+            boolean enabled = cache.getBoolean(null);
+            if (enabled && !Modifier.isFinal(cache.getModifiers())) {
+                cache.setBoolean(null, false);
+                enabled = cache.getBoolean(null);
+            }
+            if (enabled) {
+                log("Dynamic Island feature cache suppression failed: FEATURE_DYNAMIC_ISLAND=true after property hook");
+            } else {
+                log("Dynamic Island feature cache disabled: FEATURE_DYNAMIC_ISLAND=false");
+            }
         } catch (Throwable t) {
-            // The property hook still covers initialization if this class is not loaded yet.
-            error("set FEATURE_DYNAMIC_ISLAND", t);
+            error("verify Dynamic Island feature cache; keeping property and view suppression", t);
         }
     }
 

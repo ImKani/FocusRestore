@@ -61,6 +61,15 @@ public class IslandCapabilityPolicyTest {
                 frame("com.miui.systemui.MiuiVendorServices$1extra", "onUserChanged")}));
     }
 
+    @Test public void cacheOnlySuppressionMatchesTheSystemUiInitializer() {
+        assertTrue(IslandCapabilityPolicy.isLocalFeatureInitializer(new StackTraceElement[]{
+                frame("android.os.SystemProperties", "getBoolean"),
+                frame("com.android.systemui.statusbar.notification.DynamicFeatureConfig", "<clinit>")}));
+        assertFalse(IslandCapabilityPolicy.isLocalFeatureInitializer(new StackTraceElement[]{
+                frame("com.android.systemui.statusbar.notification.DynamicFeatureConfig", "read"),
+                frame("miui.systemui.dynamicisland.DynamicFeatureConfig", "<clinit>")}));
+    }
+
     private static StackTraceElement frame(String owner, String method) {
         return new StackTraceElement(owner, method, "SourceFile", 1);
     }

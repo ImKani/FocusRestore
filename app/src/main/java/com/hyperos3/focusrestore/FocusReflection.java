@@ -164,14 +164,6 @@ final class FocusReflection {
         return getField(owner, name);
     }
 
-    static boolean getStaticBooleanField(Class<?> owner, String name) {
-        return Boolean.TRUE.equals(getField(owner, name));
-    }
-
-    static void setStaticBooleanField(Class<?> owner, String name, boolean value) {
-        setField(owner, name, value);
-    }
-
     static Object getAdditionalInstanceField(Object owner, String name) {
         synchronized (ADDITIONAL_FIELDS) {
             Map<String, Object> fields = ADDITIONAL_FIELDS.get(owner);
