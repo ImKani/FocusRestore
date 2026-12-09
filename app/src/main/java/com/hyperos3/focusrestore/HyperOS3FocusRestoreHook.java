@@ -2145,12 +2145,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         return bannerController;
     }
 
-    /** 小米 14 OS4 通知行小窗资格及启动参数，来源见 Knowledge/rom/os4-dynamic-island-banner.md。 */
+    /** ROM 通知行资格及启动参数见 Knowledge/rom/os3-banner-mini-window.md 和 os4-dynamic-island-banner.md。 */
     private boolean handleBannerMiniWindow(String key, StatusBarNotification expected,
                                            BannerMiniWindowTransition.Source source) {
         boolean launch = source != null;
+        boolean os3 = installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3;
         Context context = systemUiContext;
-        if (installedHookMode != FocusRestoreSettings.HOOK_MODE_OS4 || Build.VERSION.SDK_INT < 34
+        if ((!os3 && installedHookMode != FocusRestoreSettings.HOOK_MODE_OS4) || Build.VERSION.SDK_INT < 34
                 || context == null || Looper.myLooper() != Looper.getMainLooper()
                 || expected == null || expected.getNotification() == null) return false;
         Object entry = entryForKey(key);
@@ -2170,6 +2171,14 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             if (FocusReflection.callMethod(row, "getEntry") != entry) return false;
             Object injector = FocusReflection.callMethod(row, "getInjector");
             if (injector == null) return false;
+            if (os3) {
+                // OS3 原生短条只在 SHADE（0）显示，松手发起请求前也重新核对。
+                Object status = getField(injector, "statusBarStateController");
+                if (status == null || !Integer.valueOf(0).equals(FocusReflection.callMethod(status, "getState"))) {
+                    debug("banner mini-window unavailable: OS3 status bar state key=" + key);
+                    return false;
+                }
+            }
             Object policy = getField(injector, "appMiniWindowManager");
             Object target = FocusReflection.callMethod(injector, "getMiniWindowTargetPkg");
             Object token = FocusReflection.callMethod(injector, "getPendingIntent");
@@ -2185,7 +2194,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             if (!Boolean.TRUE.equals(FocusReflection.callMethod(policy, "canNotificationSlide", target, token))) {
                 ClassLoader pluginLoader = islandMiniWindowPluginLoader;
                 String blocked = IslandBannerMiniWindow.blockedReason(context, pluginLoader, multiWindow,
-                        policy, expected, (String) target, contentIntent);
+                        policy, expected, (String) target, contentIntent, os3);
                 if (blocked != null) {
                     debug("banner mini-window rejected by row and island checks key=" + key
                             + " package=" + target + " reason=" + blocked);

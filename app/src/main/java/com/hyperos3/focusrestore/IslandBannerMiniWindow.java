@@ -22,12 +22,13 @@ import org.json.JSONObject;
 import java.util.Arrays;
 import java.util.List;
 
-/** 小米 14 OS4 超级岛小窗资格，接口及适配范围见 Knowledge/rom/os4-dynamic-island-banner.md。 */
+/** 超级岛小窗资格，适配范围见 Knowledge/rom/os3-banner-mini-window.md 和 os4-dynamic-island-banner.md。 */
 final class IslandBannerMiniWindow {
     private IslandBannerMiniWindow() { }
 
     static String blockedReason(Context context, ClassLoader plugin, Class<?> multiWindow, Object rowPolicy,
-                                StatusBarNotification sbn, String target, PendingIntent pending) throws Exception {
+                                StatusBarNotification sbn, String target, PendingIntent pending,
+                                boolean os3) throws Exception {
         // 普通通知沿用通知行应用名单。只有明确带岛内容的通知进入这里。
         Notification notification = sbn.getNotification();
         Bundle extras = notification.extras;
@@ -55,13 +56,21 @@ final class IslandBannerMiniWindow {
         if (!Boolean.FALSE.equals(FocusReflection.callStaticMethod(promoted,
                 "isNotificationPromotedOngoing", sbn))) return "promoted-notification";
         Class<?> common = FocusReflection.findClass(plugin, "miui.systemui.util.CommonUtils");
-        if (!Boolean.FALSE.equals(FocusReflection.callStaticMethod(common, "isTinyScreen", context, true))) {
-            return "tiny-screen";
-        }
+        if (!supportsScreenSize(common, context, os3)) return "tiny-screen";
         if (!Boolean.FALSE.equals(FocusReflection.getObjectField(rowPolicy, "isDeskModeOn"))) return "desk-mode";
         if (!Boolean.TRUE.equals(FocusReflection.callStaticMethod(multiWindow, "supportFreeform"))
                 || !Boolean.TRUE.equals(FocusReflection.callStaticMethod(multiWindow,
                         "packageSupportFreeform", context, target))) return "freeform-unsupported";
+        if (os3 && !Boolean.TRUE.equals(FocusReflection.callStaticMethod(multiWindow,
+                "multiFreeFormSupported", context))) {
+            // OS3 岛入口在设备不支持多个小窗时也会拒绝当前的多窗口状态。
+            Object window = FocusReflection.getObjectField(context.getResources().getConfiguration(),
+                    "windowConfiguration");
+            if (window == null || !Boolean.FALSE.equals(FocusReflection.callStaticMethod(window.getClass(),
+                    "inMultiWindowMode", FocusReflection.callMethod(window, "getWindowingMode")))) {
+                return "multi-window-mode";
+            }
+        }
 
         Resources resources = context.getPackageManager().getResourcesForApplication("miui.systemui.plugin");
         int excluded = resources.getIdentifier("unsupported_expanded_view_slide_packages", "array", "miui.systemui.plugin");
@@ -89,6 +98,13 @@ final class IslandBannerMiniWindow {
         }
 
         return appLockBlockReason(context, sbn, target);
+    }
+
+    static boolean supportsScreenSize(Class<?> common, Context context, boolean os3) {
+        // OS3 插件只接受 Context，OS4 的第二个参数按原版传 true。
+        Object tiny = os3 ? FocusReflection.callStaticMethod(common, "isTinyScreen", context)
+                : FocusReflection.callStaticMethod(common, "isTinyScreen", context, true);
+        return Boolean.FALSE.equals(tiny);
     }
 
     // 小米 SystemUI 使用的服务名不在 Android SDK 的服务常量列表里。
