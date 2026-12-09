@@ -23,7 +23,7 @@ public class IslandRuleBatchTest {
 
     private Path root() throws IOException { return temp.newFolder().toPath().resolve("rules"); }
     private IslandRuleRepository repository(Path path) throws IOException { return new IslandRuleRepository(path, ignored -> {}); }
-    private byte[] rule() throws IOException { return Files.readAllBytes(Paths.get("docs", "samples", "rule-travel.valid.json")); }
+    private byte[] rule() throws IOException { return Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json")); }
 
     private long commit(IslandRuleRepository repository, byte[] data, boolean enabled) throws IOException {
         try (IslandRuleRepository.Pending proposal = repository.prepare(new ByteArrayInputStream(data), null, enabled, 9, ENV)) {

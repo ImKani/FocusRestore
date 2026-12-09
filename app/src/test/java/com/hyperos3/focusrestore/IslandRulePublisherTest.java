@@ -52,7 +52,7 @@ public class IslandRulePublisherTest {
     }
 
     @Test public void remainderOfPartiallyLoadedCandidateNeverBecomesVisible() throws Exception {
-        byte[] valid = Files.readAllBytes(Paths.get("docs", "samples", "rule-travel.valid.json"));
+        byte[] valid = Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json"));
         IslandRulePublisher.Head target = head("app", 1);
         IslandRulePublisher.Task task = begin(target);
         IslandRuleSetLoader.Snapshot partial = publisher.load(task, 1, Arrays.asList(

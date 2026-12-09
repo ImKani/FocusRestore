@@ -14,7 +14,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 
-/** 仅接入已核对的 OS3 活动通知事件。接口依据见 docs/capture-export-spec.md。 */
+/** 仅接入小米 SystemUI 16.03.251211.r 已核对的 OS3 活动通知事件。 */
 final class IslandCaptureOs3Source {
     private static final String BASE = "com.android.systemui.statusbar.notification.collection.";
     private static final String VERSION = "16.03.251211.r";

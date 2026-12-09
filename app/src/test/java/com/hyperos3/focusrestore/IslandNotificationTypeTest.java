@@ -117,7 +117,7 @@ public class IslandNotificationTypeTest {
     }
 
     @Test public void verifiedTravelPayloadKeepsTypeWhenTrainTextChanges() throws Exception {
-        byte[] fixture = Files.readAllBytes(Paths.get("docs", "samples", "notification-travel.real.json"));
+        byte[] fixture = Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "notification-travel.real.json"));
         Map<?, ?> sample = (Map<?, ?>) IslandExportJson.parse(new String(fixture, StandardCharsets.UTF_8));
         String raw = (String) sample.get("rawParam");
         String pkg = (String) sample.get("packageName");

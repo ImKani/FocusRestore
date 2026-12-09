@@ -34,7 +34,7 @@ public class IslandRuleRepositoryTest {
     private Path root() throws IOException { return temp.newFolder().toPath().resolve("island-rules"); }
     // JVM 测试注入目录同步边界。平台 fsync 行为由 Android/ROM 验收。
     private IslandRuleRepository repo(Path path) throws IOException { return new IslandRuleRepository(path, ignored -> {}); }
-    private byte[] valid() throws IOException { return Files.readAllBytes(Paths.get("docs", "samples", "rule-travel.valid.json")); }
+    private byte[] valid() throws IOException { return Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json")); }
     private byte[] variant(String from, String to) throws IOException {
         String rule = new String(valid(), StandardCharsets.UTF_8);
         assertTrue(rule.contains(from));

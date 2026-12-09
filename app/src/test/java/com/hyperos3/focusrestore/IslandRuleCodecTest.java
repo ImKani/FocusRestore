@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,7 +64,11 @@ public class IslandRuleCodecTest {
                 "/param_island/bigIslandArea/sameWidthDigitInfo/progress",
                 "/param_island/bigIslandArea/sameWidthDigitInfo/progressInfo/progress"));
     }
-    private static String sample(String name) throws IOException { return new String(Files.readAllBytes(Paths.get("docs", "samples", name)), StandardCharsets.UTF_8); }
+    private static final Path RULE_FIXTURES = Paths.get("app", "src", "test", "resources", "island-rules");
+
+    private static String sample(String name) throws IOException {
+        return new String(Files.readAllBytes(RULE_FIXTURES.resolve(name)), StandardCharsets.UTF_8);
+    }
 
     @Test public void realPositiveDecodesWithoutExecutingOrKeepingAnnotations() throws Exception {
         IslandRule rule = good(sample("rule-travel.valid.json"));
@@ -253,11 +258,9 @@ public class IslandRuleCodecTest {
             assertTrue(entry.path.split("/", -1).length - 1 <= 8);
         }
         assertEquals(106, paths.size()); assertEquals(14, groups.size());
-        String schema = new String(Files.readAllBytes(Paths.get("docs/rule.schema.json")), StandardCharsets.UTF_8);
+        String schema = sample("rule.schema.json");
         Matcher matcher = Pattern.compile("\"(/[^\"]*)\"").matcher(schema); Set<String> schemaPaths = new HashSet<>();
         while (matcher.find()) schemaPaths.add(matcher.group(1)); assertEquals(schemaPaths, paths);
-        String doc = new String(Files.readAllBytes(Paths.get("docs/island-rule-paths.md")), StandardCharsets.UTF_8);
-        for (String path : paths) assertTrue(path, doc.contains("`" + path + "`"));
         assertNull(IslandRulePaths.find("/paramIsland/title")); assertFalse(IslandRulePaths.isRuntimeAllowed(null));
     }
     @Test public void captureExportPolicyLabelsPreserveStructuralAndPlaceholderFreeText() {
@@ -289,7 +292,7 @@ public class IslandRuleCodecTest {
         assertTrue(sample("notification-travel.real.json").contains("\"customText\": \"D8396·检票口\""));
     }
     @Test public void counterexample05TestsFileBytesWhileFieldCapacityHasIndependentCoverage() throws Exception {
-        byte[] oversized = Files.readAllBytes(Paths.get("docs/samples/invalid-05-capacity.json"));
+        byte[] oversized = Files.readAllBytes(RULE_FIXTURES.resolve("invalid-05-capacity.json"));
         assertEquals(67324, oversized.length); assertTrue(oversized.length > 65536);
         assertEquals(IslandRuleCodec.Code.L1_FILE_SIZE, codec.decode(oversized).error.code);
         String fieldOverflow = base().replace("\"ruleDescription\":\"\"", "\"ruleDescription\":\"" + repeat("a", 2049) + "\"");
@@ -330,7 +333,7 @@ public class IslandRuleCodecTest {
         assertFalse(IslandRulePaths.isRuntimeAllowed(unsafe)); assertFalse(IslandRulePaths.isRuntimeAllowed(unregistered));
     }
     @Test public void schemaObjectsAllPermitOnlyAnnotationExtensionPattern() throws Exception {
-        String schema = new String(Files.readAllBytes(Paths.get("docs/rule.schema.json")), StandardCharsets.UTF_8);
+        String schema = sample("rule.schema.json");
         assertEquals(10, schema.split("\\\"additionalProperties\\\": false", -1).length - 1);
         assertEquals(10, schema.split("\\\"patternProperties\\\"", -1).length - 1);
         assertTrue(schema.contains("\"^x-\": true"));

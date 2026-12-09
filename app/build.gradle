@@ -24,7 +24,7 @@ android {
     namespace 'com.hyperos3.focusrestore'
     compileSdk 35
 
-    // 规则样本与公开协议位于仓库 docs；累计 runner 与 Gradle 从同一目录验证真实文件。
+    // 累计 runner 与 Gradle 都以仓库根目录解析规则测试资源。
     testOptions.unitTests.all { workingDir rootProject.projectDir }
 
     buildFeatures {

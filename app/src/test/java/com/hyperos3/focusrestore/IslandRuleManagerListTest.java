@@ -53,7 +53,7 @@ public class IslandRuleManagerListTest {
 
     private List<IslandRuleManagerUi.Row> rows() throws Exception {
         IslandRuleRepository repository = new IslandRuleRepository(folder.newFolder().toPath(), ignored -> {});
-        String fixture = new String(Files.readAllBytes(Paths.get("docs", "samples", "rule-travel.valid.json")),
+        String fixture = new String(Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json")),
                 StandardCharsets.UTF_8);
         List<IslandRuleManagerUi.Row> rows = new ArrayList<>();
         add(rows, repository, fixture, "Zulu", "com.test.beta", 3, 9, false);

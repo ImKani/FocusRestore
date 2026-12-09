@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * D2 封闭的纯 Java 捕获输入；来源合同见 docs/capture-export-spec.md §3.2/§4。
+ * D2 封闭的纯 Java 捕获输入，只接收焦点参数和明确支持的附加字段。
  * 参数选择依据 FocusParamKeys:24–28/43–50；保留未 trim 原值，不改内置读取。
  * 不读取 Android 对象，不验证身份。仅由 Session 的门禁后调用 read 才检查正文。
  */

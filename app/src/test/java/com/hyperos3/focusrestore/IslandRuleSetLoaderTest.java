@@ -28,7 +28,7 @@ public class IslandRuleSetLoaderTest {
     private final IslandRuleSetLoader loader = new IslandRuleSetLoader();
 
     private static byte[] valid() throws IOException {
-        return Files.readAllBytes(Paths.get("docs", "samples", "rule-travel.valid.json"));
+        return Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json"));
     }
     private static byte[] padded(int bytes) throws IOException {
         byte[] fixture = valid();

@@ -17,7 +17,7 @@ import com.hyperos3.focusrestore.IslandCaptureRecord.State;
 
 /**
  * 纯 Java、进程内 C2-3 捕获器。
- * 合同来源：docs/capture-export-spec.md §3.2、§7.2、§8.1、§12.1（2026-11-18）。
+ * 会话结束时须释放当前记录并使旧回调失效。
  * 不连接 Hook、Provider、设置或导出；实例所有者负责传入真实锁屏及独立身份授权结论。
  */
 public final class IslandCaptureSession implements AutoCloseable {
