@@ -32,6 +32,15 @@ final class NotificationTestSender {
 
     static String post(Context context, NotificationTestCases.Spec spec, CustomTestIcons custom) {
         NotificationManager manager = manager(context);
+        String unavailable = prepareChannel(manager);
+        if (unavailable != null) return unavailable;
+        Notification.Builder builder = build(context, spec, custom);
+        manager.notify(NOTIFICATION_TAG, spec.id, builder.build());
+        logPost(spec, custom, builder);
+        return "已提交通知：" + spec.label + "。请回桌面或展开通知栏观察。";
+    }
+
+    private static String prepareChannel(NotificationManager manager) {
         if (!manager.areNotificationsEnabled()) return "尚未允许通知，请在“通知权限设置”中开启。";
         NotificationChannel channel = new NotificationChannel(CHANNEL, "手动通知测试",
                 NotificationManager.IMPORTANCE_DEFAULT);
@@ -43,6 +52,10 @@ final class NotificationTestSender {
         if (existing != null && existing.getImportance() == NotificationManager.IMPORTANCE_NONE) {
             return "测试通知渠道已关闭，请在“通知权限设置”中开启。";
         }
+        return null;
+    }
+
+    private static Notification.Builder build(Context context, NotificationTestCases.Spec spec, CustomTestIcons custom) {
         PendingIntent open = PendingIntent.getActivity(context, 0,
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -87,7 +100,10 @@ final class NotificationTestSender {
             if (island != null) pictures.putParcelable(NotificationTestCases.ISLAND_PICTURE, island);
             extras.putBundle("miui.focus.pics", pictures);
         }
-        manager.notify(NOTIFICATION_TAG, spec.id, builder.build());
+        return builder;
+    }
+
+    private static void logPost(NotificationTestCases.Spec spec, CustomTestIcons custom, Notification.Builder builder) {
         if (BuildConfig.DEBUG) {
             android.util.Log.i(TAG, "DIAG notification-test posted id=" + spec.id
                     + " native=" + spec.nativeFocus + " plain=" + spec.plain + " icons=" + spec.icons
@@ -105,7 +121,35 @@ final class NotificationTestSender {
                         + " island=" + (custom.island != null));
             }
         }
-        return "已提交通知：" + spec.label + "。请回桌面或展开通知栏观察。";
+    }
+
+    static final class FocusRefresh {
+        static final long INTERVAL_MS = 250L;
+        static final long DURATION_MS = 60_000L;
+        private final NotificationManager manager;
+        private final Notification.Builder builder;
+        final String unavailable;
+        private int submissions;
+
+        FocusRefresh(Context context) {
+            manager = manager(context);
+            unavailable = prepareChannel(manager);
+            builder = unavailable == null ? build(context, NotificationTestCases.HIGH_FREQUENCY_FOCUS, null)
+                    .setOnlyAlertOnce(true).setAutoCancel(false) : null;
+        }
+
+        void post(long remainingMs) {
+            // 保持 tag、ID、when 和焦点正文固定，只用测试序号区分提交；超时用于进程被系统结束时清理。
+            builder.getExtras().putInt("com.hyperos3.focustestnotifier.refresh_sequence", submissions + 1);
+            manager.notify(NOTIFICATION_TAG, NotificationTestCases.HIGH_FREQUENCY_FOCUS.id,
+                    builder.setTimeoutAfter(remainingMs).build());
+            if (submissions++ == 0) logPost(NotificationTestCases.HIGH_FREQUENCY_FOCUS, null, builder);
+        }
+
+        void cancel() {
+            manager.cancel(NOTIFICATION_TAG, NotificationTestCases.HIGH_FREQUENCY_FOCUS.id);
+            if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG notification-test focus refresh stopped submitted=" + submissions);
+        }
     }
 
     static void clear(Context context) {

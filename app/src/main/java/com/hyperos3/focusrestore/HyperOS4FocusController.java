@@ -17,6 +17,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -90,6 +91,8 @@ final class HyperOS4FocusController {
         String source;
         final String baseSource;
         String rulePayloadDigest;
+        Object ruleNotification;
+        long requestedRuleGeneration = -1L;
         long ruleSnapshotGeneration = -1L;
         final RemoteViews remoteViews;
         final RemoteViews remoteViewsNight;
@@ -104,6 +107,7 @@ final class HyperOS4FocusController {
         final int kind;
         final String iconCaptureSample;
         long updateSequence;
+        private long activeEntrySequence;
 
         DisplayItem(Object notificationEntry, String key, String packageName, String text, String source,
                     RemoteViews remoteViews, RemoteViews remoteViewsNight,
@@ -134,6 +138,32 @@ final class HyperOS4FocusController {
 
         boolean hasContent() {
             return remoteViews != null || remoteViewsNight != null || !TextUtils.isEmpty(text);
+        }
+
+        void recordCollectionUpdate(DisplayItem previous, long sequence) {
+            updateSequence = sequence;
+            // 通知集合删除或换 Entry 时重新编号，即使渲染队列合并了中间的隐藏。
+            activeEntrySequence = previous != null && previous.notificationEntry == notificationEntry
+                    && previous.key.equals(key) ? previous.activeEntrySequence : sequence;
+        }
+
+        boolean sharesActiveEntry(DisplayItem previous) {
+            return previous != null && activeEntrySequence != 0
+                    && activeEntrySequence == previous.activeEntrySequence
+                    && notificationEntry == previous.notificationEntry && key.equals(previous.key);
+        }
+
+        void inheritRuleText(DisplayItem old) {
+            // 重复绑定时只接受同一条活动通知、同一规则快照和完全相同的输入。
+            // 新候选保留自己的 baseText 以便撤销，异步结果照常校验新序号。
+            if (old == null || old.notificationEntry != notificationEntry || !old.key.equals(key)
+                    || old.postTime != postTime || old.ruleSnapshotGeneration < 0
+                    || old.ruleSnapshotGeneration != requestedRuleGeneration
+                    || ruleNotification == null || ruleNotification != old.ruleNotification
+                    || rulePayloadDigest == null || !rulePayloadDigest.equals(old.rulePayloadDigest)) return;
+            text = old.text;
+            source = old.source;
+            ruleSnapshotGeneration = old.ruleSnapshotGeneration;
         }
     }
 
@@ -223,6 +253,7 @@ final class HyperOS4FocusController {
 
     int installedHandles() { return hookInstaller.count(); }
     int failedHooks() { return hookInstaller.failedCount(); }
+    String hookFailures() { return hookInstaller.failures(); }
     boolean nativeChipsReady() { return nativeChipPolicy.ready; }
 
     /**
@@ -419,7 +450,9 @@ final class HyperOS4FocusController {
                 removed = previous != null;
                 removedEntry = previous == null ? null : previous.notificationEntry;
             } else {
-                item.updateSequence = ++updateSequence;
+                DisplayItem previous = items.get(key);
+                item.recordCollectionUpdate(previous, ++updateSequence);
+                item.inheritRuleText(previous);
                 items.put(key, item);
                 logger.log("OS4 candidate " + stage + " key=" + key
                         + " priority=" + item.priority + " source=" + item.source
@@ -429,7 +462,7 @@ final class HyperOS4FocusController {
             }
         }
         if (activePost && owner == activePipeline && item != null && !TextUtils.isEmpty(key) && item.hasContent()) {
-            itemFactory.onCaptureEntry(owner, entry, item.text);
+            itemFactory.onCaptureEntry(owner, entry, item.baseText);
         }
         if (removed && !TextUtils.isEmpty(key)) {
             itemFactory.onRuleEntryRemoved(removedEntry == null ? entry : removedEntry, key);
@@ -789,9 +822,10 @@ final class HyperOS4FocusController {
     }
 
     // 规则结果与撤销都会原位改正文。复用要求上一次真正绑定到视图的文本也一致。
-    static boolean canReuseContent(Object boundItem, Object item, Object boundSettings, Object settings,
+    static boolean canReuseContent(Object boundItem, Object item, HookSettings boundSettings, HookSettings settings,
             Object boundConfiguration, Object configuration, String boundText, String text) {
-        return boundItem == item && boundSettings == settings && configuration.equals(boundConfiguration)
+        return boundItem == item && (boundSettings == settings || settings.sameHostSettings(boundSettings))
+                && configuration.equals(boundConfiguration)
                 && java.util.Objects.equals(boundText, text);
     }
 
@@ -817,7 +851,10 @@ final class HyperOS4FocusController {
         }
         HookSettings settings = itemFactory.settings();
         Configuration configuration = host.getResources().getConfiguration();
-        if (canReuseContent(host.renderedItem, item, host.renderedSettings, settings,
+        // RemoteViews 可能携带新的命令或计时器，保留它原有的快照引用校验。
+        boolean sameSnapshotOrText = host.renderedSettings == settings
+                || (item.remoteViews == null && item.remoteViewsNight == null);
+        if (sameSnapshotOrText && canReuseContent(host.renderedItem, item, host.renderedSettings, settings,
                 host.renderedConfiguration, configuration, host.renderedText, item.text)) {
             if (BuildConfig.DEBUG && (++renderReuseCount & (renderReuseCount - 1)) == 0) {
                 logger.log("DIAG OS4 render reused=" + renderReuseCount + " rvApply=" + remoteViewsApplyCount
@@ -1210,6 +1247,7 @@ final class HyperOS4FocusController {
         private ValueAnimator animator;
         private Runnable pendingAnimation;
         private final FocusMarqueeLayout marqueeLayout = new FocusMarqueeLayout();
+        private FocusMarqueeProgress marqueeProgress;
         private long marqueeDelayMs;
         private boolean marqueeBounce;
         private int lastWidthMeasureSpec;
@@ -1279,7 +1317,25 @@ final class HyperOS4FocusController {
                     || (longPressClicks && settings.longPressNotificationRowClick))
                     && currentNotificationEntry == item.notificationEntry
                     && TextUtils.equals(currentItemKey, item.key);
+            // 仍完整重绑图标、点击、无障碍和手势，仅模块自己的文字可继承位置。
+            // RemoteViews 根也可能是 TextView，不能凭控件类型跨模板复用。
+            boolean plain = item.remoteViews == null && item.remoteViewsNight == null
+                    && nextContent instanceof TextView;
+            FocusMarqueeProgress old = plain && item.sharesActiveEntry(renderedItem)
+                    ? marqueeProgress : null;
+            if (old != null) saveMarqueePosition();
             clearContent(sameBannerTarget);
+            if (plain) {
+                marqueeProgress = FocusMarqueeProgress.bindLiveEntry(old, item.key, item.postTime,
+                        ((TextView) nextContent).getText().toString(), settings.marqueeBounce,
+                        settings.marqueeDelayMs, item.ruleSnapshotGeneration >= 0, item.rulePayloadDigest != null,
+                        SystemClock.uptimeMillis());
+                if (BuildConfig.DEBUG && marqueeProgress != old) {
+                    String reason = old == null ? "target" : !old.matches(item.key, item.postTime)
+                            ? "generation" : "text-or-settings";
+                    logger.log("DIAG OS4 marquee bind reason=" + reason + " key=" + item.key);
+                }
+            }
             longPressClicks = settings.longPressNotificationRowClick;
             bannerClicks = bannerClickMode;
             blockClicks = !settings.allowFocusClick && !bannerClicks;
@@ -1433,6 +1489,7 @@ final class HyperOS4FocusController {
             }
             marqueeLayout.clear();
             cancelMarquee();
+            marqueeProgress = null;
             removeAllViews();
             content = null;
             divider = null;
@@ -1458,6 +1515,12 @@ final class HyperOS4FocusController {
             setContentDescription(null);
         }
 
+        private void saveMarqueePosition() {
+            if (marqueeProgress != null && animator != null && animator.isStarted()) {
+                marqueeProgress.save((Float) animator.getAnimatedValue(), animator.getAnimatedFraction());
+            }
+        }
+
         private void cancelMarquee() {
             if (pendingAnimation != null) {
                 removeCallbacks(pendingAnimation);
@@ -1479,20 +1542,18 @@ final class HyperOS4FocusController {
             android.view.accessibility.AccessibilityManager accessibility = getContext().getSystemService(
                     android.view.accessibility.AccessibilityManager.class);
             if (!ValueAnimator.areAnimatorsEnabled()
-                    || (accessibility != null && accessibility.isTouchExplorationEnabled())) return;
+                    || (accessibility != null && accessibility.isTouchExplorationEnabled())) {
+                child.setTranslationX(0f);
+                return;
+            }
             if (isLayoutRequested() || child.isLayoutRequested()) {
                 // 等现有布局请求完成后由 onLayout 重新安排，不轮询也不使用尚未更新的宽度。
                 marqueeLayout.clear();
                 return;
             }
-            int availableWidth = Math.max(1, displayWidthPx - contentInsetPx);
-            int distance = child.getMeasuredWidth() - availableWidth;
-            if (distance <= 0 && child instanceof TextView) {
-                TextView text = (TextView) child;
-                distance = Math.round(text.getPaint().measureText(String.valueOf(text.getText())))
-                        - availableWidth + text.getPaddingLeft() + text.getPaddingRight();
-            }
+            int distance = scrollDistance(child);
             if (distance <= 0) {
+                child.setTranslationX(0f);
                 logger.log("OS4 marquee not needed contentWidth=" + child.getMeasuredWidth()
                         + " hostWidth=" + getWidth() + " maxWidthPx=" + maxWidthPx
                         + " contentInsetPx=" + contentInsetPx);
@@ -1502,7 +1563,7 @@ final class HyperOS4FocusController {
             animator = bounce
                     ? ValueAnimator.ofFloat(0f, direction * distance, 0f)
                     : ValueAnimator.ofFloat(0f, direction * distance);
-            animator.setDuration(Math.max(2500L, distance * 35L));
+            animator.setDuration(FocusMarqueeProgress.duration(distance));
             animator.setInterpolator(new LinearInterpolator());
             animator.setRepeatCount(ValueAnimator.INFINITE);
             animator.addUpdateListener(value -> {
@@ -1511,10 +1572,22 @@ final class HyperOS4FocusController {
                     child.setTranslationX((Float) value.getAnimatedValue());
                 }
             });
+            if (marqueeProgress != null) animator.setCurrentFraction(marqueeProgress.fraction(distance));
             animator.start();
             logger.log("OS4 marquee started distance=" + distance + " bounce=" + bounce
                     + " contentWidth=" + child.getMeasuredWidth()
                     + " hostWidth=" + getWidth() + " maxWidthPx=" + maxWidthPx);
+        }
+
+        private int scrollDistance(View child) {
+            int availableWidth = Math.max(1, displayWidthPx - contentInsetPx);
+            int distance = child.getMeasuredWidth() - availableWidth;
+            if (distance <= 0 && child instanceof TextView) {
+                TextView text = (TextView) child;
+                distance = Math.round(text.getPaint().measureText(String.valueOf(text.getText())))
+                        - availableWidth + text.getPaddingLeft() + text.getPaddingRight();
+            }
+            return distance;
         }
 
         void updateDividerTint() {
@@ -1723,8 +1796,15 @@ final class HyperOS4FocusController {
             long revision = marqueeLayout.update(child, child.getMeasuredWidth(),
                     displayWidthPx, contentInsetPx, getWidth());
             if (revision == 0L) return;
-            // 延迟从当前内容有效布局后计算；父约束变化也须作废旧距离，不能沿用上一轮视口。
+            // 旧布局回调仍作废。首帧先放在新视口允许的位置，避免排队启动期间闪回开头。
+            saveMarqueePosition();
             cancelMarquee();
+            long delay = marqueeDelayMs;
+            if (marqueeProgress != null) {
+                float direction = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1f : -1f;
+                child.setTranslationX(direction * marqueeProgress.position(scrollDistance(child)));
+                delay = marqueeProgress.remainingDelay(SystemClock.uptimeMillis());
+            }
             if (BuildConfig.DEBUG) logger.log("DIAG OS4 focus layout key=" + currentItemKey
                     + " revision=" + revision + " naturalContentPx=" + child.getMeasuredWidth()
                     + " naturalGroupPx=" + naturalWidthPx
@@ -1745,8 +1825,14 @@ final class HyperOS4FocusController {
                     + " textSizePx=" + (child instanceof TextView ? ((TextView) child).getTextSize() : -1f)
                     + " parentWidthSpec=" + MeasureSpec.toString(lastWidthMeasureSpec));
             pendingAnimation = () -> startScroll(marqueeBounce, child, revision);
-            postDelayed(pendingAnimation, marqueeDelayMs);
-            logger.log("OS4 marquee scheduled key=" + currentItemKey + " delayMs=" + marqueeDelayMs
+            if (!postDelayed(pendingAnimation, delay)) {
+                pendingAnimation = null;
+                marqueeLayout.clear();
+                child.setTranslationX(0f);
+                logger.log("OS4 marquee scheduling rejected; showing static text");
+                return;
+            }
+            logger.log("OS4 marquee scheduled key=" + currentItemKey + " delayMs=" + delay
                     + " bounce=" + marqueeBounce);
         }
 

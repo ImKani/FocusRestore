@@ -19,6 +19,10 @@ final class NotificationTestCases {
     static final int WHITE_BLOCK_SMALL = 3;
     static final int CUSTOM_ICONS = 4;
     static final String ISLAND_PICTURE = "miui.focus.pic_test_island";
+    static final Spec HIGH_FREQUENCY_FOCUS = new Spec(12, "焦点通知 · 高频刷新",
+            "2 秒后开始，每 250 毫秒刷新同一条长文焦点，持续 60 秒。回桌面观察文字是否跳回开头。",
+            "高频刷新测试开始 · 这段焦点文字在整轮测试中保持一致 · 请观察文字能否连续滚到这里 · 正文结束",
+            "", false, false, TICKER);
     static final class Spec {
         final int id;
         final String label;
@@ -98,7 +102,8 @@ final class NotificationTestCases {
                     "将通知小图标排第一、焦点专用图标排第二。关闭自动跳过时看方块，开启后重发看三角。",
                     "小图标白块降级测试", "", false, false, WHITE_BLOCK_SMALL),
             new Spec(11, "自定义图标", "可单独选择图片，也可组合测试图标优先级。",
-                    "自定义图标测试", "", false, false, CUSTOM_ICONS)
+                    "自定义图标测试", "", false, false, CUSTOM_ICONS),
+            HIGH_FREQUENCY_FOCUS
     ));
 
     static Spec at(int position) { return ALL.get(Math.max(0, Math.min(ALL.size() - 1, position))); }

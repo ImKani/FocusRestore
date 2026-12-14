@@ -242,13 +242,8 @@ public final class SettingsActivity extends Activity {
                     boolean alive = result != null && result.containsKey("pid");
                     String description = LoadedState.describe(alive, alive ? result.getInt("version_code") : 0,
                             BuildConfig.VERSION_CODE, alive ? result.getInt("mode") : 0, mode,
-                            alive && result.getBoolean("ready"), alive ? result.getLong("config_generation") : 0, saved);
-                    if (alive) description += "\nOS" + result.getInt("mode") + " · PID " + result.getInt("pid")
-                            + " · Hook " + result.getInt("handles") + " · 未成功 " + result.getInt("failures");
-                    if (alive && !result.getBoolean("privacy_ready")) description += "\n显示策略尚未就绪，模块内容暂不显示。";
-                    if (alive && result.getInt("mode") == 4 && !result.getBoolean("chips_ready")) {
-                        description += "\n原生提示共存状态尚未就绪，OS4焦点暂不显示。";
-                    }
+                            alive && result.getBoolean("ready"), alive ? result.getLong("config_generation") : 0, saved,
+                            alive && result.getBoolean("privacy_ready"), alive && result.getBoolean("chips_ready"));
                     target.setText(description);
                 }
                 if (loadedStatusDirty) { loadedStatusDirty = false; refreshLoadedStatus(); }
@@ -1526,9 +1521,9 @@ public final class SettingsActivity extends Activity {
         refreshLoadedStatus();
 
         osCompatibilityPanel = panel();
-        int noticeColor = nightMode ? IslandRuleEditorUi.dangerColor() : COLOR_PRIMARY;
-        int noticeBackground = nightMode ? IslandRuleEditorUi.dangerSurface(COLOR_SURFACE_HIGH)
-                : IslandRuleEditorUi.mixColor(COLOR_SURFACE_HIGH, noticeColor, 0.14f);
+        // 浅色警示底需要更深的红字，保证 14sp 正文对比度。
+        int noticeColor = nightMode ? IslandRuleEditorUi.dangerColor() : 0xFF9C2924;
+        int noticeBackground = nightMode ? IslandRuleEditorUi.dangerSurface(COLOR_SURFACE_HIGH) : 0xFFFFE9E6;
         osCompatibilityPanel.setBackground(roundedBg(noticeBackground, 12));
         osCompatibilityText = text("", 14, noticeColor);
         osCompatibilityPanel.addView(osCompatibilityText, matchWrap(dp(8)));
@@ -2114,7 +2109,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout delayPanel = panel();
         addSettingSubheading(delayPanel, "文字滚动");
         marqueeBounceSwitch = createSwitch("启用往返滚动");
-        compatRetrySwitch = createSwitch("兼容重试模式");
+        compatRetrySwitch = createSwitch("兼容重试模式（OS3）");
         delayPanel.addView(marqueeBounceSwitch, matchWrap(dp(4)));
         addSettingSummary(delayPanel, "开启后文字在两端之间往返滚动；启动延迟用于控制开始滚动前的等待时间。");
         addSettingDivider(delayPanel);
@@ -2133,7 +2128,7 @@ public final class SettingsActivity extends Activity {
         }, () -> pendingDelayMs == DEFAULT_MARQUEE_DELAY_MS, () -> true);
         addSettingSubheading(delayPanel, "兼容处理");
         delayPanel.addView(compatRetrySwitch, matchWrap(dp(4)));
-        addSettingSummary(delayPanel, "默认关闭。遇到焦点文字滚动刷新异常时，可尝试开启。");
+        addSettingSummary(delayPanel, "仅适用于 OS3，默认关闭。文字滚动启动后立即停止时，可尝试开启一次额外重试。");
         addSettingDivider(delayPanel);
         interceptElementAnimationSwitch = createSwitch("拦截应用退出/点击时的元素动画（OS3）");
         delayPanel.addView(interceptElementAnimationSwitch, matchWrap(dp(4)));

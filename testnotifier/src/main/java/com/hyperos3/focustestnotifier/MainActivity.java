@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
@@ -48,6 +49,7 @@ public class MainActivity extends Activity {
     private Future<?> pendingIconLoad;
     private int postGeneration;
     private Runnable pendingPost;
+    private FocusRefreshTask runningRefresh;
     private CheckBox clearFirst;
     private int samplePosition;
 
@@ -109,7 +111,8 @@ public class MainActivity extends Activity {
         root.addView(customIcons, matchWrap());
         button(root, "发送所选样本", () -> {
             final NotificationTestCases.Spec spec = NotificationTestCases.at(samplePosition);
-            if (spec.icons == NotificationTestCases.CUSTOM_ICONS) prepareCustomPost(spec);
+            if (spec == NotificationTestCases.HIGH_FREQUENCY_FOCUS) schedulePost(this::startFocusRefresh);
+            else if (spec.icons == NotificationTestCases.CUSTOM_ICONS) prepareCustomPost(spec);
             else schedulePost(() -> NotificationTestSender.post(this, spec));
         });
         root.addView(text("关闭发送前清除后，多类样本可并存测试左右切换。媒体与设备通知请用真实播放或连接场景。", 13, false));
@@ -255,7 +258,65 @@ public class MainActivity extends Activity {
         NotificationTestSender.clear(this);
     }
 
+    private String startFocusRefresh() {
+        NotificationTestSender.FocusRefresh sender = new NotificationTestSender.FocusRefresh(this);
+        if (sender.unavailable != null) return sender.unavailable;
+        FocusRefreshTask task = new FocusRefreshTask(sender);
+        runningRefresh = task;
+        try {
+            task.postNext();
+        } catch (RuntimeException failure) {
+            stopFocusRefresh();
+            throw failure;
+        }
+        return "已开始高频刷新，60 秒后自动清除该样本。";
+    }
+
+    private void stopFocusRefresh() {
+        FocusRefreshTask task = runningRefresh;
+        if (task == null) return;
+        runningRefresh = null;
+        handler.removeCallbacks(task);
+        try { task.sender.cancel(); }
+        catch (RuntimeException failure) { Log.w(TAG, "notification-test focus refresh cleanup failed", failure); }
+    }
+
+    private final class FocusRefreshTask implements Runnable {
+        final NotificationTestSender.FocusRefresh sender;
+        final long deadline = SystemClock.elapsedRealtime() + NotificationTestSender.FocusRefresh.DURATION_MS;
+
+        FocusRefreshTask(NotificationTestSender.FocusRefresh sender) { this.sender = sender; }
+
+        @Override public void run() {
+            // 回桌面仍继续测试。任务被替换、清理或 Activity 销毁后，旧回调不能再发通知。
+            if (runningRefresh != this) return;
+            if (isFinishing() || isDestroyed()) {
+                stopFocusRefresh();
+                return;
+            }
+            try { postNext(); }
+            catch (RuntimeException failure) {
+                stopFocusRefresh();
+                failed("focus-refresh", failure);
+            }
+        }
+
+        void postNext() {
+            long remaining = deadline - SystemClock.elapsedRealtime();
+            if (remaining <= 0) {
+                stopFocusRefresh();
+                return;
+            }
+            sender.post(remaining);
+            // 主线程忙或设备休眠时不补发错过的刷新，避免一醒来集中提交。
+            long delay = Math.min(NotificationTestSender.FocusRefresh.INTERVAL_MS,
+                    Math.max(0L, deadline - SystemClock.elapsedRealtime()));
+            if (!handler.postDelayed(this, delay)) throw new IllegalStateException("Focus refresh scheduling rejected");
+        }
+    }
+
     private void cancelPending() {
+        stopFocusRefresh();
         postGeneration++;
         if (pendingIconLoad != null) pendingIconLoad.cancel(true);
         pendingIconLoad = null;

@@ -212,13 +212,65 @@ public class IslandRuleTextEngineTest {
     }
 
     @Test public void os4SameCandidateNeedsRebindOnApplyAndRevoke() {
-        Object item = new Object(), settings = new Object(), config = new Object();
+        Object item = new Object(), config = new Object();
+        HookSettings settings = HookSettings.defaults();
         assertTrue(HyperOS4FocusController.canReuseContent(item, item, settings, settings,
                 config, config, "内置全文", "内置全文"));
         assertFalse(HyperOS4FocusController.canReuseContent(item, item, settings, settings,
                 config, config, "内置全文", "所选字段"));
         assertFalse(HyperOS4FocusController.canReuseContent(item, item, settings, settings,
                 config, config, "所选字段", "内置全文"));
+    }
+
+    @Test public void onlySameLiveRuleInputInheritsTheConfirmedText() {
+        Object entry = new Object(), notification = new Object();
+        HyperOS4FocusController.DisplayItem previous = candidate(entry, notification, "first", 7);
+        previous.text = "规则结果";
+        previous.source = "islandRule";
+        previous.ruleSnapshotGeneration = 7;
+        HyperOS4FocusController.DisplayItem same = candidate(entry, notification, "first", 7);
+        same.inheritRuleText(previous);
+        assertEquals("规则结果", same.text);
+        assertEquals("内置正文", same.baseText);
+        assertEquals(7, same.ruleSnapshotGeneration);
+        for (HyperOS4FocusController.DisplayItem changed : new HyperOS4FocusController.DisplayItem[]{
+                candidate(new Object(), notification, "first", 7),
+                candidate(entry, new Object(), "first", 7),
+                candidate(entry, notification, "second", 7),
+                candidate(entry, notification, "first", 8),
+                candidate(entry, null, null, -1)}) {
+            changed.inheritRuleText(previous);
+            assertEquals("内置正文", changed.text);
+            assertEquals(-1, changed.ruleSnapshotGeneration);
+        }
+    }
+
+    @Test public void rotationOfCandidatesKeepsEntryIdentityUntilRemoval() {
+        Object entry = new Object();
+        HyperOS4FocusController.DisplayItem first = candidate(entry, null, null, -1);
+        first.recordCollectionUpdate(null, 1);
+        HyperOS4FocusController.DisplayItem update = candidate(entry, null, null, -1);
+        update.recordCollectionUpdate(first, 2);
+        assertTrue(update.sharesActiveEntry(first));
+        assertEquals(2, update.updateSequence);
+
+        HyperOS4FocusController.DisplayItem afterRemoval = candidate(entry, null, null, -1);
+        afterRemoval.recordCollectionUpdate(null, 3);
+        assertFalse(afterRemoval.sharesActiveEntry(update));
+        HyperOS4FocusController.DisplayItem replacedEntry = candidate(new Object(), null, null, -1);
+        replacedEntry.recordCollectionUpdate(afterRemoval, 4);
+        assertFalse(replacedEntry.sharesActiveEntry(afterRemoval));
+    }
+
+    private static HyperOS4FocusController.DisplayItem candidate(Object entry, Object notification,
+                                                                 String digest, long generation) {
+        HyperOS4FocusController.DisplayItem item = new HyperOS4FocusController.DisplayItem(entry, "key",
+                "app", "内置正文", "island", null, null, null, null, null,
+                false, false, false, false, 1, FocusKind.NORMAL, null);
+        item.ruleNotification = notification;
+        item.rulePayloadDigest = digest;
+        item.requestedRuleGeneration = generation;
+        return item;
     }
 
     @Test public void staleGenerationIdentityOrSnapshotSuppressesQueuedCallback() throws Exception {

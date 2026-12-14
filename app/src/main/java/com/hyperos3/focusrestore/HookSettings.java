@@ -166,6 +166,27 @@ final class HookSettings {
         this.interceptElementAnimation = interceptElementAnimation;
     }
 
+    // Provider 每次读取都会产生新快照。只比较 OS4 宿主实际绑定的属性；
+    // 通知对象、正文和系统 Configuration 仍由渲染端独立校验。
+    boolean sameHostSettings(HookSettings other) {
+        return other != null && limitWidth == other.limitWidth && widthDp == other.widthDp
+                && widthLandscapeDp == other.widthLandscapeDp && adaptiveFocusWidth == other.adaptiveFocusWidth
+                && customTouchWidth == other.customTouchWidth && touchWidthDp == other.touchWidthDp
+                && touchWidthLandscapeDp == other.touchWidthLandscapeDp
+                && hideTimeNormal == other.hideTimeNormal && hideTimeDevice == other.hideTimeDevice
+                && hideTimeMedia == other.hideTimeMedia && hideNotificationIcons == other.hideNotificationIcons
+                && showFocusDivider == other.showFocusDivider && focusDividerStyle == other.focusDividerStyle
+                && focusDividerWidthDp == other.focusDividerWidthDp
+                && focusDividerStartDp == other.focusDividerStartDp && focusDividerEndDp == other.focusDividerEndDp
+                && focusIconSizeDp == other.focusIconSizeDp && focusIconTextGapDp == other.focusIconTextGapDp
+                && iconDominantColorPercent == other.iconDominantColorPercent && islandRichText == other.islandRichText
+                && marqueeDelayMs == other.marqueeDelayMs && marqueeBounce == other.marqueeBounce
+                && independentFocusBanner == other.independentFocusBanner
+                && mediaFocusNativeBanner == other.mediaFocusNativeBanner && mediaFocusCastDirect == other.mediaFocusCastDirect
+                && allowFocusClick == other.allowFocusClick && notificationRowClickFallback == other.notificationRowClickFallback
+                && longPressNotificationRowClick == other.longPressNotificationRowClick;
+    }
+
     static HookSettings defaults() {
         return fromSettings(FocusRestoreSettings.defaults());
     }

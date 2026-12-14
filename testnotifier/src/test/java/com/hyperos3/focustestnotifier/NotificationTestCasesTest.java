@@ -14,7 +14,7 @@ import static org.junit.Assert.*;
 /** 使用主项目已有的离线JUnit/JSON依赖运行，不给工具增加运行时或构建依赖。 */
 public class NotificationTestCasesTest {
     @Test public void samplesKeepUniqueIdsAndImmutableOrder() {
-        assertEquals(10, NotificationTestCases.ALL.size());
+        assertEquals(11, NotificationTestCases.ALL.size());
         Set<Integer> ids = new HashSet<>();
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {
             assertTrue(ids.add(spec.id));
@@ -83,7 +83,20 @@ public class NotificationTestCasesTest {
     }
     @Test public void restoredPositionIsBounded() {
         assertSame(NotificationTestCases.ALL.get(0), NotificationTestCases.at(-1));
-        assertSame(NotificationTestCases.ALL.get(9), NotificationTestCases.at(Integer.MAX_VALUE));
+        assertSame(NotificationTestCases.HIGH_FREQUENCY_FOCUS, NotificationTestCases.at(Integer.MAX_VALUE));
+    }
+    @Test public void highFrequencySampleHasAStableLongBodyForBothFocusParsers() throws Exception {
+        NotificationTestCases.Spec sample = NotificationTestCases.HIGH_FREQUENCY_FOCUS;
+        assertFalse(sample.plain);
+        assertFalse(sample.nativeFocus);
+        assertTrue(sample.left.endsWith("正文结束"));
+        assertTrue(sample.left.length() >= 40);
+        String payload = sample.payload();
+        assertEquals(payload, sample.payload());
+        JSONObject v2 = new JSONObject(payload).getJSONObject("param_v2");
+        assertEquals(sample.left, v2.getJSONObject("baseInfo").getString("title"));
+        assertEquals(sample.left, v2.getJSONObject("param_island").getJSONObject("bigIslandArea")
+                .getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
     }
     @Test public void whiteBlockSampleProvidesATickerFallback() {
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {

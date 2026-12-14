@@ -197,6 +197,12 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
     private TextView activeMarqueeText;
     private View.OnAttachStateChangeListener activeMarqueeDetachListener;
     private ValueAnimator fallbackMarqueeAnimator;
+    private FocusMarqueeProgress marqueeProgress;
+    private int marqueeDistance;
+    private boolean marqueeFits;
+    private boolean resumeMarqueeWhenShown;
+    private final View.OnLayoutChangeListener marqueeLayoutListener =
+            (v, l, t, r, b, ol, ot, or, ob) -> refreshMarqueeViewport((TextView) v);
     private long marqueeGeneration;
     private final Map<TextView, OriginalWidthState> originalTextWidths =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -494,6 +500,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         boolean chipsReady = os4Controller != null && os4Controller.nativeChipsReady();
         String signature = installedHookMode + ":" + modeHooksInstalled + ":" + handles + ":" + failures + ":" + appliedSettingsGeneration + ":" + privacyReady + ":" + chipsReady;
         if (signature.equals(lastLoadedReport)) return;
+        if (BuildConfig.DEBUG && failures > 0 && firstDiagnosis("install-summary|" + installedHookMode
+                + "|" + modeHooksInstalled + "|" + handles + "|" + failures)) {
+            debug("hook installation summary mode=OS" + installedHookMode + " coreReady=" + modeHooksInstalled
+                    + " failures=" + failures + " commonAndOS3=" + hookInstaller.failures()
+                    + " os4=" + (os4Controller == null ? "{}" : os4Controller.hookFailures())
+                    + " visibility=" + (visibilityPolicy == null ? "{}" : visibilityPolicy.hookFailures()));
+        }
         Bundle report = new Bundle();
         report.putBinder("process_token", loadedProcessToken);
         report.putInt("version_code", BuildConfig.VERSION_CODE);
@@ -2029,6 +2042,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 ? (StatusBarNotification) removed : null;
         removeIslandRuleRequest(key, entry, removedSbn);
         if (mainHandler != null) mainHandler.post(() -> {
+            if (marqueeProgress != null && key.equals(marqueeProgress.key)
+                    && (removedSbn != null ? marqueeProgress.postTime == removedSbn.getPostTime()
+                    : entryForKey(key) == null)) cancelCurrentMarquee();
             for (OS3ClockTimerBinding binding : new ArrayList<>(clockTimerBindings.values())) {
                 if (binding.key.equals(key) && (removedSbn == null
                         || binding.postTime <= removedSbn.getPostTime())) binding.close();
@@ -3705,7 +3721,9 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                             // to this view and only touches the view tree when that text changes.
                             preferConvertedIslandText(param.thisObject, data);
                             preferMediaText(param.thisObject, data);
-                            scheduleNativeMarquee(param.thisObject);
+                            if (!clockTimerBindings.containsKey(param.thisObject)) {
+                                scheduleNativeMarquee(param.thisObject, data);
+                            }
                             // 同为 showing=true 时 ROM 不再通知显隐变化；等 setData 调用链结束读当前 bean。
                             scheduleOS3ClockRefresh();
                             scheduleOS3DisplayCommit();
@@ -4116,15 +4134,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         return value;
     }
 
-    private void startNativeMarquee(Object promptView) {
-        try {
-            Object value = FocusReflection.getObjectField(promptView, "mContentText");
-            if (value instanceof TextView) startNativeMarquee((TextView) value);
-        } catch (Throwable t) {
-            error("startNativeMarquee", t);
-        }
-    }
-
     private boolean startNativeMarquee(TextView textView) {
         try {
             if (textView.getVisibility() != View.VISIBLE) return true;
@@ -4140,6 +4149,10 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             // visibleContentWidth=126.0 相等，此时启动 MARQUEE 会把文字推出可见区，界面上只剩
             // 焦点分隔竖线；横屏可见区足够宽才不会出现。空文本同样不启动。
             if (visibleContentWidth > 0f && textWidth <= visibleContentWidth) {
+                clearActiveMarqueeOwnerLocked();
+                // 由宽变窄时 ROM 可能只重新布局，不再调用 setData。
+                registerActiveMarqueeOwner(textView);
+                marqueeFits = true;
                 stopNativeMarquee(textView);
                 textView.setSelected(false);
                 textView.setMarqueeRepeatLimit(0);
@@ -4159,6 +4172,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             textView.setMarqueeRepeatLimit(MARQUEE_REPEAT_LIMIT);
             FocusReflection.callMethod(textView, "startMarqueeLocal");
             registerActiveMarqueeOwner(textView);
+            marqueeFits = false;
             if (hasMarqueeOverflow(textView)) {
                 stopNativeMarquee(textView);
                 startFallbackMarquee(textView);
@@ -4374,18 +4388,22 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
 
             @Override public void onViewDetachedFromWindow(View view) {
                 synchronized (HyperOS3FocusRestoreHook.this) {
-                    if (activeMarqueeText == textView) clearActiveMarqueeOwnerLocked();
+                    if (activeMarqueeText == textView) cancelCurrentMarquee();
                 }
             }
         };
         textView.addOnAttachStateChangeListener(activeMarqueeDetachListener);
+        textView.addOnLayoutChangeListener(marqueeLayoutListener);
     }
 
     private void clearActiveMarqueeOwnerLocked() {
         TextView textView = activeMarqueeText;
         if (textView != null && activeMarqueeDetachListener != null) {
             textView.removeOnAttachStateChangeListener(activeMarqueeDetachListener);
+            textView.removeOnLayoutChangeListener(marqueeLayoutListener);
         }
+        marqueeDistance = 0;
+        marqueeFits = false;
         activeMarqueeText = null;
         activeMarqueeDetachListener = null;
         if (fallbackMarqueeAnimator != null) {
@@ -4398,6 +4416,20 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         }
     }
 
+    private void saveMarqueePosition() {
+        ValueAnimator animator = fallbackMarqueeAnimator;
+        if (marqueeProgress != null && animator != null && animator.isStarted()) {
+            marqueeProgress.save((Integer) animator.getAnimatedValue(), animator.getAnimatedFraction());
+        }
+    }
+
+    private void refreshMarqueeViewport(TextView textView) {
+        if (activeMarqueeText != textView || (!marqueeFits && fallbackMarqueeAnimator == null)
+                || marqueeProgress == null || !marqueeProgress.displays(textView.getText())
+                || !textView.isAttachedToWindow() || !textView.isShown()) return;
+        startFallbackMarquee(textView);
+    }
+
     private void startFallbackMarquee(TextView textView) {
         try {
             float textWidth = textView.getPaint().measureText(textView.getText().toString());
@@ -4406,19 +4438,38 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             textWidth = Math.max(textWidth, layoutWidth);
             float availableWidth = getVisibleContentWidth(textView);
             final int distance = Math.round(textWidth - availableWidth);
-            if (distance <= 0) return;
-            if (fallbackMarqueeAnimator != null) fallbackMarqueeAnimator.cancel();
+            if (availableWidth <= 0f) return;
+            if (distance <= 0) {
+                if (fallbackMarqueeAnimator != null) {
+                    fallbackMarqueeAnimator.cancel();
+                    fallbackMarqueeAnimator = null;
+                    marqueeProgress.save(0f, 0f);
+                    textView.scrollTo(0, 0);
+                }
+                marqueeFits = true;
+                return;
+            }
+            marqueeFits = false;
+            if (fallbackMarqueeAnimator != null) {
+                if (distance == marqueeDistance && fallbackMarqueeAnimator.isStarted()) return;
+                saveMarqueePosition();
+                fallbackMarqueeAnimator.cancel();
+                if (BuildConfig.DEBUG) debug("OS3 marquee viewport distance=" + marqueeDistance + "->" + distance);
+            }
+            marqueeDistance = distance;
             fallbackMarqueeAnimator = currentSettings.marqueeBounce
                     ? ValueAnimator.ofInt(0, distance, 0)
                     : ValueAnimator.ofInt(0, distance);
-            fallbackMarqueeAnimator.setDuration(Math.max(2500L, distance * 35L));
+            fallbackMarqueeAnimator.setDuration(FocusMarqueeProgress.duration(distance));
             fallbackMarqueeAnimator.setInterpolator(new LinearInterpolator());
             fallbackMarqueeAnimator.setRepeatCount(ValueAnimator.INFINITE);
             fallbackMarqueeAnimator.addUpdateListener(animation -> {
-                if (textView.getVisibility() == View.VISIBLE) {
+                if (animation == fallbackMarqueeAnimator && activeMarqueeText == textView
+                        && textView.getVisibility() == View.VISIBLE) {
                     textView.scrollTo((Integer) animation.getAnimatedValue(), 0);
                 }
             });
+            if (marqueeProgress != null) fallbackMarqueeAnimator.setCurrentFraction(marqueeProgress.fraction(distance));
             fallbackMarqueeAnimator.start();
             log("started fallback focus marquee textWidth=" + textWidth
                     + " availableWidth=" + availableWidth + " distance=" + distance);
@@ -4448,15 +4499,47 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         }
     }
 
-    private synchronized void scheduleNativeMarquee(Object promptView) {
-        clearPendingMarqueeLocked();
-        final long generation = ++marqueeGeneration;
-        clearActiveMarqueeOwnerLocked();
+    private synchronized void scheduleNativeMarquee(Object promptView, FocusData data) {
         try {
             Object value = FocusReflection.getObjectField(promptView, "mContentText");
-            if (!(value instanceof TextView)) return;
+            if (!(value instanceof TextView) || data == null || isFocusDisplayExpired(data)) {
+                cancelCurrentMarquee();
+                return;
+            }
             final TextView textView = (TextView) value;
-            textView.scrollTo(0, 0);
+            AppliedIslandText applied;
+            synchronized (appliedIslandTexts) { applied = appliedIslandTexts.get(promptView); }
+            boolean rule = applied != null && applied.fromRule;
+            FocusMarqueeProgress old = activeMarqueeText == textView || pendingMarqueeText == textView
+                    ? marqueeProgress : null;
+            long now = SystemClock.uptimeMillis();
+            long postTime = displayGeneration(data);
+            HookSettings settings = currentSettings;
+            FocusMarqueeProgress next = FocusMarqueeProgress.bind(old, data.key, postTime,
+                    textView.getText().toString(), settings.marqueeBounce, settings.marqueeDelayMs,
+                    rule, applied != null && fullIslandRulesEnabled(), now);
+            if (old != null && next == old) {
+                // 同一轮 setData 与 RemoteViews 回调可能连续到达，连首次等待也不能重计。
+                if (pendingMarqueeText == textView) return;
+                if (activeMarqueeText == textView && textView.isAttachedToWindow()
+                        && (fallbackMarqueeAnimator == null || fallbackMarqueeAnimator.isStarted())) {
+                    if (!textView.isLayoutRequested()) refreshMarqueeViewport(textView);
+                    return;
+                }
+            }
+            saveMarqueePosition();
+            clearPendingMarqueeLocked();
+            final long generation = ++marqueeGeneration;
+            clearActiveMarqueeOwnerLocked();
+            marqueeProgress = next;
+            textView.scrollTo(Math.round(next.position(Integer.MAX_VALUE)), 0);
+            if (BuildConfig.DEBUG) {
+                String reason = old == null ? "target" : !old.matches(data.key, postTime)
+                        ? "generation" : "text-or-settings";
+                if (firstDiagnosis("marquee|" + data.key + "|" + postTime + "|" + reason)) {
+                    debug("OS3 marquee bind reason=" + reason + " key=" + data.key);
+                }
+            }
             pendingMarqueeText = textView;
             pendingMarqueeRunnable = new Runnable() {
                 private int attempts;
@@ -4465,8 +4548,16 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     synchronized (HyperOS3FocusRestoreHook.this) {
                         if (generation != marqueeGeneration || pendingMarqueeText != textView) return;
                     }
-                    if (Build.VERSION.SDK_INT >= 19 && !textView.isAttachedToWindow()) {
+                    if (!textView.isAttachedToWindow()) {
                         waitForMarqueeAttach(textView, generation, this);
+                        return;
+                    }
+                    // 等待期间 ROM 可能复用提示视图。过期或换代时只能撤销本次动画。
+                    FocusData bound = inspectBean(getField(promptView, "mData"));
+                    if (bound == null || isFocusDisplayExpired(bound)
+                            || (next.postTime > 0 && !next.matches(bound.key, displayGeneration(bound)))
+                            || getField(promptView, "mContentText") != textView) {
+                        cancelCurrentMarquee();
                         return;
                     }
                     attempts++;
@@ -4494,15 +4585,21 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     finishPendingMarquee(textView, generation);
                 }
             };
-            textView.postDelayed(pendingMarqueeRunnable,
-                    Math.max(0, Math.min(5000, currentSettings.marqueeDelayMs)));
-            log("scheduled native focus marquee delayMs=" + currentSettings.marqueeDelayMs);
+            long delay = next.remainingDelay(now);
+            if (!mainHandler.postDelayed(pendingMarqueeRunnable, delay)) {
+                cancelCurrentMarquee();
+                log("OS3 marquee scheduling rejected; showing static text");
+                return;
+            }
+            log("scheduled native focus marquee delayMs=" + delay);
         } catch (Throwable t) {
+            cancelCurrentMarquee();
             error("scheduleNativeMarquee", t);
         }
     }
 
     private synchronized void cancelCurrentMarquee() {
+        marqueeProgress = null;
         clearPendingMarqueeLocked();
         marqueeGeneration++;
         clearActiveMarqueeOwnerLocked();
@@ -4519,7 +4616,10 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     if (generation != marqueeGeneration || pendingMarqueeText != textView) return;
                     clearMarqueeAttachWaitLocked();
                 }
-                mainHandler.post(startRunnable);
+                if (!mainHandler.post(startRunnable)) {
+                    finishPendingMarquee(textView, generation);
+                    log("OS3 marquee attach resume rejected; showing static text");
+                }
             }
 
             @Override public void onViewDetachedFromWindow(View view) {
@@ -4528,14 +4628,16 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         pendingMarqueeAttachTimeout = () -> {
             synchronized (HyperOS3FocusRestoreHook.this) {
                 if (generation != marqueeGeneration || pendingMarqueeText != textView) return;
-                clearMarqueeAttachWaitLocked();
-                pendingMarqueeText = null;
-                pendingMarqueeRunnable = null;
+                cancelCurrentMarquee();
             }
             log("focus marquee attach wait timed out");
         };
         textView.addOnAttachStateChangeListener(pendingMarqueeAttachListener);
-        mainHandler.postDelayed(pendingMarqueeAttachTimeout, MARQUEE_ATTACH_TIMEOUT_MS);
+        if (!mainHandler.postDelayed(pendingMarqueeAttachTimeout, MARQUEE_ATTACH_TIMEOUT_MS)) {
+            cancelCurrentMarquee();
+            log("OS3 marquee attach timeout rejected; showing static text");
+            return;
+        }
         log("waiting for focus text attach before marquee");
     }
 
@@ -4544,11 +4646,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         clearMarqueeAttachWaitLocked();
         pendingMarqueeText = null;
         pendingMarqueeRunnable = null;
+        if (activeMarqueeText == null) marqueeProgress = null;
     }
 
     private void clearPendingMarqueeLocked() {
         if (pendingMarqueeText != null && pendingMarqueeRunnable != null) {
             pendingMarqueeText.removeCallbacks(pendingMarqueeRunnable);
+            mainHandler.removeCallbacks(pendingMarqueeRunnable);
         }
         clearMarqueeAttachWaitLocked();
         pendingMarqueeText = null;
@@ -4899,13 +5003,38 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         mainHandler.post(() -> {
             os3CommitQueued = false;
             Object controller = os3PromptControllerRef.get();
-            if (controller == null || !getBooleanField(controller, "mIsFocusedNotifPromptShowing", false)) return;
+            if (controller == null) return;
+            Object showing = getField(controller, "mIsFocusedNotifPromptShowing");
+            if (!Boolean.TRUE.equals(showing)) {
+                if (Boolean.FALSE.equals(showing) && marqueeProgress != null) {
+                    cancelCurrentMarquee();
+                    resumeMarqueeWhenShown = true;
+                }
+                return;
+            }
             Object rawView = getField(controller, "mView");
             FocusData current = inspectBean(getField(controller, "mCurrentNotifBean"));
             if (!(rawView instanceof View) || current == null) return;
             View view = (View) rawView;
             if (!view.isAttachedToWindow() || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) return;
             markFocusDisplayed(current);
+            // ROM 可以只恢复可见性而不调用 setData。仅从当前绑定恢复，不保存旧通知引用。
+            if (resumeMarqueeWhenShown) {
+                resumeMarqueeWhenShown = false;
+                if (marqueeProgress == null && !clockTimerBindings.containsKey(view)) {
+                    FocusData bound = inspectBean(getField(view, "mData"));
+                    Object live = bound == null || TextUtils.isEmpty(bound.key) ? null : entryForKey(bound.key);
+                    Object sbn = live == null ? null : notificationEntrySbn(live);
+                    if (sbn instanceof StatusBarNotification && TextUtils.equals(current.key, bound.key)
+                            && displayGeneration(current) == displayGeneration(bound)
+                            && ((StatusBarNotification) sbn).getPostTime() == displayGeneration(bound)) {
+                        scheduleNativeMarquee(view, bound);
+                    }
+                }
+            }
+            if (activeMarqueeText != null && getField(view, "mContentText") == activeMarqueeText) {
+                refreshMarqueeViewport(activeMarqueeText);
+            }
         });
     }
 
@@ -5570,7 +5699,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                                 textView.setText(display);
                             }
                             textView.setVisibility(View.VISIBLE);
-                            scheduleNativeMarquee(param.thisObject);
+                            scheduleNativeMarquee(param.thisObject, data);
                         } else {
                             appliedAction = RemoteViewsFailurePolicy.Action.DROP_CURRENT;
                             if (content instanceof TextView) ((TextView) content).setText(null);
@@ -5587,7 +5716,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                         // wording and cover the text this module produced, so the parsed content was
                         // never visible on the status bar. Prefer our text when we have it.
                         if (!preferConvertedIslandText(param.thisObject, data)) {
-                            scheduleNativeMarquee(param.thisObject);
+                            scheduleNativeMarquee(param.thisObject, data);
                         }
                         logPillTextState(param.thisObject, data);
                         log("updateRemoteViews end");
@@ -5715,7 +5844,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 appliedIslandTexts.put(promptObject,
                         new AppliedIslandText(text, display, rich, ruleText != null));
             }
-            scheduleNativeMarquee(promptObject);
+            scheduleNativeMarquee(promptObject, data);
         }
         if (changed) {
             log("updateRemoteViews prefers converted island text key=" + data.key
@@ -7474,6 +7603,11 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             HyperOS4FocusController.DisplayItem item, Object entry, FocusData data) {
         if (!fullIslandRulesEnabled() || item == null || data == null || data.sbn == null || !shouldConvert(data)) return item;
         item.rulePayloadDigest = islandPayloadDigest(data.islandParam);
+        IslandRuleSetLoader.Snapshot snapshot = islandRuleSnapshots == null ? null : islandRuleSnapshots.current();
+        if (snapshot != null && snapshot.loaded) {
+            item.ruleNotification = data.sbn;
+            item.requestedRuleGeneration = snapshot.generation;
+        }
         mainHandler.post(() -> scheduleIslandRuleText(entry, data, true, item.rulePayloadDigest));
         return item;
     }

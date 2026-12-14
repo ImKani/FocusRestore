@@ -103,6 +103,7 @@ final class RomFocusVisibility {
     boolean ready() { return userManager != null && (!os4 || (keyguardProvider != null && sensitiveController != null && secretFilter != null)); }
     int installedHandles() { return installer.count(); }
     int failedHooks() { return installer.failedCount(); }
+    String hookFailures() { return installer.failures(); }
     private void captureOnCall(String name, String method, Owner receiver) {
         try {
             installer.allMethods(FocusReflection.findClass(loader,name),method,new FocusHookCallback() {
