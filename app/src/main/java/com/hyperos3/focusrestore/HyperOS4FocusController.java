@@ -452,7 +452,7 @@ final class HyperOS4FocusController {
             } else {
                 DisplayItem previous = items.get(key);
                 item.recordCollectionUpdate(previous, ++updateSequence);
-                item.inheritRuleText(previous);
+                if (itemFactory.settings().marqueeUpdateOptimization) item.inheritRuleText(previous);
                 items.put(key, item);
                 logger.log("OS4 candidate " + stage + " key=" + key
                         + " priority=" + item.priority + " source=" + item.source
@@ -824,7 +824,8 @@ final class HyperOS4FocusController {
     // 规则结果与撤销都会原位改正文。复用要求上一次真正绑定到视图的文本也一致。
     static boolean canReuseContent(Object boundItem, Object item, HookSettings boundSettings, HookSettings settings,
             Object boundConfiguration, Object configuration, String boundText, String text) {
-        return boundItem == item && (boundSettings == settings || settings.sameHostSettings(boundSettings))
+        return boundItem == item && (boundSettings == settings
+                || (settings.marqueeUpdateOptimization && settings.sameHostSettings(boundSettings)))
                 && configuration.equals(boundConfiguration)
                 && java.util.Objects.equals(boundText, text);
     }
@@ -861,6 +862,20 @@ final class HyperOS4FocusController {
                         + " rvApplyNanos=" + remoteViewsApplyNanos);
             }
             return true;
+        }
+        if (host.canUpdatePlainContent(item, settings, configuration)) {
+            synchronized (this) {
+                if (host != focusHost || generation != renderGeneration
+                        || !currentlyAllowed(item.notificationEntry, item.key)) return false;
+                host.updatePlainContent(item, settings);
+                host.renderedText = item.text;
+                host.renderedItem = item;
+                host.renderedSettings = settings;
+                if (BuildConfig.DEBUG && (++renderReuseCount & (renderReuseCount - 1)) == 0) {
+                    logger.log("DIAG OS4 plain focus reused=" + renderReuseCount + " key=" + item.key);
+                }
+                return true;
+            }
         }
         boolean night = (host.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -1245,6 +1260,8 @@ final class HyperOS4FocusController {
             synchronized (items) { return items.get(item.key) == item; }
         }
         private ValueAnimator animator;
+        private int animationDistance;
+        private float animationDirection;
         private Runnable pendingAnimation;
         private final FocusMarqueeLayout marqueeLayout = new FocusMarqueeLayout();
         private FocusMarqueeProgress marqueeProgress;
@@ -1260,6 +1277,7 @@ final class HyperOS4FocusController {
         private Icon currentIcon;
         private int currentIconSizePx;
         private int contentInsetPx;
+        private int dividerInsetPx;
         private int overlapStartPx;
         private boolean dividerOverlap;
         private ViewGroup overlapParent;
@@ -1319,14 +1337,14 @@ final class HyperOS4FocusController {
                     && TextUtils.equals(currentItemKey, item.key);
             // 仍完整重绑图标、点击、无障碍和手势，仅模块自己的文字可继承位置。
             // RemoteViews 根也可能是 TextView，不能凭控件类型跨模板复用。
-            boolean plain = item.remoteViews == null && item.remoteViewsNight == null
+            boolean plain = settings.marqueeUpdateOptimization && item.remoteViews == null && item.remoteViewsNight == null
                     && nextContent instanceof TextView;
             FocusMarqueeProgress old = plain && item.sharesActiveEntry(renderedItem)
                     ? marqueeProgress : null;
             if (old != null) saveMarqueePosition();
             clearContent(sameBannerTarget);
             if (plain) {
-                marqueeProgress = FocusMarqueeProgress.bindLiveEntry(old, item.key, item.postTime,
+                marqueeProgress = FocusMarqueeProgress.updateLiveText(old, item.key, item.postTime,
                         ((TextView) nextContent).getText().toString(), settings.marqueeBounce,
                         settings.marqueeDelayMs, item.ruleSnapshotGeneration >= 0, item.rulePayloadDigest != null,
                         SystemClock.uptimeMillis());
@@ -1383,46 +1401,8 @@ final class HyperOS4FocusController {
                 dividerParams.setMarginStart(start);
                 addView(divider, dividerParams);
             }
-            boolean usingDarkIcon = isNightMode() && item.iconDark != null;
-            Icon selectedIcon = usingDarkIcon ? item.iconDark : item.icon;
-            if (selectedIcon != null && nextContent instanceof TextView) {
-                try {
-                    currentIconSizePx = FocusIconStyler.statusBarSizePx(getContext(), settings.focusIconSizeDp);
-                    int iconSize = currentIconSizePx;
-                    int iconGap = FocusSystemDimensions.iconTextGapPx(getContext(),
-                            settings.focusIconTextGapDp, FocusRestoreSettings.HOOK_MODE_OS4);
-                    iconView = new ImageView(getContext());
-                    iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                    tintCurrentIcon = usingDarkIcon ? item.tintIconDark : item.tintIcon;
-                    currentIslandIcon = usingDarkIcon ? item.islandIconDark : item.islandIcon;
-                    currentIcon = selectedIcon;
-                    FocusIconStyler.Result iconResult = FocusIconStyler.loadAtSize(getContext(),
-                            selectedIcon, currentIslandIcon, tintCurrentIcon,
-                            currentTint, currentIconSizePx, settings.iconDominantColorPercent);
-                    if (iconResult == null) {
-                        throw new IllegalStateException("Icon.loadDrawable returned null package="
-                                + item.packageName + " type=" + selectedIcon.getType());
-                    }
-                    iconView.setImageDrawable(iconResult.drawable);
-                    LayoutParams iconParams = new LayoutParams(
-                            iconSize, iconSize, Gravity.CENTER_VERTICAL | Gravity.START);
-                    iconParams.setMarginStart(contentInsetPx);
-                    addView(iconView, iconParams);
-                    bindClick(iconView, item, settings);
-                    contentInsetPx = FocusContentGeometry.textStart(contentInsetPx, iconSize, iconGap);
-                    logger.log("OS4 focus icon attached key=" + item.key
-                            + " tintRequested=" + tintCurrentIcon + " tintApplied=" + iconResult.tintApplied
-                            + " island=" + currentIslandIcon + " sizePx=" + currentIconSizePx);
-                    if (item.iconCaptureSample != null) {
-                        logger.log("DIAG small-icon sample=" + item.iconCaptureSample
-                                + " stage=os4-render tintApplied=" + iconResult.tintApplied);
-                    }
-                } catch (Throwable throwable) {
-                    iconView = null;
-                    tintCurrentIcon = false;
-                    logger.error("OS4 load focus icon key=" + item.key, throwable);
-                }
-            }
+            dividerInsetPx = contentInsetPx;
+            if (nextContent instanceof TextView) updatePlainIcon(item, settings);
             if (item.iconCaptureSample != null && !(nextContent instanceof TextView)) {
                 logger.log("DIAG small-icon sample=" + item.iconCaptureSample + " stage=os4-remote-views");
             }
@@ -1439,14 +1419,123 @@ final class HyperOS4FocusController {
             requestLayout();
         }
 
+        boolean canUpdatePlainContent(DisplayItem item, HookSettings settings, Configuration configuration) {
+            return settings.marqueeUpdateOptimization && marqueeProgress != null && content instanceof TextView
+                    && isAttachedToWindow() && isShown() && item.sharesActiveEntry(renderedItem)
+                    && item.kind == renderedItem.kind && item.remoteViews == null && item.remoteViewsNight == null
+                    && !TextUtils.isEmpty(item.text) && settings.sameHostSettings(renderedSettings)
+                    && configuration.equals(renderedConfiguration);
+        }
+
+        void updatePlainContent(DisplayItem item, HookSettings settings) {
+            TextView textView = (TextView) content;
+            CharSequence bound = textView.getText();
+            boolean rawChanged = !TextUtils.equals(renderedText, item.text);
+            CharSequence text = bound;
+            if (rawChanged) text = settings.islandRichText ? FocusRichText.apply(item.text) : item.text;
+            if (rawChanged && !marqueeProgress.displays(text)) saveMarqueePosition();
+            // 同文也记录最新代次，避免后续改变时沿用过期的规则等待窗口。
+            FocusMarqueeProgress next = FocusMarqueeProgress.updateLiveText(marqueeProgress,
+                    item.key, item.postTime, text.toString(), settings.marqueeBounce,
+                    settings.marqueeDelayMs, item.ruleSnapshotGeneration >= 0,
+                    item.rulePayloadDigest != null, SystemClock.uptimeMillis());
+            if (rawChanged && !FocusRichText.displays(bound, text)) textView.setText(text);
+            // 部分更新让当前动画继续，布局变化时才调整范围。整段替换从可见开头重新计时。
+            if (next != marqueeProgress) {
+                marqueeLayout.clear();
+                cancelMarquee();
+                requestLayout();
+            }
+            marqueeProgress = next;
+            if (rawChanged && bannerClicks) setContentDescription("展开焦点通知：" + item.text);
+            boolean clickChanged = !java.util.Objects.equals(currentContentIntent, item.contentIntent);
+            if (clickChanged) {
+                longPressGesture.invalidateTarget();
+                cancelPendingInputEvents();
+                setPressed(false);
+                textView.setPressed(false);
+                if (iconView != null) iconView.setPressed(false);
+                bannerGestureCancelled = true;
+            }
+            currentContentIntent = item.contentIntent;
+            updatePlainIcon(item, settings);
+            if (clickChanged) {
+                bindClick(textView, item, settings);
+                if (iconView != null) bindClick(iconView, item, settings);
+            }
+            LayoutParams params = (LayoutParams) textView.getLayoutParams();
+            if (params.getMarginStart() != contentInsetPx) {
+                params.setMarginStart(contentInsetPx);
+                textView.setLayoutParams(params);
+            }
+        }
+
+        private void updatePlainIcon(DisplayItem item, HookSettings settings) {
+            boolean usingDark = isNightMode() && item.iconDark != null;
+            Icon icon = usingDark ? item.iconDark : item.icon;
+            boolean tint = usingDark ? item.tintIconDark : item.tintIcon;
+            boolean island = usingDark ? item.islandIconDark : item.islandIcon;
+            // 保留原图标及布局。无法确认图标相同时，只更新图标自己的 View。
+            boolean existing = iconView != null;
+            if (existing && currentIcon == icon && tintCurrentIcon == tint && currentIslandIcon == island
+                    && item.iconCaptureSample == null) return;
+            contentInsetPx = dividerInsetPx;
+            int size = 0;
+            if (icon != null) {
+                try {
+                    size = FocusIconStyler.statusBarSizePx(getContext(), settings.focusIconSizeDp);
+                    FocusIconStyler.Result result = FocusIconStyler.loadAtSize(getContext(),
+                            icon, island, tint, currentTint, size, settings.iconDominantColorPercent);
+                    if (result == null) throw new IllegalStateException("Icon.loadDrawable returned null");
+                    if (!existing) {
+                        iconView = new ImageView(getContext());
+                        iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                        LayoutParams params = new LayoutParams(size, size, Gravity.CENTER_VERTICAL | Gravity.START);
+                        params.setMarginStart(dividerInsetPx);
+                        addView(iconView, content == null ? getChildCount() : indexOfChild(content), params);
+                        bindClick(iconView, item, settings);
+                    }
+                    iconView.setImageDrawable(result.drawable);
+                    currentIcon = icon;
+                    currentIconSizePx = size;
+                    tintCurrentIcon = tint;
+                    currentIslandIcon = island;
+                    int gap = FocusSystemDimensions.iconTextGapPx(getContext(),
+                            settings.focusIconTextGapDp, FocusRestoreSettings.HOOK_MODE_OS4);
+                    contentInsetPx = FocusContentGeometry.textStart(dividerInsetPx, size, gap);
+                    if (!existing) logger.log("OS4 focus icon attached key=" + item.key
+                            + " tintRequested=" + tint + " tintApplied=" + result.tintApplied
+                            + " island=" + island + " sizePx=" + size);
+                    if (item.iconCaptureSample != null) {
+                        logger.log("DIAG small-icon sample=" + item.iconCaptureSample
+                                + " stage=os4-render tintApplied=" + result.tintApplied);
+                    }
+                    return;
+                } catch (Throwable failure) {
+                    logger.error("OS4 load focus icon key=" + item.key, failure);
+                }
+            }
+            if (iconView != null) removeView(iconView);
+            iconView = null;
+            currentIcon = null;
+            currentIconSizePx = 0;
+            tintCurrentIcon = false;
+            currentIslandIcon = false;
+        }
+
         private void bindClick(View target, DisplayItem item, HookSettings settings) {
             if (settings.independentFocusBanner || !settings.allowFocusClick) return;
             if (settings.notificationRowClickFallback) {
                 target.setOnClickListener(view -> {
-                    if (currentTarget() && renderedItem == item) itemFactory.clickNotificationRow(item.notificationEntry, item.key);
+                    if (currentTarget()) itemFactory.clickNotificationRow(currentNotificationEntry, currentItemKey);
                 });
             } else if (item.contentIntent != null) {
-                target.setOnClickListener(view -> send(item.contentIntent, item.key));
+                target.setOnClickListener(view -> {
+                    if (currentTarget() && currentContentIntent != null) send(currentContentIntent, currentItemKey);
+                });
+            } else {
+                target.setOnClickListener(null);
+                target.setClickable(false);
             }
         }
 
@@ -1501,6 +1590,7 @@ final class HyperOS4FocusController {
             displayWidthPx = 0;
             naturalWidthPx = 0;
             contentInsetPx = 0;
+            dividerInsetPx = 0;
             overlapStartPx = 0;
             dividerOverlap = false;
             applyOverlapClipping(false);
@@ -1563,11 +1653,14 @@ final class HyperOS4FocusController {
             animator = bounce
                     ? ValueAnimator.ofFloat(0f, direction * distance, 0f)
                     : ValueAnimator.ofFloat(0f, direction * distance);
-            animator.setDuration(FocusMarqueeProgress.duration(distance));
+            animationDistance = distance;
+            animationDirection = direction;
+            animator.setDuration(marqueeProgress == null ? FocusMarqueeProgress.duration(distance)
+                    : marqueeProgress.durationAtCurrentSpeed(distance));
             animator.setInterpolator(new LinearInterpolator());
             animator.setRepeatCount(ValueAnimator.INFINITE);
             animator.addUpdateListener(value -> {
-                if (marqueeLayout.isCurrent(child, revision) && content == child
+                if (animator == value && content == child
                         && getVisibility() == View.VISIBLE) {
                     child.setTranslationX((Float) value.getAnimatedValue());
                 }
@@ -1796,13 +1889,16 @@ final class HyperOS4FocusController {
             long revision = marqueeLayout.update(child, child.getMeasuredWidth(),
                     displayWidthPx, contentInsetPx, getWidth());
             if (revision == 0L) return;
+            float direction = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1f : -1f;
+            int distance = marqueeProgress == null ? 0 : scrollDistance(child);
+            if (marqueeProgress != null && animator != null && animator.isStarted()
+                    && animationDistance == distance && animationDirection == direction) return;
             // 旧布局回调仍作废。首帧先放在新视口允许的位置，避免排队启动期间闪回开头。
             saveMarqueePosition();
             cancelMarquee();
             long delay = marqueeDelayMs;
             if (marqueeProgress != null) {
-                float direction = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1f : -1f;
-                child.setTranslationX(direction * marqueeProgress.position(scrollDistance(child)));
+                child.setTranslationX(direction * marqueeProgress.position(distance));
                 delay = marqueeProgress.remainingDelay(SystemClock.uptimeMillis());
             }
             if (BuildConfig.DEBUG) logger.log("DIAG OS4 focus layout key=" + currentItemKey

@@ -85,18 +85,36 @@ public class NotificationTestCasesTest {
         assertSame(NotificationTestCases.ALL.get(0), NotificationTestCases.at(-1));
         assertSame(NotificationTestCases.HIGH_FREQUENCY_FOCUS, NotificationTestCases.at(Integer.MAX_VALUE));
     }
-    @Test public void highFrequencySampleHasAStableLongBodyForBothFocusParsers() throws Exception {
+    @Test public void marqueeSampleUpdatesBothFocusTextSourcesWithTheSameBody() throws Exception {
         NotificationTestCases.Spec sample = NotificationTestCases.HIGH_FREQUENCY_FOCUS;
         assertFalse(sample.plain);
         assertFalse(sample.nativeFocus);
-        assertTrue(sample.left.endsWith("正文结束"));
         assertTrue(sample.left.length() >= 40);
-        String payload = sample.payload();
-        assertEquals(payload, sample.payload());
-        JSONObject v2 = new JSONObject(payload).getJSONObject("param_v2");
-        assertEquals(sample.left, v2.getJSONObject("baseInfo").getString("title"));
-        assertEquals(sample.left, v2.getJSONObject("param_island").getJSONObject("bigIslandArea")
-                .getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
+        assertEquals(sample.payload(), sample.payload(NotificationTestCases.MarqueeStep.UNCHANGED.text, false));
+        for (NotificationTestCases.MarqueeStep step : NotificationTestCases.MarqueeStep.values()) {
+            JSONObject v2 = new JSONObject(sample.payload(step.text, false)).getJSONObject("param_v2");
+            assertEquals("focusrestore_test", v2.getString("business"));
+            assertEquals(step.text, v2.getJSONObject("baseInfo").getString("title"));
+            assertEquals(step.text, v2.getJSONObject("param_island").getJSONObject("bigIslandArea")
+                    .getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
+        }
+    }
+    @Test public void marqueeTimelineHasStablePartialAndFullReplacementIntervals() {
+        NotificationTestCases.MarqueeStep[] steps = NotificationTestCases.MarqueeStep.values();
+        assertEquals(6, steps.length);
+        long[] boundaries = {0, 15_000, 20_000, 25_000, 30_000, 35_000, 60_000};
+        for (int i = 0; i < steps.length; i++) {
+            assertSame(steps[i], NotificationTestCases.MarqueeStep.at(boundaries[i]));
+            assertSame(steps[i], NotificationTestCases.MarqueeStep.at(boundaries[i + 1] - 1));
+        }
+        assertEquals(60_000, NotificationTestCases.MarqueeStep.DURATION_MS);
+        for (int i = 1; i < steps.length - 1; i++) {
+            assertNotEquals(steps[i - 1].text, steps[i].text);
+            assertEquals(steps[0].text.replaceAll("[0-9]+", "#"), steps[i].text.replaceAll("[0-9]+", "#"));
+        }
+        assertEquals(steps[2].text.length() - 1, steps[3].text.length());
+        assertTrue(steps[5].text.startsWith("新正文开始"));
+        assertFalse(steps[5].text.contains("测试列车"));
     }
     @Test public void whiteBlockSampleProvidesATickerFallback() {
         for (NotificationTestCases.Spec spec : NotificationTestCases.ALL) {

@@ -26,6 +26,12 @@ import static org.junit.Assert.*;
 
 /** Runtime codec tests; Android document UI and lifecycle still require device verification. */
 public class SettingsBackupCodecTest {
+    @Test public void marqueeOptimizationDefaultsOnAndAnExplicitOffSurvivesBackup() throws Exception {
+        assertTrue(decodeGroups("{\"marquee\":{}}").marqueeUpdateOptimization);
+        FocusRestoreSettings off = FocusRestoreSettings.edit().marqueeUpdateOptimization(false).build();
+        assertFalse(SettingsBackupCodec.decode(SettingsBackupCodec.encode(off)).marqueeUpdateOptimization);
+        rejectGroups("{\"marquee\":{\"marquee_update_optimization\":1}}");
+    }
     @Test public void dominantColorThresholdRoundTripsAndDefaultsForOlderBackups() throws Exception {
         assertEquals(95, decodeGroups("{\"icons\":{}}").iconDominantColorPercent);
         FocusRestoreSettings custom = decodeGroups("{\"icons\":{\"icon_dominant_color_percent\":93}}");
@@ -134,7 +140,7 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(57, fields);
+        assertEquals(58, fields);
         assertFalse(groups.getJSONObject("focus").getBoolean("show_expired_focus_icon"));
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
@@ -687,7 +693,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 59, count);
+        assertEquals("current user snapshot field count", 60, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

@@ -10,6 +10,46 @@ import static org.junit.Assert.*;
 
 /** 只测滚动状态，不依赖 ROM 的绘制时序。 */
 public class FocusMarqueeProgressTest {
+    @Test public void comparesUnchangedEndsWithoutCountingAnyCharacterTwice() {
+        String body = "我更新了通知文字";
+        assertFalse(FocusMarqueeProgress.isPartialUpdate(body, body));
+        assertTrue(FocusMarqueeProgress.isPartialUpdate(body, "我更新了通知文本"));
+        assertTrue(FocusMarqueeProgress.isPartialUpdate(body, "我更新了通知文字1"));
+        assertFalse(FocusMarqueeProgress.isPartialUpdate(body, "这是新的通知文字"));
+        assertFalse(FocusMarqueeProgress.isPartialUpdate(body, "这是全新的通知文本"));
+        assertTrue(FocusMarqueeProgress.isPartialUpdate("剩余 300 米", "剩余 290 米"));
+        assertTrue(FocusMarqueeProgress.isPartialUpdate("a😀c", "a😁c"));
+        assertFalse(FocusMarqueeProgress.isPartialUpdate("😀x", "😁x"));
+        assertFalse(FocusMarqueeProgress.isPartialUpdate("ab", "ababab"));
+    }
+
+    @Test public void partialUpdateKeepsPositionDirectionAndSpeedButReplacementResets() {
+        FocusMarqueeProgress before = bind(null, "我更新了通知文字", 0);
+        before.save(64f, 0.8f);
+        assertEquals(2500, before.durationAtCurrentSpeed(50));
+        FocusMarqueeProgress partial = FocusMarqueeProgress.updateLiveText(before, "key", 11,
+                "我更新了通知文字1", true, 200, false, false, 250);
+        assertSame(before, partial);
+        assertTrue(partial.matches("key", 11));
+        assertEquals(64f, partial.position(100), 0f);
+        assertEquals(0.68f, partial.fraction(100), 0.0001f);
+        assertEquals(5000, partial.durationAtCurrentSpeed(100));
+        assertEquals(0, partial.remainingDelay(250));
+        FocusMarqueeProgress next = FocusMarqueeProgress.updateLiveText(partial, "key", 12,
+                "这是全新的通知文本", true, 200, false, false, 500);
+        assertNotSame(before, next);
+        assertEquals(0f, next.position(100), 0f);
+        assertEquals(200, next.remainingDelay(500));
+    }
+
+    @Test public void disabledOptimizationKeepsTheOldSettingsIdentityCheck() {
+        Object item = new Object(), config = new Object();
+        FocusRestoreSettings settings = FocusRestoreSettings.edit().marqueeUpdateOptimization(false).build();
+        HookSettings first = HookSettings.fromSettings(settings);
+        HookSettings later = HookSettings.fromSettings(settings);
+        assertFalse(HyperOS4FocusController.canReuseContent(item, item, first, later, config, config, "a", "a"));
+        assertTrue(HyperOS4FocusController.canReuseContent(item, item, first, first, config, config, "a", "a"));
+    }
     private static FocusMarqueeProgress bind(FocusMarqueeProgress old, String text, long now) {
         return FocusMarqueeProgress.bind(old, "key", 10L, text, true, 200, false, false, now);
     }

@@ -19,10 +19,42 @@ final class NotificationTestCases {
     static final int WHITE_BLOCK_SMALL = 3;
     static final int CUSTOM_ICONS = 4;
     static final String ISLAND_PICTURE = "miui.focus.pic_test_island";
-    static final Spec HIGH_FREQUENCY_FOCUS = new Spec(12, "焦点通知 · 高频刷新",
-            "2 秒后开始，每 250 毫秒刷新同一条长文焦点，持续 60 秒。回桌面观察文字是否跳回开头。",
-            "高频刷新测试开始 · 这段焦点文字在整轮测试中保持一致 · 请观察文字能否连续滚到这里 · 正文结束",
+    static final Spec HIGH_FREQUENCY_FOCUS = new Spec(12, "焦点通知 · 跑马灯刷新对照",
+            "2 秒后开始，每 250 毫秒更新同一条焦点。前 15 秒正文固定，第 15～35 秒只改距离，第 35 秒换成「新正文开始」，60 秒后清除。",
+            MarqueeStep.UNCHANGED.text,
             "", false, false, TICKER);
+
+    enum MarqueeStep {
+        UNCHANGED(0, distanceText(300)),
+        PARTIAL_275(15, distanceText(275)),
+        PARTIAL_120(20, distanceText(120)),
+        PARTIAL_95(25, distanceText(95)),
+        PARTIAL_80(30, distanceText(80)),
+        REPLACEMENT(35, "新正文开始｜厨房计时器提醒，烤盘已经冷却，请检查电源并收好隔热手套。");
+
+        static final long DURATION_MS = 60_000L;
+        private static final MarqueeStep[] STEPS = values();
+        final long startMs;
+        final String text;
+
+        MarqueeStep(int startSeconds, String text) {
+            this.startMs = startSeconds * 1000L;
+            this.text = text;
+        }
+
+        static MarqueeStep at(long elapsedMs) {
+            // 依时钟选当前内容，系统忙时跳过错过的刷新。
+            for (int i = STEPS.length - 1; i > 0; i--) {
+                if (elapsedMs >= STEPS[i].startMs) return STEPS[i];
+            }
+            return UNCHANGED;
+        }
+
+        private static String distanceText(int meters) {
+            return "测试列车正在穿过蓝色隧道，距出口还有 " + meters
+                    + " 米。经过标记后请观察右侧文字能否沿当前方向继续滚动。";
+        }
+    }
     static final class Spec {
         final int id;
         final String label;
@@ -49,9 +81,13 @@ final class NotificationTestCases {
         String payload() { return payload(false); }
 
         String payload(boolean customIsland) {
+            return payload(left, customIsland);
+        }
+
+        String payload(String leftText, boolean customIsland) {
             if (plain || nativeFocus) return null;
             try {
-                JSONObject leftInfo = new JSONObject().put("textInfo", new JSONObject().put("title", left));
+                JSONObject leftInfo = new JSONObject().put("textInfo", new JSONObject().put("title", leftText));
                 JSONObject big = new JSONObject().put("imageTextInfoLeft", leftInfo);
                 JSONObject island = new JSONObject().put("islandProperty", 1)
                         .put("bigIslandArea", big).put("smallIslandArea", new JSONObject());
@@ -66,7 +102,7 @@ final class NotificationTestCases {
                 // TemplateFactoryV3.chooseModule(area_a)只从正文模块选A区，不能用
                 // param_island代替。缺baseInfo时checkAreaA会写show_notification=false。
                 // 证据：Knowledge/sources/decompiled/notification-tests-20261101。
-                JSONObject base = new JSONObject().put("type", 2).put("title", left);
+                JSONObject base = new JSONObject().put("type", 2).put("title", leftText);
                 if (!right.isEmpty()) base.put("content", right);
                 return new JSONObject().put("param_v2", new JSONObject().put("protocol", 1)
                         .put("business", "focusrestore_test").put("baseInfo", base)

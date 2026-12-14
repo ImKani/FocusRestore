@@ -332,6 +332,8 @@ public final class SettingsActivity extends Activity {
     private TextView delayValue;
     private Switch compatRetrySwitch;
     private Switch marqueeBounceSwitch;
+    private Switch marqueeUpdateOptimizationSwitch;
+    private boolean pendingMarqueeUpdateOptimization;
     private Switch islandCompatSwitch;
     private Switch islandRichTextSwitch;
     private ChoiceButton islandTextModeField;
@@ -1111,6 +1113,7 @@ public final class SettingsActivity extends Activity {
         searchTarget("touchWidth", touchWidthSeekBar);
         searchTarget("touchLandscape", touchWidthLandscapeSeekBar);
         searchTarget("bounce", marqueeBounceSwitch);
+        searchTarget("marquee_update_optimization", marqueeUpdateOptimizationSwitch);
         searchTarget("delay", delaySeekBar);
         searchTarget("retry", compatRetrySwitch);
         searchTarget("elementAnimation", interceptElementAnimationSwitch);
@@ -1280,6 +1283,7 @@ public final class SettingsActivity extends Activity {
         delayValue = null;
         compatRetrySwitch = null;
         marqueeBounceSwitch = null;
+        marqueeUpdateOptimizationSwitch = null;
         islandCompatSwitch = null;
         islandRichTextSwitch = null;
         islandTextModeField = null;
@@ -2108,6 +2112,10 @@ public final class SettingsActivity extends Activity {
     private void buildScrollCompatibilitySection(LinearLayout root) {
         LinearLayout delayPanel = panel();
         addSettingSubheading(delayPanel, "文字滚动");
+        marqueeUpdateOptimizationSwitch = createSwitch("优化通知刷新时的滚动");
+        delayPanel.addView(marqueeUpdateOptimizationSwitch, matchWrap(dp(4)));
+        addSettingSummary(delayPanel, "默认开启。刷新同一条通知时尽量保持滚动。关闭后使用 0.67.0 的滚动刷新方式。");
+        addSettingDivider(delayPanel);
         marqueeBounceSwitch = createSwitch("启用往返滚动");
         compatRetrySwitch = createSwitch("兼容重试模式（OS3）");
         delayPanel.addView(marqueeBounceSwitch, matchWrap(dp(4)));
@@ -2163,6 +2171,7 @@ public final class SettingsActivity extends Activity {
         interceptElementAnimationSwitch.setChecked(pendingInterceptElementAnimation);
         updateMediaBriefControls();
         marqueeBounceSwitch.setChecked(pendingMarqueeBounce);
+        marqueeUpdateOptimizationSwitch.setChecked(pendingMarqueeUpdateOptimization);
         compatRetrySwitch.setChecked(pendingCompatRetry);
         delaySeekBar.setProgress(pendingDelayMs / 100);
         delayValue.setText(String.format(Locale.US, "%.1f 秒", pendingDelayMs / 1000f));
@@ -2763,6 +2772,7 @@ public final class SettingsActivity extends Activity {
         outState.putInt("m3.delay", pendingDelayMs);
         outState.putBoolean("m3.retry", pendingCompatRetry);
         outState.putBoolean("m3.bounce", pendingMarqueeBounce);
+        outState.putBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         outState.putBoolean("m3.island", pendingIslandCompat);
         outState.putBoolean("m3.islandRichText", pendingIslandRichText);
         outState.putInt("m3.islandTextMode", pendingIslandTextMode);
@@ -2865,6 +2875,7 @@ public final class SettingsActivity extends Activity {
         pendingDelayMs = state.getInt("m3.delay", pendingDelayMs);
         pendingCompatRetry = state.getBoolean("m3.retry", pendingCompatRetry);
         pendingMarqueeBounce = state.getBoolean("m3.bounce", pendingMarqueeBounce);
+        pendingMarqueeUpdateOptimization = state.getBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         pendingIslandCompat = state.getBoolean("m3.island", pendingIslandCompat);
         pendingIslandRichText = state.getBoolean("m3.islandRichText", pendingIslandRichText);
         pendingIslandTextMode = state.getInt("m3.islandTextMode", pendingIslandTextMode);
@@ -3018,6 +3029,12 @@ public final class SettingsActivity extends Activity {
         });
         if (compatRetrySwitch != null) compatRetrySwitch.setOnCheckedChangeListener((b, c) -> { pendingCompatRetry = c; markPending(); });
         if (marqueeBounceSwitch != null) marqueeBounceSwitch.setOnCheckedChangeListener((b, c) -> { pendingMarqueeBounce = c; markPending(); });
+        if (marqueeUpdateOptimizationSwitch != null) {
+            marqueeUpdateOptimizationSwitch.setOnCheckedChangeListener((button, checked) -> {
+                pendingMarqueeUpdateOptimization = checked;
+                markPending();
+            });
+        }
         if (islandCompatSwitch != null) islandCompatSwitch.setOnCheckedChangeListener((b, c) -> {
             pendingIslandCompat = c;
             updateForcePackagesButton();
@@ -4233,6 +4250,7 @@ public final class SettingsActivity extends Activity {
         pendingDelayMs = settings.marqueeDelayMs;
         pendingCompatRetry = settings.compatRetry;
         pendingMarqueeBounce = settings.marqueeBounce;
+        pendingMarqueeUpdateOptimization = settings.marqueeUpdateOptimization;
         pendingIslandCompat = settings.islandCompat;
         pendingIslandRichText = settings.islandRichText;
         pendingIslandTextMode = settings.islandTextMode;
@@ -4311,6 +4329,7 @@ public final class SettingsActivity extends Activity {
                 .marqueeDelayMs(pendingDelayMs)
                 .compatRetry(pendingCompatRetry)
                 .marqueeBounce(pendingMarqueeBounce)
+                .marqueeUpdateOptimization(pendingMarqueeUpdateOptimization)
                 .islandCompat(pendingIslandCompat)
                 .islandRichText(pendingIslandRichText)
                 .disableIslandProperty(pendingDisableIslandProperty)

@@ -34,6 +34,7 @@ final class HookSettings {
     final boolean interceptElementAnimation;
     final boolean compatRetry;
     final boolean marqueeBounce;
+    final boolean marqueeUpdateOptimization;
     final boolean islandCompat;
     final boolean islandRichText;
     final boolean disableIslandProperty;
@@ -78,7 +79,7 @@ final class HookSettings {
                           boolean specialBannerNormalBackground, boolean advancedMaterialEnabled,
                           boolean mediaFocusEnabled, boolean mediaFocusNativeBanner,
                           int mediaFocusCastPicker, boolean mediaFocusCastDirect, int marqueeDelayMs,
-                         boolean compatRetry, boolean marqueeBounce, boolean islandCompat,
+                         boolean compatRetry, boolean marqueeBounce, boolean marqueeUpdateOptimization, boolean islandCompat,
                          boolean islandRichText, boolean disableIslandProperty, boolean disableIslandFeatureCache,
                          boolean allowFocusClick, boolean hideNotificationIcons,
                          boolean showFocusDivider,
@@ -114,6 +115,7 @@ final class HookSettings {
         this.marqueeDelayMs = clamp(marqueeDelayMs, 0, 5000);
         this.compatRetry = compatRetry;
         this.marqueeBounce = marqueeBounce;
+        this.marqueeUpdateOptimization = marqueeUpdateOptimization;
         this.islandCompat = islandCompat;
         this.islandRichText = islandRichText;
         this.disableIslandProperty = disableIslandProperty;
@@ -181,6 +183,7 @@ final class HookSettings {
                 && focusIconSizeDp == other.focusIconSizeDp && focusIconTextGapDp == other.focusIconTextGapDp
                 && iconDominantColorPercent == other.iconDominantColorPercent && islandRichText == other.islandRichText
                 && marqueeDelayMs == other.marqueeDelayMs && marqueeBounce == other.marqueeBounce
+                && marqueeUpdateOptimization == other.marqueeUpdateOptimization
                 && independentFocusBanner == other.independentFocusBanner
                 && mediaFocusNativeBanner == other.mediaFocusNativeBanner && mediaFocusCastDirect == other.mediaFocusCastDirect
                 && allowFocusClick == other.allowFocusClick && notificationRowClickFallback == other.notificationRowClickFallback
@@ -200,7 +203,7 @@ final class HookSettings {
                 source.widthLandscapeDp, source.specialBannerNormalBackground, source.advancedMaterialEnabled,
                 source.mediaFocusEnabled, source.mediaFocusNativeBanner,
                 source.mediaFocusCastPicker, source.mediaFocusCastDirect,
-                source.marqueeDelayMs, source.compatRetry, source.marqueeBounce,
+                source.marqueeDelayMs, source.compatRetry, source.marqueeBounce, source.marqueeUpdateOptimization,
                 source.islandCompat, source.islandRichText, source.disableIslandProperty,
                 source.disableIslandFeatureCache, source.allowFocusClick,
                 source.hideNotificationIcons, source.showFocusDivider,
@@ -257,6 +260,7 @@ final class HookSettings {
                 readBoolean(cursor, SettingsContract.COMPAT_RETRY, false),
                 readBoolean(cursor, SettingsContract.MARQUEE_BOUNCE,
                         FocusRestoreSettings.DEFAULT_MARQUEE_BOUNCE),
+                readBoolean(cursor, SettingsContract.MARQUEE_UPDATE_OPTIMIZATION, FocusRestoreSettings.DEFAULT_MARQUEE_UPDATE_OPTIMIZATION),
                 readBoolean(cursor, SettingsContract.ISLAND_COMPAT, FocusRestoreSettings.DEFAULT_ISLAND_COMPAT),
                 readBoolean(cursor, SettingsContract.ISLAND_RICH_TEXT,
                         FocusRestoreSettings.DEFAULT_ISLAND_RICH_TEXT),
@@ -349,6 +353,7 @@ final class HookSettings {
         return "hookMode=OS" + hookMode + " limit=" + limitWidth + " widthDp=" + widthDp
                 + " delayMs=" + marqueeDelayMs + " compatRetry=" + compatRetry
                 + " marqueeBounce=" + marqueeBounce
+                + " marqueeUpdateOptimization=" + marqueeUpdateOptimization
                 + " islandCompat=" + islandCompat
                 + " islandRichText=" + islandRichText
                 + " disableIslandProperty=" + disableIslandProperty

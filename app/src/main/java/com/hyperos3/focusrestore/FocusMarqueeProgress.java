@@ -9,7 +9,7 @@ final class FocusMarqueeProgress {
     private static final long RULE_MERGE_MS = 100L;
     final String key;
     long postTime;
-    private final String text;
+    private String text;
     final boolean bounce;
     private final int delayMs;
     private long startAt = -1L;
@@ -19,6 +19,7 @@ final class FocusMarqueeProgress {
     private boolean rule;
     private FocusMarqueeProgress priorRule;
     private long mergeUntil;
+    private double millisPerPixel;
 
     private FocusMarqueeProgress(String key, long postTime, String text, boolean bounce,
                                   int delayMs, boolean rule) {
@@ -83,6 +84,42 @@ final class FocusMarqueeProgress {
         return bind(old, key, postTime, text, bounce, delayMs, rule, awaitingRule, now);
     }
 
+    static FocusMarqueeProgress updateLiveText(FocusMarqueeProgress old, String key, long postTime,
+            String text, boolean bounce, int delayMs, boolean rule, boolean awaitingRule, long now) {
+        if (old != null && postTime > 0 && old.postTime > 0 && old.key.equals(key)
+                && old.bounce == bounce && old.delayMs == delayMs && old.rule == rule
+                && isPartialUpdate(old.text, text)) {
+            old.text = text;
+            old.postTime = postTime;
+            old.priorRule = null;
+            old.mergeUntil = 0L;
+            return old;
+        }
+        return bindLiveEntry(old, key, postTime, text, bounce, delayMs, rule, awaitingRule, now);
+    }
+
+    static boolean isPartialUpdate(String old, String text) {
+        if (old == null || text == null || old.isEmpty() || text.isEmpty() || old.equals(text)) return false;
+        int limit = Math.min(old.length(), text.length());
+        int prefix = 0;
+        int unchanged = 0;
+        while (prefix < limit && old.codePointAt(prefix) == text.codePointAt(prefix)) {
+            prefix += Character.charCount(old.codePointAt(prefix));
+            unchanged++;
+        }
+        int oldEnd = old.length();
+        int newEnd = text.length();
+        // 只统计不重叠的相同首尾，按 Unicode 码点计数，避免 emoji 代理对被拆开算。
+        while (oldEnd > prefix && newEnd > prefix && old.codePointBefore(oldEnd) == text.codePointBefore(newEnd)) {
+            int size = Character.charCount(old.codePointBefore(oldEnd));
+            oldEnd -= size;
+            newEnd -= size;
+            unchanged++;
+        }
+        int larger = Math.max(old.codePointCount(0, old.length()), text.codePointCount(0, text.length()));
+        return unchanged * 3L >= larger * 2L;
+    }
+
     long remainingDelay(long now) {
         if (started) return 0L;
         if (startAt < 0) startAt = now + delayMs;
@@ -109,5 +146,10 @@ final class FocusMarqueeProgress {
 
     static long duration(int distance) {
         return Math.max(2500L, distance * 35L);
+    }
+
+    long durationAtCurrentSpeed(int distance) {
+        if (millisPerPixel == 0) millisPerPixel = (double) duration(distance) / distance;
+        return Math.max(1L, Math.round(millisPerPixel * distance));
     }
 }

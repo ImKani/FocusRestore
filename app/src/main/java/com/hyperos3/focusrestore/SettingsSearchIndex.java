@@ -100,6 +100,7 @@ final class SettingsSearchIndex {
         add(entries, "touchWidth", "竖屏触控宽度", 1, "触控范围", "点击区域 触摸范围");
         add(entries, "touchLandscape", "横屏触控宽度", 1, "触控范围", "点击区域 触摸范围");
         add(entries, "bounce", "启用往返滚动", 1, "滚动与兼容", "文字 跑马灯 循环");
+        add(entries, "marquee_update_optimization", "优化通知刷新时的滚动", 1, "滚动与兼容", "高频 刷新 跑马灯 跳回开头");
         add(entries, "delay", "滚动启动延迟", 1, "滚动与兼容", "文字 跑马灯 等待 秒");
         add(entries, "retry", "兼容重试模式（OS3）", 1, "滚动与兼容", "滚动刷新异常 HyperOS3");
         add(entries, "elementAnimation", "拦截应用退出/点击时的元素动画（OS3）", 1, "滚动与兼容", "OS3 HyperOS3 转场 图标残留");

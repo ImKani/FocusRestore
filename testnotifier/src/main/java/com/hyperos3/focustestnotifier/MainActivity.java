@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
             stopFocusRefresh();
             throw failure;
         }
-        return "已开始高频刷新，60 秒后自动清除该样本。";
+        return "已开始跑马灯刷新对照，60 秒后自动清除。";
     }
 
     private void stopFocusRefresh() {
@@ -283,7 +283,7 @@ public class MainActivity extends Activity {
 
     private final class FocusRefreshTask implements Runnable {
         final NotificationTestSender.FocusRefresh sender;
-        final long deadline = SystemClock.elapsedRealtime() + NotificationTestSender.FocusRefresh.DURATION_MS;
+        final long deadline = SystemClock.elapsedRealtime() + NotificationTestCases.MarqueeStep.DURATION_MS;
 
         FocusRefreshTask(NotificationTestSender.FocusRefresh sender) { this.sender = sender; }
 

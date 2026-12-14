@@ -49,6 +49,7 @@ public final class FocusRestoreSettings {
     public static final String KEY_MARQUEE_DELAY_MS = "marquee_delay_ms";
     public static final String KEY_COMPAT_RETRY = "compat_retry";
     public static final String KEY_MARQUEE_BOUNCE = "marquee_bounce";
+    public static final String KEY_MARQUEE_UPDATE_OPTIMIZATION = "marquee_update_optimization";
     public static final String KEY_ISLAND_COMPAT = "island_compat";
     /** 解析超级岛文本里的 font color 标记并以对应颜色显示。 */
     public static final String KEY_ISLAND_RICH_TEXT = "island_rich_text";
@@ -129,6 +130,7 @@ public final class FocusRestoreSettings {
     public static final int DEFAULT_MARQUEE_DELAY_MS = 200;
     public static final boolean DEFAULT_COMPAT_RETRY = false;
     public static final boolean DEFAULT_MARQUEE_BOUNCE = true;
+    public static final boolean DEFAULT_MARQUEE_UPDATE_OPTIMIZATION = true;
     public static final boolean DEFAULT_ISLAND_COMPAT = true;
     public static final boolean DEFAULT_ISLAND_RICH_TEXT = true;
     public static final boolean DEFAULT_DISABLE_ISLAND_PROPERTY = true;
@@ -203,6 +205,7 @@ public final class FocusRestoreSettings {
     public final boolean interceptElementAnimation;
     public final boolean compatRetry;
     public final boolean marqueeBounce;
+    public final boolean marqueeUpdateOptimization;
     public final boolean islandCompat;
     public final boolean islandRichText;
     public final boolean disableIslandProperty;
@@ -267,6 +270,7 @@ public final class FocusRestoreSettings {
         this.interceptElementAnimation = editor.interceptElementAnimation;
         this.compatRetry = editor.compatRetry;
         this.marqueeBounce = editor.marqueeBounce;
+        this.marqueeUpdateOptimization = editor.marqueeUpdateOptimization;
         this.islandCompat = editor.islandCompat;
         this.islandRichText = editor.islandRichText;
         this.disableIslandProperty = editor.disableIslandProperty;
@@ -342,6 +346,7 @@ public final class FocusRestoreSettings {
         private int marqueeDelayMs = DEFAULT_MARQUEE_DELAY_MS;
         private boolean compatRetry = DEFAULT_COMPAT_RETRY;
         private boolean marqueeBounce = DEFAULT_MARQUEE_BOUNCE;
+        private boolean marqueeUpdateOptimization = DEFAULT_MARQUEE_UPDATE_OPTIMIZATION;
         private boolean islandCompat = DEFAULT_ISLAND_COMPAT;
         private boolean islandRichText = DEFAULT_ISLAND_RICH_TEXT;
         private boolean disableIslandProperty = DEFAULT_DISABLE_ISLAND_PROPERTY;
@@ -407,6 +412,7 @@ public final class FocusRestoreSettings {
             this.marqueeDelayMs = source.marqueeDelayMs;
             this.compatRetry = source.compatRetry;
             this.marqueeBounce = source.marqueeBounce;
+            this.marqueeUpdateOptimization = source.marqueeUpdateOptimization;
             this.islandCompat = source.islandCompat;
             this.islandRichText = source.islandRichText;
             this.disableIslandProperty = source.disableIslandProperty;
@@ -475,6 +481,7 @@ public final class FocusRestoreSettings {
         }
         public Editor compatRetry(boolean value) { this.compatRetry = value; return this; }
         public Editor marqueeBounce(boolean value) { this.marqueeBounce = value; return this; }
+        public Editor marqueeUpdateOptimization(boolean value) { this.marqueeUpdateOptimization = value; return this; }
         public Editor islandCompat(boolean value) { this.islandCompat = value; return this; }
         public Editor islandRichText(boolean value) { this.islandRichText = value; return this; }
         public Editor disableIslandProperty(boolean value) {
@@ -793,6 +800,7 @@ public final class FocusRestoreSettings {
                 .marqueeDelayMs(values.getInt(KEY_MARQUEE_DELAY_MS, DEFAULT_MARQUEE_DELAY_MS))
                 .compatRetry(values.getBoolean(KEY_COMPAT_RETRY, DEFAULT_COMPAT_RETRY))
                 .marqueeBounce(values.getBoolean(KEY_MARQUEE_BOUNCE, DEFAULT_MARQUEE_BOUNCE))
+                .marqueeUpdateOptimization(values.getBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, DEFAULT_MARQUEE_UPDATE_OPTIMIZATION))
                 .islandCompat(values.getBoolean(KEY_ISLAND_COMPAT, DEFAULT_ISLAND_COMPAT))
                 .islandRichText(values.getBoolean(KEY_ISLAND_RICH_TEXT, DEFAULT_ISLAND_RICH_TEXT))
                 .disableIslandProperty(values.getBoolean(KEY_DISABLE_ISLAND_PROPERTY,
@@ -946,6 +954,7 @@ public final class FocusRestoreSettings {
                 .putInt(KEY_MARQUEE_DELAY_MS, marqueeDelayMs)
                 .putBoolean(KEY_COMPAT_RETRY, compatRetry)
                 .putBoolean(KEY_MARQUEE_BOUNCE, marqueeBounce)
+                .putBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, marqueeUpdateOptimization)
                 .putBoolean(KEY_ISLAND_COMPAT, islandCompat)
                 .putBoolean(KEY_ISLAND_RICH_TEXT, islandRichText)
                 .putBoolean(KEY_DISABLE_ISLAND_PROPERTY, disableIslandProperty)

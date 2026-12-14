@@ -43,7 +43,7 @@ public class SettingsContractTest {
     public void defaultColumnsAreGroupedAndEncodingIndicesMatchNames() {
         assertArrayEquals(new String[]{
                 "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
-                "limit_text_width", "text_width_dp", "width_landscape_dp", "marquee_delay_ms", "marquee_bounce",
+                "limit_text_width", "text_width_dp", "width_landscape_dp", "marquee_delay_ms", "marquee_bounce", "marquee_update_optimization",
                 "island_compat", "island_text_mode", "island_general_separator", "island_side_separator",
                 "island_force_packages", "island_rich_text",
                 "hide_notification_icons", "show_focus_divider",
@@ -67,7 +67,7 @@ public class SettingsContractTest {
                 SettingsContract.HOOK_MODE, SettingsContract.COMPAT_RETRY,
                 SettingsContract.DISABLE_ISLAND_PROPERTY, SettingsContract.DISABLE_ISLAND_FEATURE_CACHE,
                 SettingsContract.LIMIT_TEXT_WIDTH, SettingsContract.TEXT_WIDTH_DP, SettingsContract.WIDTH_LANDSCAPE_DP,
-                SettingsContract.MARQUEE_DELAY_MS, SettingsContract.MARQUEE_BOUNCE,
+                SettingsContract.MARQUEE_DELAY_MS, SettingsContract.MARQUEE_BOUNCE, SettingsContract.MARQUEE_UPDATE_OPTIMIZATION,
                 SettingsContract.ISLAND_COMPAT, SettingsContract.ISLAND_TEXT_MODE,
                 SettingsContract.ISLAND_GENERAL_SEPARATOR, SettingsContract.ISLAND_SIDE_SEPARATOR,
                 SettingsContract.ISLAND_FORCE_PACKAGES, SettingsContract.ISLAND_RICH_TEXT,
@@ -97,11 +97,22 @@ public class SettingsContractTest {
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(65, SettingsContract.COLUMNS.length);
+        assertEquals(66, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);
         for (int index = 0; index < fields.length; index++) assertEquals(index, fields[index]);
+    }
+
+    @Test
+    public void marqueeOptimizationCanBeDisabledAndOlderProvidersDefaultOn() {
+        FocusRestoreSettings off = FocusRestoreSettings.edit().marqueeUpdateOptimization(false).build();
+        String[] columns = {"text_width_dp", "marquee_update_optimization", "limit_text_width", "marquee_delay_ms"};
+        Object[] row = SettingsContract.toRow(off, "legacy", columns);
+        assertEquals(0, row[1]);
+        assertFalse(HookSettings.fromCursor(namedCursor(columns, row)).marqueeUpdateOptimization);
+        assertTrue(HookSettings.fromCursor(namedCursor(LEGACY_COLUMNS,
+                SettingsContract.toRow(off, "legacy", LEGACY_COLUMNS))).marqueeUpdateOptimization);
     }
 
     @Test
@@ -284,6 +295,7 @@ public class SettingsContractTest {
                 sparse.specialBannerNormalBackground);
         assertFalse(sparse.mediaFocusEnabled);
         assertEquals(FocusRestoreSettings.DEFAULT_MARQUEE_BOUNCE, sparse.marqueeBounce);
+        assertTrue(sparse.marqueeUpdateOptimization);
         assertEquals(FocusRestoreSettings.DEFAULT_DISABLE_ISLAND_PROPERTY, sparse.disableIslandProperty);
         assertEquals(FocusRestoreSettings.DEFAULT_DISABLE_ISLAND_FEATURE_CACHE, sparse.disableIslandFeatureCache);
         assertEquals(FocusRestoreSettings.DEFAULT_HIDE_NOTIFICATION_ICONS, sparse.hideNotificationIcons);

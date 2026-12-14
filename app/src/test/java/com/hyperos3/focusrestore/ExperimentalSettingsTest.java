@@ -874,6 +874,7 @@ public class ExperimentalSettingsTest {
                 .marqueeDelayMs(1700)
                 .compatRetry(true)
                 .marqueeBounce(false)
+                .marqueeUpdateOptimization(false)
                 .islandCompat(true)
                 .islandRichText(false)
                 .disableIslandProperty(false)
@@ -899,6 +900,7 @@ public class ExperimentalSettingsTest {
         assertEquals(1700, all.marqueeDelayMs);
         assertTrue(all.compatRetry);
         assertFalse(all.marqueeBounce);
+        assertFalse(all.marqueeUpdateOptimization);
         assertTrue(all.islandCompat);
         assertFalse(all.islandRichText);
         assertFalse(all.disableIslandProperty);

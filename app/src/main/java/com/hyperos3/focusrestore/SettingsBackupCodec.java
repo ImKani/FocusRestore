@@ -126,7 +126,7 @@ final class SettingsBackupCodec {
                     FocusRestoreSettings.KEY_ADAPTIVE_SMALL_ICON_RADIUS,
                     FocusRestoreSettings.KEY_ICON_DOMINANT_COLOR_PERCENT,
                     "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon", "focus_icon_size_dp", "focus_icon_text_gap_dp");
-            JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms");
+            JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms", "marquee_update_optimization");
             JSONObject compatibility = group(groups, "compatibility", "compat_retry",
                     "disable_island_property", "disable_island_feature_cache");
             JSONObject application = group(groups, "application", "show_desktop_icon",
@@ -165,6 +165,7 @@ final class SettingsBackupCodec {
                             focus.has("text_width_dp") ? width : defaults.widthLandscapeDp))
                     .marqueeDelayMs(integer(marquee, "marquee_delay_ms", defaults.marqueeDelayMs))
                     .marqueeBounce(bool(marquee, "marquee_bounce", defaults.marqueeBounce))
+                    .marqueeUpdateOptimization(bool(marquee, "marquee_update_optimization", defaults.marqueeUpdateOptimization))
                     .compatRetry(bool(compatibility, "compat_retry", defaults.compatRetry))
                     .disableIslandProperty(bool(compatibility, "disable_island_property", defaults.disableIslandProperty))
                     .disableIslandFeatureCache(bool(compatibility, "disable_island_feature_cache", defaults.disableIslandFeatureCache))
@@ -286,7 +287,7 @@ final class SettingsBackupCodec {
                         "tint_device_icon", settings.tintDeviceIcon, "focus_icon_size_dp", settings.focusIconSizeDp,
                         "focus_icon_text_gap_dp", settings.focusIconTextGapDp),
                 "marquee", entries("marquee_bounce", settings.marqueeBounce,
-                        "marquee_delay_ms", settings.marqueeDelayMs),
+                        "marquee_delay_ms", settings.marqueeDelayMs, "marquee_update_optimization", settings.marqueeUpdateOptimization),
                 "compatibility", entries("compat_retry", settings.compatRetry,
                         "disable_island_property", settings.disableIslandProperty,
                         "disable_island_feature_cache", settings.disableIslandFeatureCache),

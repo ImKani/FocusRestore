@@ -125,11 +125,11 @@ final class NotificationTestSender {
 
     static final class FocusRefresh {
         static final long INTERVAL_MS = 250L;
-        static final long DURATION_MS = 60_000L;
         private final NotificationManager manager;
         private final Notification.Builder builder;
         final String unavailable;
         private int submissions;
+        private NotificationTestCases.MarqueeStep postedStep;
 
         FocusRefresh(Context context) {
             manager = manager(context);
@@ -139,11 +139,23 @@ final class NotificationTestSender {
         }
 
         void post(long remainingMs) {
-            // 保持 tag、ID、when 和焦点正文固定，只用测试序号区分提交；超时用于进程被系统结束时清理。
+            NotificationTestCases.Spec spec = NotificationTestCases.HIGH_FREQUENCY_FOCUS;
+            long elapsed = NotificationTestCases.MarqueeStep.DURATION_MS - remainingMs;
+            NotificationTestCases.MarqueeStep step = NotificationTestCases.MarqueeStep.at(elapsed);
+            boolean changed = step != postedStep;
+            if (changed) {
+                builder.setContentText(step.text);
+                builder.getExtras().putString("miui.focus.param", spec.payload(step.text, false));
+            }
+            // 三个阶段共用 tag、ID 和 when。只有阶段或距离切换才写新正文，超时负责清理残留通知。
             builder.getExtras().putInt("com.hyperos3.focustestnotifier.refresh_sequence", submissions + 1);
-            manager.notify(NOTIFICATION_TAG, NotificationTestCases.HIGH_FREQUENCY_FOCUS.id,
-                    builder.setTimeoutAfter(remainingMs).build());
-            if (submissions++ == 0) logPost(NotificationTestCases.HIGH_FREQUENCY_FOCUS, null, builder);
+            manager.notify(NOTIFICATION_TAG, spec.id, builder.setTimeoutAfter(remainingMs).build());
+            if (submissions++ == 0) logPost(spec, null, builder);
+            if (changed && BuildConfig.DEBUG) {
+                android.util.Log.i(TAG, "DIAG notification-test focus refresh step=" + step
+                        + " elapsedMs=" + elapsed + " sequence=" + submissions + " id=" + spec.id);
+            }
+            postedStep = step;
         }
 
         void cancel() {
