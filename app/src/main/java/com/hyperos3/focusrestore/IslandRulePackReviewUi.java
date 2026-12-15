@@ -112,7 +112,7 @@ final class IslandRulePackReviewUi {
         cards = new ListView(activity);
         cards.setSaveEnabled(false);
         cards.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        cards.setDividerHeight(activity.dp(8));
+        cards.setDividerHeight(activity.ui().dp(8));
         cards.setSelector(new ColorDrawable(Color.TRANSPARENT));
         cards.setItemsCanFocus(true);
         page.body.addView(cards, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -182,17 +182,17 @@ final class IslandRulePackReviewUi {
             super(IslandRulePackReviewUi.this.activity);
             setOrientation(VERTICAL);
             setSaveFromParentEnabled(false);
-            setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
-            int padding = activity.dp(12);
+            setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
+            int padding = activity.ui().dp(12);
             setPadding(padding, padding, padding, padding);
             replace.setSaveEnabled(false);
             replace.setTextSize(13);
-            replace.setMinHeight(activity.dp(44));
+            replace.setMinHeight(activity.ui().dp(44));
             replace.setFilterTouchesWhenObscured(true);
-            replace.setTextColor(activity.COLOR_TEXT_PRIMARY);
+            replace.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
             replace.setButtonTintList(new ColorStateList(new int[][] {
                     new int[] {android.R.attr.state_checked}, new int[0]},
-                    new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
+                    new int[] {activity.ui().COLOR_PRIMARY, activity.ui().COLOR_TEXT_SECONDARY}));
             addView(title, ui.spaced(5));
             addView(identity, ui.spaced(6));
             addView(typeDetails, ui.spaced(5));

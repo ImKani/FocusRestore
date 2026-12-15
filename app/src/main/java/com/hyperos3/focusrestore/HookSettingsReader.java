@@ -33,7 +33,9 @@ final class HookSettingsReader {
             cursor = resolver.query(SettingsProvider.URI, null, null, null, null);
             if (cursor == null || !cursor.moveToFirst()) return null;
             HookSettings settings = HookSettings.fromCursor(cursor);
-            if (generation != null) generation.accept(cursor.getExtras().getLong("saved_generation", 0L));
+            if (generation != null) {
+                generation.accept(cursor.getExtras().getLong(SettingsContract.EXTRA_SAVED_GENERATION, 0L));
+            }
             return settings;
         } catch (RuntimeException failure) {
             // 不静默吞掉：缺列或类型不符时保留可定位原因，只记录一次。

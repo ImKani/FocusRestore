@@ -322,6 +322,47 @@ public class SettingsContractTest {
     }
 
     @Test
+    public void widthAndDelayBoundariesAgreeAcrossEditorBackupAndProvider() throws Exception {
+        int[][] cases = {{-1, -10, 80, 80, 0}, {400, 5000, 400, 400, 5000},
+                {800, 123, 400, 800, 123}, {2000, 5001, 400, 1600, 5000}};
+        for (int[] sample : cases) {
+            int rawWidth = sample[0];
+            int rawDelay = sample[1];
+            FocusRestoreSettings configured = FocusRestoreSettings.edit()
+                    .widthDp(rawWidth).widthLandscapeDp(rawWidth)
+                    .touchWidthDp(rawWidth).touchWidthLandscapeDp(rawWidth)
+                    .marqueeDelayMs(rawDelay).build();
+            assertEquals(sample[2], configured.widthDp);
+            assertEquals(sample[3], configured.widthLandscapeDp);
+            assertEquals(sample[4], configured.marqueeDelayMs);
+
+            FocusRestoreSettings restored = SettingsBackupCodec.decode(SettingsBackupCodec.encode(configured));
+            assertSnapshotsEqual(HookSettings.fromSettings(configured), HookSettings.fromSettings(restored));
+
+            String[] columns = {"marquee_delay_ms", "width_landscape_dp", "text_width_dp",
+                    "touch_width_landscape_dp", "touch_width_dp", "limit_text_width"};
+            HookSettings cursor = HookSettings.fromCursor(namedCursor(columns,
+                    new Object[]{rawDelay, rawWidth, rawWidth, rawWidth, rawWidth, 1}));
+            assertEquals(configured.widthDp, cursor.widthDp);
+            assertEquals(configured.widthLandscapeDp, cursor.widthLandscapeDp);
+            assertEquals(configured.touchWidthDp, cursor.touchWidthDp);
+            assertEquals(configured.touchWidthLandscapeDp, cursor.touchWidthLandscapeDp);
+            assertEquals(configured.marqueeDelayMs, cursor.marqueeDelayMs);
+        }
+    }
+
+    @Test
+    public void legacyWidthFallbackUsesRawPortraitButMissingTouchWidthsUseTheirOwnDefaults() {
+        HookSettings legacy = HookSettings.fromCursor(namedCursor(
+                new String[]{"limit_text_width", "text_width_dp", "marquee_delay_ms"},
+                new Object[]{1, 800, 200}));
+        assertEquals(400, legacy.widthDp);
+        assertEquals(800, legacy.widthLandscapeDp);
+        assertEquals(160, legacy.touchWidthDp);
+        assertEquals(600, legacy.touchWidthLandscapeDp);
+    }
+
+    @Test
     public void namedSecondsColumnRetainsLegacyNumericAndStringEncoding() {
         for (Object seconds : new Object[]{30, 30f, "30"}) {
             Object[] row = SettingsContract.toRow(distinctiveSettings(), "legacy");

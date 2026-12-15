@@ -87,7 +87,8 @@ public final class IslandCaptureProvider extends ContentProvider {
         if (!Process.myUserHandle().equals(UserHandle.getUserHandleForUid(callerUid))) return CaptureIdentity.REJECTED;
         try {
             UserManager users = context.getSystemService(UserManager.class);
-            if (users == null || users.isProfile() || !users.isUserUnlocked() || !users.isUserForeground()) {
+            if (users == null || !IslandRuleAccess.confirmedNonProfileUser(() -> users.isProfile())
+                    || !users.isUserUnlocked() || !users.isUserForeground()) {
                 return CaptureIdentity.REJECTED;
             }
             PackageManager packages = context.getPackageManager();

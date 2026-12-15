@@ -14,20 +14,24 @@
 - 支持普通、设备及实验性媒体焦点，提供彩色文字、计时内容、滚动显示和最大显示时长。到期后保留通知栏中的原通知，可选由系统按普通通知规则处理状态栏小图标。
 - 自定义横竖屏宽度、图标来源与排序、反色、尺寸、间距、分隔线及按类型隐藏时间；可独立调整触控范围。
 - 提供点击展开横幅、长按打开通知、左右滑动切换与收起；媒体支持简短显示、字段排序及妙播／安卓输出入口。
-- 设置页支持搜索定位、配置导入导出，并展示系统信息及实际加载状态。模块设置从 LSPosed 详情进入，不提供桌面图标。
+- 设置页支持搜索定位、配置导入导出，并展示系统信息及实际加载状态。可从 LSPosed 模块详情进入，也可在「关于」页开启桌面图标。
 
 媒体、手势和高级材质等实验功能的效果依赖具体 ROM。通知小图标（`smallIcon`）反色后出现白块时，可降低该来源的优先级，或开启「自动跳过呈白块的通知小图标」。
 
 ## 近期变化
 
+### 0.69.0（versionCode 437）
+
+- 重整焦点通知与设置页的内部结构，保留原生焦点优先、显示期限、设置键和旧备份兼容。
+- 已显示的搜索目标可直接定位，保留当前输入。规则列表支持直接编辑正文和退出批量选择，取消编辑或刷新后保留滚动位置。
+- ROM 无法确认当前用户为前台已解锁的普通用户时，保持最近记录采集连接与共享 UID 规则投影读取关闭。
+
+OS3／OS4 实机验收和设备性能测量仍待完成。
+
 ### 0.68.1（versionCode 436）
 
 - 新增默认开启的「优化通知刷新时的滚动」开关。OS4 同一条焦点刷新时继续滚动，正文少量变化时保留进度，整段替换时从头开始。
 - 关闭开关可恢复 0.67.0 的滚动刷新方式，便于在同一设备对照。
-
-### 0.67.2（versionCode 435）
-
-- 修复 OS4 上同一条长文字焦点通知在高频刷新时看起来静止的问题。
 
 ## 安装与使用
 
@@ -52,7 +56,7 @@ Debug 和 Release 使用相同作者签名，便于覆盖升级。**从 0.34.2 �
 
 Debug 和 Release 均保留模块加载版本、横幅点击与失败原因等运行日志；`DIAG` 详细诊断仅 Debug 输出。覆盖安装后需重启系统界面或整机才能加载新的 Hook。
 
-定位 OS4 通知已识别但未显示时，请使用 Debug 包并在通知到达前开始抓取。`OS4 candidate decision` 记录完整 key、postTime、剩余时长、原生门控与隐私拒绝阶段；`stage=os4-select` 记录 stored/eligible、manual/selected 和模块版本/code/PID。同 key 新通知或删除后再发会重新记录，正常倒计时不刷屏。现有间歇问题尚未由抓包确定根因，新增诊断不绕过隐私、到期或手动收起规则。
+排查 OS4 焦点显示时，请使用 Debug 包并在通知到达前开始抓取。`OS4 candidate decision` 记录完整 key、postTime、剩余时长、原生门控与隐私拒绝阶段；`stage=os4-select` 记录 stored/eligible、manual/selected 和模块版本/code/PID。同 key 新通知或删除后再发会重新记录，正常倒计时不刷屏。隐私限制、到期和手动收起状态都可结合日志核对。
 
 安装或更新模块后，先在 LSPosed 中启用模块并确认作用域为 `com.android.systemui`。以下两种方案任选其一，二者都要求**先开始抓取，再手动重启系统界面**，这样可以同时记录 SystemUI 重启后的模块加载过程。不要在命令中自动执行 `killall` 或 `force-stop`，请使用设备上已有的“重启系统界面”方式手动重启。
 
@@ -63,13 +67,13 @@ Debug 和 Release 均保留模块加载版本、横幅点击与失败原因等�
 ```sh
 su
 /system/bin/logcat -c
-/system/bin/logcat -v threadtime HyperOS3FocusRestore:I FocusedNotifPromptView:I PromptViewAnimState:D AndroidRuntime:E '*:S' > /sdcard/focus-restore-0.43.0.log
+/system/bin/logcat -v threadtime HyperOS3FocusRestore:I FocusedNotifPromptView:I PromptViewAnimState:D AndroidRuntime:E '*:S' > /sdcard/focus-restore.log
 ```
 
 保持命令运行，然后通过设备上的方式手动重启系统界面。完成复现后回到 MT 终端，按 `Ctrl+C` 停止抓取。日志保存在：
 
 ```text
-/sdcard/focus-restore-0.43.0.log
+/sdcard/focus-restore.log
 ```
 
 ### 电脑端：ADB + PowerShell
@@ -127,13 +131,14 @@ adb logcat -v threadtime -b main -b system -b crash | Select-String 'HyperOS3Foc
 
 ## 构建
 
-使用 Android SDK 35、AGP 8.7.3、Gradle 9.7.1 和 JDK 21，Java 源级兼容 8。仓库未附带 Gradle Wrapper，需配置本地工具链和签名；作者私钥不随仓库提供，不同签名无法覆盖作者发布包。
+使用 Android SDK 35、AGP 8.7.3、Gradle 9.7.1 和 JDK 21，Java 源级兼容 8。仓库的 Gradle Wrapper 固定了版本，并校验下载包的 SHA-256。配置好 JDK 和 Android SDK 后，在仓库根目录运行以下命令。Windows PowerShell 使用 `.\gradlew.bat` 替换 `sh ./gradlew`。
 
 ```shell
-gradle :app:clean :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+sh ./gradlew :app:testDebugUnitTest :testnotifier:testDebugUnitTest :app:lintVitalRelease :testnotifier:lintDebug
+sh ./gradlew :app:clean :app:assembleDebug :app:assembleRelease
 ```
 
-产物位于 `app/build/outputs/apk/`，命名为 `FocusRestore-<versionName>-<buildType>.apk`。构建及静态检查通过不代表已完成所有设备和 ROM 的兼容性验证。
+测试、lint 和默认构建无需签名密码。默认产物位于 `app/build/outputs/apk/`，文件名以 `-developer-unsigned.apk` 结尾，仅用于检查打包，无法直接安装。作者构建显式传入 `-Pfocusrestore.signing=author`，使用本地作者密钥和密码，输出 `FocusRestore-<versionName>-<buildType>.apk`。缺少凭据时作者构建会停止。作者私钥不随仓库提供。设备与 ROM 上的实际显示需实机确认。
 
 ## 许可证
 

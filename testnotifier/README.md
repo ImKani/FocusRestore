@@ -10,7 +10,7 @@
 
 1. 在主模块开启超级岛内容转换，将本工具加入「强制转换超级岛应用」。测试完整滚动时，可临时关闭最大显示时间或把本工具加入超时豁免名单。
 2. 在「布局与图标样本」选「焦点通知 · 跑马灯刷新对照」，点「发送所选样本」，再按 Home 回桌面。
-3. 从首次提交开始计时，约每 250 毫秒更新同一条通知，对照下表观察。测试 FocusRestore 0.68.1 时，可分别打开和关闭「优化通知刷新时的滚动」，重发样本各跑一轮。
+3. 从首次提交开始计时，约每 250 毫秒更新同一条通知，对照下表观察。主模块有「优化通知刷新时的滚动」开关时，可分别打开和关闭，重发样本各跑一轮。
 
 | 首次提交后的时间 | 提交的正文 | OS4 开启滚动优化时观察什么 |
 | --- | --- | --- |
@@ -44,4 +44,4 @@ Android 13 及以上首次发送按需申请通知权限，允许后再次点击
 
 Debug 沿用 `HyperOS3FocusRestore` INFO 标签，输出发送版本/code、合成载荷和 escaped 副本。日志来自本工具进程；仅抓 SystemUI 的 capture 不自动包含工具发送日志。notify 返回成功不代表 ROM 已显示，需要结合 SystemUI 实际加载版本、模板处理和设备画面判断。
 
-纯 Java 样本合同和脱敏回归测试位于 src/test，使用工作区已有的 JUnit4/JSON jar，通过 javac 和 JUnitCore 运行；未给工具添加依赖。使用主仓库说明的 JDK 21 环境，APK 构建及完整 lint 任务为 `:testnotifier:clean :testnotifier:assembleDebug :testnotifier:assembleRelease :testnotifier:lintDebug :testnotifier:lintRelease`，签名与主模块共用现有作者证书。2026-11-01随主模块0.42.1重新clean构建，实际执行lintVitalAnalyzeRelease，Debug/Release完整lint各0错误、6警告，12项合同/脱敏测试及双包版本/API31/签名核验通过。工具仍为1.1.1/code7；构建、合同测试与ROM实机显示分别验收。
+纯 Java 样本合同和脱敏回归测试位于 `src/test`。使用[主仓库的构建环境](../README.md#构建)运行 `:testnotifier:testDebugUnitTest`，JUnit4 和 JSON 仅供测试。构建任务为 `:testnotifier:clean :testnotifier:assembleDebug :testnotifier:assembleRelease`，完整 lint 任务为 `:testnotifier:lintDebug :testnotifier:lintRelease`。默认构建输出未签名开发包。作者构建加 `-Pfocusrestore.signing=author`，与主模块共用作者证书。设备实际发送与 ROM 显示需实机确认。

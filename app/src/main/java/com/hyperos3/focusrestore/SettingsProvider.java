@@ -45,20 +45,21 @@ public final class SettingsProvider extends ContentProvider {
         }
         Context context = getContext();
         SharedPreferences preferences = FocusRestoreSettings.hookPreferences(context);
-        if (!FocusRestoreSettings.hasHookSettings(preferences)) {
+        // 保存可在查询中途提交，行数据和 saved_generation 要来自同一次 getAll()。
+        FocusRestoreSettings.PreferenceReader snapshot = new FocusRestoreSettings.PreferenceReader(preferences);
+        if (!snapshot.ready()) {
             logDiagnostic("provider settings unavailable storage=deviceProtected ready=false "
                     + "columns=" + COLUMNS.length);
             return null;
         }
-        FocusRestoreSettings settings = FocusRestoreSettings.fromPreferences(preferences);
+        FocusRestoreSettings settings = snapshot.settings();
         logDiagnostic("provider settings storage=deviceProtected ready=true columns="
                 + COLUMNS.length + " " + settings.describe());
-        String legacySeparator = FocusRestoreSettings.readLegacyIslandSeparator(preferences);
         String[] columns = SettingsContract.columnsForProjection(projection);
         MatrixCursor cursor = new MatrixCursor(columns);
-        cursor.addRow(SettingsContract.toRow(settings, legacySeparator, columns));
+        cursor.addRow(SettingsContract.toRow(settings, snapshot.legacyIslandSeparator(), columns));
         android.os.Bundle extras = new android.os.Bundle();
-        extras.putLong("saved_generation", FocusRestoreSettings.generation(preferences));
+        extras.putLong(SettingsContract.EXTRA_SAVED_GENERATION, snapshot.generation());
         cursor.setExtras(extras);
         return cursor;
     }

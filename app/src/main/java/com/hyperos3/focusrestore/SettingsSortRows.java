@@ -21,7 +21,7 @@ import java.util.function.BiConsumer;
 
 /** 设置页图标和规则字段共同使用的长按拖动。松手才提交，取消只恢复原排列。 */
 final class SettingsSortRows implements View.OnTouchListener, View.OnAttachStateChangeListener {
-    private final SettingsActivity activity;
+    private final SettingsUi ui;
     private final LinearLayout container;
     private final int touchSlop;
     private final List<View> rows = new ArrayList<>();
@@ -47,39 +47,39 @@ final class SettingsSortRows implements View.OnTouchListener, View.OnAttachState
     private float lastRawY;
     private final int[] screenLocation = new int[2];
 
-    SettingsSortRows(SettingsActivity activity, LinearLayout container, BiConsumer<Integer, Integer> commit) {
-        this(activity, container, commit, null, null);
+    SettingsSortRows(SettingsUi ui, LinearLayout container, BiConsumer<Integer, Integer> commit) {
+        this(ui, container, commit, null, null);
     }
 
-    SettingsSortRows(SettingsActivity activity, LinearLayout container, java.util.function.Predicate<View> isChecked,
+    SettingsSortRows(SettingsUi ui, LinearLayout container, java.util.function.Predicate<View> isChecked,
             BiConsumer<List<Integer>, Integer> commitGroup) {
-        this(activity, container, null, isChecked, commitGroup);
+        this(ui, container, null, isChecked, commitGroup);
     }
 
-    private SettingsSortRows(SettingsActivity activity, LinearLayout container, BiConsumer<Integer, Integer> commit,
+    private SettingsSortRows(SettingsUi ui, LinearLayout container, BiConsumer<Integer, Integer> commit,
             java.util.function.Predicate<View> isChecked, BiConsumer<List<Integer>, Integer> commitGroup) {
-        this.activity = activity;
+        this.ui = ui;
         this.container = container;
         this.commit = commit;
         this.isChecked = isChecked;
         this.commitGroup = commitGroup;
-        touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        touchSlop = ViewConfiguration.get(container.getContext()).getScaledTouchSlop();
         container.setOnTouchListener(this);
         container.addOnAttachStateChangeListener(this);
     }
 
-    static LinearLayout card(SettingsActivity activity, View label) {
-        LinearLayout row = new LinearLayout(activity);
+    static LinearLayout card(SettingsUi ui, View label) {
+        LinearLayout row = new LinearLayout(label.getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(activity.dp(14), 0, activity.dp(14), 0);
-        row.setMinimumHeight(activity.dp(40));
-        row.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
+        row.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        row.setMinimumHeight(ui.dp(40));
+        row.setBackground(ui.roundedBg(ui.COLOR_SURFACE_HIGH, 12));
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView handle = activity.text("≡", 20, activity.COLOR_TEXT_SECONDARY);
+        TextView handle = ui.text("≡", 20, ui.COLOR_TEXT_SECONDARY);
         handle.setGravity(Gravity.CENTER);
         handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(handle, new LinearLayout.LayoutParams(activity.dp(28), -2));
+        row.addView(handle, new LinearLayout.LayoutParams(ui.dp(28), -2));
         row.setFocusable(true);
         return row;
     }
@@ -114,7 +114,7 @@ final class SettingsSortRows implements View.OnTouchListener, View.OnAttachState
                 break;
             }
         }
-        selected.setElevation(activity.dp(6));
+        selected.setElevation(ui.dp(6));
         selected.setAlpha(0.94f);
         selected.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         scheduleEdgeScroll();
@@ -198,7 +198,7 @@ final class SettingsSortRows implements View.OnTouchListener, View.OnAttachState
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) row.getLayoutParams();
             if (row == selected) groupOffset += groupHeight + params.topMargin;
             groupHeight += params.topMargin + row.getHeight() + params.bottomMargin;
-            row.setElevation(activity.dp(6));
+            row.setElevation(ui.dp(6));
             row.setAlpha(0.94f);
         }
         return true;
@@ -256,12 +256,12 @@ final class SettingsSortRows implements View.OnTouchListener, View.OnAttachState
     }
 
     private int edgeStep() {
-        if (scroll == null || scroll.getHeight() < activity.dp(72)) return 0;
+        if (scroll == null || scroll.getHeight() < ui.dp(72)) return 0;
         scroll.getLocationOnScreen(screenLocation);
         float y = lastRawY - screenLocation[1];
-        int edge = activity.dp(36);
-        if (y < edge) return -activity.dp(8);
-        if (y > scroll.getHeight() - edge) return activity.dp(8);
+        int edge = ui.dp(36);
+        if (y < edge) return -ui.dp(8);
+        if (y > scroll.getHeight() - edge) return ui.dp(8);
         return 0;
     }
 

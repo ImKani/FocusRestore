@@ -30,7 +30,7 @@ final class IslandRuleOrderUi {
             LinearLayout card = addCard(activity, parent, items.get(i), example, i, null, false);
             SettingsSortRows.accessibleMoves(card, i, items.size(), reorder);
         }
-        parent.setTag(new SettingsSortRows(activity, parent, reorder));
+        parent.setTag(new SettingsSortRows(activity.ui(), parent, reorder));
     }
 
     static void renderGroup(LinearLayout parent, List<IslandRulePaths.Entry> order,
@@ -47,11 +47,11 @@ final class IslandRuleOrderUi {
             CheckBox check = ui.batchFieldCheck(card.getContentDescription().toString());
             check.setChecked(checked.contains(path));
             check.setOnClickListener(view -> toggle.accept(path, check.isChecked()));
-            card.addView(check, 0, new LinearLayout.LayoutParams(activity.dp(48), -2));
+            card.addView(check, 0, new LinearLayout.LayoutParams(activity.ui().dp(48), -2));
             SettingsSortRows.accessibleMoves(card, i, items.size(),
                     (from, to) -> move.accept(Collections.singletonList(items.get(from)), to));
         }
-        parent.setTag(new SettingsSortRows(activity, parent,
+        parent.setTag(new SettingsSortRows(activity.ui(), parent,
                 row -> checked.contains(items.get(parent.indexOfChild(row))), (indexes, gap) -> {
                     List<IslandRulePaths.Entry> fields = new ArrayList<>(indexes.size());
                     for (int index : indexes) fields.add(items.get(index));
@@ -72,18 +72,18 @@ final class IslandRuleOrderUi {
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         String name = fieldUi == null ? title : IslandRuleEditorUi.fieldName(path);
-        TextView primary = activity.text(fieldUi == null ? title + " · " + path.path
-                : name + " · " + title, 14, activity.COLOR_TEXT_PRIMARY);
+        TextView primary = activity.ui().text(fieldUi == null ? title + " · " + path.path
+                : name + " · " + title, 14, activity.ui().COLOR_TEXT_PRIMARY);
         primary.setSingleLine(true);
         primary.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(primary);
-        LinearLayout card = SettingsSortRows.card(activity, labels);
-        card.setBackground(activity.roundedBg(selected
-                ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH, 12));
+        LinearLayout card = SettingsSortRows.card(activity.ui(), labels);
+        card.setBackground(activity.ui().roundedBg(selected
+                ? activity.ui().COLOR_PRIMARY_LIGHT : activity.ui().COLOR_SURFACE_HIGH, 12));
         String label = fieldUi == null ? title : name + "，" + title;
         card.setContentDescription(label + "，" + path.path + "，第 " + (position + 1) + " 位");
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = activity.dp(4);
+        params.bottomMargin = activity.ui().dp(4);
         parent.addView(card, params);
         return card;
     }

@@ -81,9 +81,12 @@ public class MediaControllerBudgetTest {
     public void deferredHookInstallationIsRetriedAfterASuccessfulRead() throws Exception {
         String source = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
         assertTrue(source.contains("private void installHooksAfterDeferredSettings()"));
-        int call = source.indexOf("installHooksAfterDeferredSettings();");
-        int readOk = source.indexOf("hasSuccessfulProviderSettings = true;");
-        assertTrue("补装必须在设置读取成功之后触发", readOk >= 0 && call > readOk);
+        int response = source.indexOf("private void onSettingsRead()");
+        assertTrue(source.contains("this::onSettingsRead") && response >= 0
+                && source.indexOf("installHooksAfterDeferredSettings();", response) > response);
+        String settings = read(sourceFile("HookSettingsCoordinator.java")).replace("\r\n", "\n");
+        int readOk = settings.indexOf("hasSuccessfulProviderSettings = true;");
+        assertTrue("补装必须在设置读取成功之后触发", readOk >= 0 && settings.indexOf("onRead.run();", readOk) > readOk);
     }
 
     /**
@@ -103,7 +106,7 @@ public class MediaControllerBudgetTest {
         String gesture = read(sourceFile("FocusLongPressGesture.java")).replace("\r\n", "\n");
         assertTrue(gesture.contains("boolean consumeRelease() { return state.consumeRelease(); }"));
 
-        String hook = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
+        String hook = read(sourceFile("FocusActionRouter.java")).replace("\r\n", "\n");
         assertTrue(hook.contains("gesture.consumeRelease()"));
         assertTrue("长按成立后必须消费那次抬手",
                 hook.contains("if (releasedAfterLongPress) param.setResult(true);"));
@@ -133,12 +136,13 @@ public class MediaControllerBudgetTest {
         assertFalse("按时间窗判定短按的旧实现必须移除",
                 controller.contains("longPressFiredRecently()"));
 
-        String hook = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
-        assertTrue(hook.contains("private void hookOS3TouchEntry()"));
-        assertTrue(hook.contains("hookOS3TouchEntry();"));
+        String hook = read(sourceFile("FocusActionRouter.java")).replace("\r\n", "\n");
+        assertTrue(hook.contains("void hookOS3TouchEntry()"));
+        String entry = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
+        assertTrue(entry.contains("actions.hookOS3TouchEntry();"));
         assertFalse("旧的时间窗抑制钩子必须移除",
                 hook.contains("suppressShortPressAfterLongPress()"));
-        int entryStart = hook.indexOf("private void hookOS3TouchEntry()");
+        int entryStart = hook.indexOf("void hookOS3TouchEntry()");
         int consume = hook.indexOf("if (suppression.consume())", entryStart);
         int swallow = hook.indexOf("param.setResult(null)", consume);
         int ended = hook.indexOf("suppression.clear()", swallow);

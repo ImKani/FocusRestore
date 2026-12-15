@@ -561,9 +561,8 @@ final class HyperOS4FocusController {
         renderBest();
     }
 
-    private String entryKey(Object entry) {
-        Object value = field(entry, "key");
-        if (value == null) value = field(entry, "mKey");
+    private static String entryKey(Object entry) {
+        Object value = FocusReflection.notificationEntryKeyValue(entry);
         return value == null ? null : String.valueOf(value);
     }
 
@@ -997,7 +996,7 @@ final class HyperOS4FocusController {
             Class<?> dependencyClass = FocusReflection.findClass(classLoader,
                     "com.android.systemui.Dependency");
             // 小米 SystemUI 17.03.260226.r 移除了静态 get(Class)，改用相同缓存的实例入口。
-            // 用户只读 APK MCP http://192.168.31.21:8787/mcp：Dependency.sDependency /
+            // 作者提供的只读 APK 样本：Dependency.sDependency /
             // getDependencyInner(Object)，私有接口许可未确认。
             if (FocusReflection.hasMethod(dependencyClass, "get", Class.class)) {
                 Method getter = dependencyClass.getDeclaredMethod("get", Class.class);
@@ -1202,8 +1201,7 @@ final class HyperOS4FocusController {
     }
 
     private static long notificationStamp(Object entry) {
-        Object sbn = field(entry, "mSbn");
-        if (sbn == null) sbn = field(entry, "sbn");
+        Object sbn = FocusReflection.notificationEntrySbn(entry);
         return sbn instanceof StatusBarNotification ? ((StatusBarNotification) sbn).getPostTime() : -1L;
     }
 

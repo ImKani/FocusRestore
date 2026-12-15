@@ -43,7 +43,8 @@ public final class IslandRuleProjectionProvider extends ContentProvider {
         }
         try {
             UserManager users = context.getSystemService(UserManager.class);
-            if (users == null || users.isProfile() || !users.isUserForeground() || !users.isUserUnlocked()) return false;
+            if (users == null || !IslandRuleAccess.confirmedNonProfileUser(() -> users.isProfile())
+                    || !users.isUserForeground() || !users.isUserUnlocked()) return false;
             PackageManager packages = context.getPackageManager();
             return IslandRuleAccess.allowsProjectionRead(uid,
                     packages.getPackageUid(IslandRuleAccess.SYSTEM_UI, 0),

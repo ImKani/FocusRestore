@@ -139,6 +139,41 @@ final class FocusReflection {
         return getField(owner, name);
     }
 
+    /**
+     * 两版沿用 NotificationEntry 的 key/mKey 和 mSbn/sbn 读取顺序。
+     * 来源为工作区已核对的小米 SystemUI OS3 16.03.251211.r、OS4 17.03.260226.r，
+     * 见 Knowledge/rom/systemui-content-chain.md 与 Notes/analysis/FocusRestore-0.67.0-复刻/02-双系统与通知链.md。
+     * ROM 的具体版权所有者和私有许可未确认；旧字段名沿用模块兼容路径，返回原对象供调用方判断身份。
+     */
+    static Object notificationEntryKeyValue(Object entry) {
+        return firstEntryField(entry, "key", "mKey");
+    }
+
+    static Object notificationEntrySbn(Object entry) {
+        return firstEntryField(entry, "mSbn", "sbn");
+    }
+
+    private static Object firstEntryField(Object entry, String primary, String alias) {
+        if (entry == null) return null;
+        boolean staticField = entry instanceof Class<?>;
+        Class<?> type = staticField ? (Class<?>) entry : entry.getClass();
+        Object receiver = staticField ? null : entry;
+        Object value = readOptionalEntryField(type, receiver, primary);
+        // 只在读不到原值时尝试旧名；类型和空字符串由各 ROM 的原调用方判断。
+        return value != null ? value : readOptionalEntryField(type, receiver, alias);
+    }
+
+    private static Object readOptionalEntryField(Class<?> type, Object receiver, String name) {
+        try {
+            Field field = findFieldIfExists(type, name);
+            if (field == null || (receiver == null && !Modifier.isStatic(field.getModifiers()))) return null;
+            return field.get(receiver);
+        } catch (IllegalAccessException | IllegalArgumentException | SecurityException | LinkageError unavailable) {
+            // 可选字段不可读时沿用原缺省路径；后续身份和隐私校验仍按当前调用方执行。
+            return null;
+        }
+    }
+
     static boolean getBooleanField(Object owner, String name) {
         return Boolean.TRUE.equals(getField(owner, name));
     }
@@ -342,4 +377,33 @@ final class FocusReflection {
             super(cause);
         }
     }
+
+    static Object fieldOrNull(Object target, String name) {
+        if (target == null) return null;
+        try {
+            return FocusReflection.getObjectField(target, name);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static boolean booleanFieldOr(Object target, String name, boolean fallback) {
+        if (target == null) return fallback;
+        try {
+            return FocusReflection.getBooleanField(target, name);
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    static Object invokeNoArg(Object target, String method) throws Exception {
+        Method value = target.getClass().getMethod(method);
+        value.setAccessible(true);
+        return value.invoke(target);
+    }
+
+    static String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
 }

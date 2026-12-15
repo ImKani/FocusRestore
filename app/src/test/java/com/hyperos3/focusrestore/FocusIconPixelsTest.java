@@ -8,7 +8,10 @@
 package com.hyperos3.focusrestore;
 
 import org.junit.Test;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import static org.junit.Assert.*;
 
 public class FocusIconPixelsTest {
@@ -147,6 +150,34 @@ public class FocusIconPixelsTest {
                 source -> source, candidate -> false));
         assertEquals(Integer.valueOf(FocusIconPriority.ISLAND), FocusIconPriority.select(order, false,
                 source -> source, candidate -> { throw new AssertionError("small icon should not be inspected"); }));
+    }
+
+    @Test
+    public void islandOnlyLookupDoesNotLoadOtherSourcesOnMiss() {
+        List<Integer> loaded = new ArrayList<>();
+        Object selected = FocusIconPriority.select(FocusIconPriority.DEFAULT_ORDER, false, source -> {
+            loaded.add(source);
+            return null;
+        }, candidate -> { throw new AssertionError("仅查岛图时不应分析通知小图标"); });
+        assertNull(selected);
+        assertEquals(Collections.singletonList(FocusIconPriority.ISLAND), loaded);
+    }
+
+    @Test
+    public void fallbackChecksSourcesLazilyAndStopsAtFirstUsableCandidate() {
+        int order = FocusIconPriority.indexOf(new int[]{
+                FocusIconPriority.SMALL, FocusIconPriority.ISLAND, FocusIconPriority.FOCUS, FocusIconPriority.APP
+        });
+        Object focusIcon = new Object();
+        Object smallIcon = new Object();
+        List<Integer> loaded = new ArrayList<>();
+        Object selected = FocusIconPriority.select(order, true, source -> {
+            loaded.add(source);
+            if (source == FocusIconPriority.SMALL) return smallIcon;
+            return source == FocusIconPriority.FOCUS ? focusIcon : null;
+        }, candidate -> candidate == smallIcon);
+        assertSame(focusIcon, selected);
+        assertEquals(Arrays.asList(FocusIconPriority.SMALL, FocusIconPriority.ISLAND, FocusIconPriority.FOCUS), loaded);
     }
 
     @Test

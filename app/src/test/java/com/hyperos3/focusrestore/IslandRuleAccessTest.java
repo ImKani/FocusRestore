@@ -23,6 +23,13 @@ public class IslandRuleAccessTest {
         assertFalse(IslandRuleAccess.allows(UID, UID, true, false, UI, PACKAGES, true));
     }
 
+    @Test public void requiresPositiveEvidenceThatUserIsNotAProfile() {
+        assertTrue(IslandRuleAccess.confirmedNonProfileUser(() -> false));
+        assertFalse(IslandRuleAccess.confirmedNonProfileUser(() -> true));
+        assertFalse(IslandRuleAccess.confirmedNonProfileUser(() -> { throw new SecurityException(); }));
+        assertFalse(IslandRuleAccess.confirmedNonProfileUser(() -> { throw new NoSuchMethodError(); }));
+    }
+
     @Test public void captureAcceptsThePlatformSharedUidWithoutExtendingRuleAccess() {
         String[] shared = {"android", "com.android.settings", UI, "miui.systemui.plugin"};
         assertTrue(IslandRuleAccess.allowsCaptureRegistration(1000, 1000, true, true, UI, shared, true, true));

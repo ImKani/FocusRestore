@@ -1,0 +1,45 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) ImKani.
+ * Project: FocusRestore
+ * Source: https://github.com/ImKani/FocusRestore
+ */
+
+def signingMode = providers.gradleProperty('focusrestore.signing').getOrElse('developer')
+if (signingMode != 'developer' && signingMode != 'author') {
+    throw new GradleException('focusrestore.signing 仅支持 developer 或 author')
+}
+if (providers.gradleProperty('focusrestore.workspaceOutput').getOrElse('false') == 'true') {
+    // 本地 clean 只处理当前签名模式的产物，避免覆盖同版本的交付包。
+    layout.buildDirectory.set(new File(gradle.gradleUserHomeDir, "focusrestore-build/${signingMode}/${name}"))
+}
+
+def authorSigning = null
+if (signingMode == 'author') {
+    def authorStore = rootProject.file('.android/focusrestore-author.p12')
+    if (!authorStore.isFile()) {
+        throw new GradleException('缺少作者密钥库 .android/focusrestore-author.p12')
+    }
+    def authorPassword = providers.environmentVariable('FOCUSRESTORE_KEY_PASSWORD').orNull
+    if (authorPassword == null) {
+        def passwordFile = rootProject.file('.android/focusrestore-author.password.txt')
+        if (passwordFile.isFile()) {
+            authorPassword = passwordFile.getText('UTF-8').trim()
+        }
+    }
+    if (!authorPassword || authorPassword.isBlank()) {
+        throw new GradleException('缺少作者签名密码，请设置 FOCUSRESTORE_KEY_PASSWORD 或恢复本地密码文件')
+    }
+    authorSigning = android.signingConfigs.create('authorSigning') {
+        storeFile authorStore
+        storeType 'PKCS12'
+        storePassword authorPassword
+        keyAlias 'focusrestore'
+        keyPassword authorPassword
+    }
+}
+
+// 未签名的开发包用于核验打包，避免读取作者密码或生成默认调试密钥。
+android.buildTypes.debug.signingConfig = authorSigning
+android.buildTypes.release.signingConfig = authorSigning
+ext.focusRestoreApkSuffix = authorSigning == null ? '-developer-unsigned' : ''

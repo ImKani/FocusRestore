@@ -309,7 +309,7 @@ final class IslandCaptureEditorUi {
                 row.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
                 row.setMinimumHeight(dp(66));
                 row.setPadding(dp(10), dp(6), dp(10), dp(6));
-                row.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 10));
+                row.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 10));
                 row.addView(label("", 13));
                 TextView fragment = ui.primary("", 16);
                 fragment.setMaxLines(2);
@@ -795,5 +795,5 @@ final class IslandCaptureEditorUi {
 
     private TextView label(String text, int size) { return ui.secondary(text, size); }
 
-    private int dp(int value) { return activity.dp(value); }
+    private int dp(int value) { return activity.ui().dp(value); }
 }

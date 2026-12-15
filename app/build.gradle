@@ -7,19 +7,6 @@
 
 plugins { id 'com.android.application' }
 
-/*
- * 作者签名密码：优先环境变量 FOCUSRESTORE_KEY_PASSWORD，其次读取被 .gitignore 忽略的本地密码文件。
- * 正式签名密码不写进公开仓库；该密码文件与 focusrestore-author.p12 需一同备份。
- */
-def authorSigningPassword = System.getenv('FOCUSRESTORE_KEY_PASSWORD')
-if (!authorSigningPassword) {
-    def authorPasswordFile = file('../.android/focusrestore-author.password.txt')
-    if (!authorPasswordFile.exists()) {
-        throw new GradleException("缺少作者签名密码：请设置 FOCUSRESTORE_KEY_PASSWORD，或恢复 ${authorPasswordFile}")
-    }
-    authorSigningPassword = authorPasswordFile.text.trim()
-}
-
 android {
     namespace 'com.hyperos3.focusrestore'
     compileSdk 35
@@ -35,29 +22,8 @@ android {
         applicationId 'com.hyperos3.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 436
-        versionName '0.68.1'
-    }
-
-    signingConfigs {
-        authorSigning {
-            // ImKani 正式作者签名证书，替代原公开测试证书；证书与密码都在被 .gitignore 忽略的 .android 目录内。
-            storeFile file('../.android/focusrestore-author.p12')
-            storeType 'PKCS12'
-            storePassword authorSigningPassword
-            keyAlias 'focusrestore'
-            keyPassword authorSigningPassword
-        }
-    }
-
-    buildTypes {
-        debug {
-            signingConfig signingConfigs.authorSigning
-        }
-        release {
-            // Release 与 Debug 使用相同签名。
-            signingConfig signingConfigs.authorSigning
-        }
+        versionCode 437
+        versionName '0.69.0'
     }
 
     packaging {
@@ -71,10 +37,12 @@ android {
 
     applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "FocusRestore-${variant.versionName}-${variant.buildType.name}.apk"
+            outputFileName = "FocusRestore-${variant.versionName}-${variant.buildType.name}${focusRestoreApkSuffix}.apk"
         }
     }
 }
+
+apply from: rootProject.file('gradle/signing.gradle')
 
 dependencies {
     // API source: libxposed/api 102.0.0, Apache-2.0. Compile-only keeps framework classes out of the APK.

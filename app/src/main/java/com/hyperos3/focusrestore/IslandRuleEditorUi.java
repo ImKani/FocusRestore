@@ -65,7 +65,7 @@ final class IslandRuleEditorUi {
         Page(String title) {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             LinearLayout root = column();
-            root.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
+            root.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 12));
             root.setForceDarkAllowed(false);
             root.setPadding(dp(16), dp(16), dp(16), dp(12));
             root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -110,6 +110,8 @@ final class IslandRuleEditorUi {
             focusListener = focused -> { if (!focused) revoke.run(); };
             dialog.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(focusListener);
         }
+
+        void onBack(Runnable action) { backAction = action; }
 
         void exitEdits(java.util.function.BooleanSupplier dirty, Runnable exit) {
             dialog.setCanceledOnTouchOutside(false);
@@ -218,8 +220,8 @@ final class IslandRuleEditorUi {
         return params;
     }
 
-    TextView primary(String label, int size) { return label(label, size, activity.COLOR_TEXT_PRIMARY); }
-    TextView secondary(String label, int size) { return label(label, size, activity.COLOR_TEXT_SECONDARY); }
+    TextView primary(String label, int size) { return label(label, size, activity.ui().COLOR_TEXT_PRIMARY); }
+    TextView secondary(String label, int size) { return label(label, size, activity.ui().COLOR_TEXT_SECONDARY); }
 
     TextView heading(String label, int size) {
         TextView title = primary(label, size);
@@ -229,15 +231,15 @@ final class IslandRuleEditorUi {
     }
 
     private TextView label(String label, int size, int color) {
-        TextView text = activity.text(label, size, color);
+        TextView text = activity.ui().text(label, size, color);
         text.setSaveEnabled(false);
         return text;
     }
 
     Button button(String title, boolean primary, Runnable click) {
-        int background = primary ? activity.COLOR_PRIMARY : activity.COLOR_SURFACE;
-        int foreground = primary ? Color.WHITE : activity.COLOR_PRIMARY;
-        Button button = activity.actionButton(title, background, foreground);
+        int background = primary ? activity.ui().COLOR_PRIMARY : activity.ui().COLOR_SURFACE;
+        int foreground = primary ? Color.WHITE : activity.ui().COLOR_PRIMARY;
+        Button button = activity.ui().actionButton(title, background, foreground);
         int horizontal = dp(12);
         button.setPadding(horizontal, dp(6), horizontal, dp(6));
         button.setSaveEnabled(false);
@@ -255,15 +257,15 @@ final class IslandRuleEditorUi {
     static int dangerColor() { return Color.rgb(214, 84, 74); }
 
     Button tonal(String label, Runnable click) {
-        return tone(0, label, activity.COLOR_SURFACE_HIGH, activity.COLOR_TEXT_PRIMARY, click);
+        return tone(0, label, activity.ui().COLOR_SURFACE_HIGH, activity.ui().COLOR_TEXT_PRIMARY, click);
     }
 
     Button tonal(int iconRes, String label, Runnable click) {
-        return tone(iconRes, label, activity.COLOR_SURFACE_HIGH, activity.COLOR_TEXT_PRIMARY, click);
+        return tone(iconRes, label, activity.ui().COLOR_SURFACE_HIGH, activity.ui().COLOR_TEXT_PRIMARY, click);
     }
 
     Button danger(int iconRes, String label, Runnable click) {
-        return tone(iconRes, label, dangerSurface(activity.COLOR_SURFACE_HIGH), dangerColor(), click);
+        return tone(iconRes, label, dangerSurface(activity.ui().COLOR_SURFACE_HIGH), dangerColor(), click);
     }
 
     static int dangerSurface(int base) {
@@ -284,7 +286,7 @@ final class IslandRuleEditorUi {
         button.setAllCaps(false);
         button.setTextSize(ACTION_TEXT_SIZE);
         button.setTextColor(foreground);
-        button.setBackground(activity.roundedBg(background, ACTION_RADIUS));
+        button.setBackground(activity.ui().roundedBg(background, ACTION_RADIUS));
         button.setMinHeight(dp(ACTION_HEIGHT));
         button.setMinimumHeight(dp(ACTION_HEIGHT));
         button.setPadding(dp(12), 0, dp(12), 0);
@@ -308,24 +310,25 @@ final class IslandRuleEditorUi {
         button.setCompoundDrawableTintList(ColorStateList.valueOf(tint));
     }
 
-    /** 纯图形按钮仍保留 40dp 触控区，图标本身较小。 */
+    /** 纯图形按钮使用 48dp 触控区，保留较小的图标。 */
     ImageButton glyphButton(int iconRes, String description, Runnable click) {
+        int targetSize = dp(48);
         ImageButton button = new ImageButton(activity);
         button.setImageResource(iconRes);
-        button.setImageTintList(ColorStateList.valueOf(activity.COLOR_TEXT_SECONDARY));
+        button.setImageTintList(ColorStateList.valueOf(activity.ui().COLOR_TEXT_SECONDARY));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        button.setPadding(dp(11), dp(11), dp(11), dp(11));
+        button.setPadding(dp(15), dp(15), dp(15), dp(15));
         button.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
-                activity.roundedBg(activity.COLOR_SURFACE, ACTION_RADIUS),
-                activity.roundedBg(Color.WHITE, ACTION_RADIUS)));
-        button.setMinimumWidth(dp(ACTION_HEIGHT));
-        button.setMinimumHeight(dp(ACTION_HEIGHT));
+                ColorStateList.valueOf(0x26000000 | (activity.ui().COLOR_PRIMARY & 0x00FFFFFF)),
+                activity.ui().roundedBg(activity.ui().COLOR_SURFACE, ACTION_RADIUS),
+                activity.ui().roundedBg(Color.WHITE, ACTION_RADIUS)));
+        button.setMinimumWidth(targetSize);
+        button.setMinimumHeight(targetSize);
         button.setContentDescription(description);
         button.setSaveEnabled(false);
         button.setFilterTouchesWhenObscured(true);
         button.setStateListAnimator(null);
-        button.setLayoutParams(new LinearLayout.LayoutParams(dp(ACTION_HEIGHT), dp(ACTION_HEIGHT)));
+        button.setLayoutParams(new LinearLayout.LayoutParams(targetSize, targetSize));
         button.setOnClickListener(view -> click.run());
         return button;
     }
@@ -372,9 +375,9 @@ final class IslandRuleEditorUi {
         fill.addState(new int[] {android.R.attr.state_checked}, fieldSurface(true, 12));
         fill.addState(new int[0], fieldSurface(false, 12));
         chip.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)), fill, null));
+                ColorStateList.valueOf(0x26000000 | (activity.ui().COLOR_PRIMARY & 0x00FFFFFF)), fill, null));
         chip.setTextColor(new ColorStateList(new int[][] {new int[] {-android.R.attr.state_enabled}, new int[0]},
-                new int[] {activity.COLOR_TEXT_SECONDARY, activity.COLOR_TEXT_PRIMARY}));
+                new int[] {activity.ui().COLOR_TEXT_SECONDARY, activity.ui().COLOR_TEXT_PRIMARY}));
         chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
         chip.setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
         chip.setTextSize(14);
@@ -388,7 +391,7 @@ final class IslandRuleEditorUi {
 
     android.graphics.drawable.GradientDrawable fieldSurface(boolean used, int radius) {
         android.graphics.drawable.GradientDrawable fill = (android.graphics.drawable.GradientDrawable)
-                activity.roundedBg(used ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH, radius);
+                activity.ui().roundedBg(used ? activity.ui().COLOR_PRIMARY_LIGHT : activity.ui().COLOR_SURFACE_HIGH, radius);
         return fill;
     }
 
@@ -448,14 +451,14 @@ final class IslandRuleEditorUi {
     private void styleChoice(CompoundButton choice) {
         choice.setSaveEnabled(false);
         choice.setFilterTouchesWhenObscured(true);
-        choice.setTextColor(activity.COLOR_TEXT_PRIMARY);
+        choice.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
         choice.setTextSize(16);
         choice.setMinHeight(dp(48));
         choice.setPadding(dp(8), dp(6), dp(8), dp(6));
-        choice.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
+        choice.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 12));
         choice.setButtonTintList(new ColorStateList(new int[][] {
                 new int[] {android.R.attr.state_checked}, new int[0]},
-                new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
+                new int[] {activity.ui().COLOR_PRIMARY, activity.ui().COLOR_TEXT_SECONDARY}));
     }
 
     TextView fieldLabel(String example, String path) {
@@ -463,8 +466,8 @@ final class IslandRuleEditorUi {
         text.setText(field(example, path));
         text.setLineSpacing(dp(2), 1f);
         text.setPadding(dp(12), dp(8), dp(12), dp(8));
-        GradientDrawable shape = (GradientDrawable) activity.roundedBg(activity.COLOR_SURFACE, 12);
-        shape.setStroke(dp(1), activity.COLOR_DIVIDER);
+        GradientDrawable shape = (GradientDrawable) activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 12);
+        shape.setStroke(dp(1), activity.ui().COLOR_DIVIDER);
         text.setBackground(shape);
         return text;
     }
@@ -474,7 +477,7 @@ final class IslandRuleEditorUi {
         int pathStart = caption.length();
         caption.append(path);
         caption.setSpan(new RelativeSizeSpan(0.75f), pathStart, caption.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        caption.setSpan(new ForegroundColorSpan(activity.COLOR_TEXT_SECONDARY),
+        caption.setSpan(new ForegroundColorSpan(activity.ui().COLOR_TEXT_SECONDARY),
                 pathStart, caption.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return caption;
     }
@@ -521,5 +524,5 @@ final class IslandRuleEditorUi {
         }
     }
 
-    private int dp(int value) { return activity.dp(value); }
+    private int dp(int value) { return activity.ui().dp(value); }
 }

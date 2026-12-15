@@ -142,6 +142,7 @@ final class IslandRuleManagerUi {
     private final Handler main = new Handler(Looper.getMainLooper());
     private long page;
     private IslandRuleEditorUi.Page window;
+    private ListState returnState;
     private boolean active;
 
     IslandRuleManagerUi(SettingsActivity activity, ExecutorService worker, IslandRuleImportUi ruleUi,
@@ -161,6 +162,7 @@ final class IslandRuleManagerUi {
 
     void dismissPage() {
         page++;
+        returnState = null;
         closeWindow();
     }
 
@@ -175,6 +177,7 @@ final class IslandRuleManagerUi {
     void open(Runnable reviewGrant, Runnable createFromCapture) {
         this.reviewGrant = reviewGrant;
         this.createFromCapture = createFromCapture;
+        returnState = null;
         open();
     }
 
@@ -192,15 +195,17 @@ final class IslandRuleManagerUi {
 
     private void list(Listing listing) {
         IslandRuleEditorUi.Page next = ui.new Page("已保存规则");
-        RuleList list = listing.rows.isEmpty() ? null : new RuleList(next, listing);
+        ListState restored = returnState;
+        returnState = null;
+        RuleList list = listing.rows.isEmpty() ? null : new RuleList(next, listing, restored);
         if (list == null) {
             LinearLayout card = ui.column();
-            card.setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(12));
-            card.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 14));
+            card.setPadding(activity.ui().dp(14), activity.ui().dp(14), activity.ui().dp(14), activity.ui().dp(12));
+            card.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 14));
             LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-                    activity.dp(28), activity.dp(28));
-            iconParams.bottomMargin = activity.dp(8);
-            card.addView(ui.glyph(R.drawable.ic_rule_add, 28, 28, activity.COLOR_PRIMARY), iconParams);
+                    activity.ui().dp(28), activity.ui().dp(28));
+            iconParams.bottomMargin = activity.ui().dp(8);
+            card.addView(ui.glyph(R.drawable.ic_rule_add, 28, 28, activity.ui().COLOR_PRIMARY), iconParams);
             card.addView(ui.heading("还没有规则", 15), ui.spaced(4));
             card.addView(ui.secondary("从最近捕获的通知选取正文字段。", 13), ui.spaced(10));
             Runnable create = createFromCapture;
@@ -235,6 +240,39 @@ final class IslandRuleManagerUi {
 
     enum BatchAction { ENABLE, DISABLE, DELETE }
 
+    // 返回管理列表只恢复界面状态。仓库修订变化后必须重新勾选操作对象。
+    private static final class ListState {
+        final long baseline;
+        final String query;
+        final StatusFilter filter;
+        final DisplayOrder sort;
+        final boolean descending;
+        final Set<String> selected;
+        final String firstId;
+        final int firstPosition;
+        final int firstOffset;
+
+        ListState(RuleList list) {
+            baseline = list.listing.baseline;
+            query = list.search.getText().toString();
+            filter = list.filter;
+            sort = list.sort;
+            descending = list.descending;
+            selected = new HashSet<>(list.selected);
+            firstPosition = list.items.getFirstVisiblePosition();
+            RuleItem first = (RuleItem) list.items.getChildAt(0);
+            firstId = first == null ? null : first.boundId;
+            firstOffset = first == null ? 0 : first.getTop() - list.items.getPaddingTop();
+        }
+    }
+
+    static int scrollAnchor(List<Row> visible, String firstId, int previousPosition) {
+        for (int index = 0; index < visible.size(); index++) {
+            if (visible.get(index).entry.id.equals(firstId)) return index;
+        }
+        return Math.max(0, Math.min(previousPosition, visible.size() - 1));
+    }
+
     static List<Row> visibleRows(List<Row> source, String query, StatusFilter filter, DisplayOrder sort) {
         return visibleRows(source, query, filter, sort, sort != DisplayOrder.APP);
     }
@@ -265,7 +303,6 @@ final class IslandRuleManagerUi {
     }
 
 
-
     private final class RuleList {
         final IslandRuleEditorUi.Page page;
         final Listing listing;
@@ -292,6 +329,7 @@ final class IslandRuleManagerUi {
         final BaseAdapter adapter = new BaseAdapter() {
             @Override public int getCount() { return visible.size(); }
             @Override public Row getItem(int position) { return visible.get(position); }
+            // 单个适配器仅展示一个仓库快照，同一快照中的声明序号唯一。
             @Override public long getItemId(int position) { return getItem(position).entry.order; }
             @Override public boolean hasStableIds() { return true; }
             @Override public View getView(int position, View recycled, ViewGroup parent) {
@@ -306,22 +344,29 @@ final class IslandRuleManagerUi {
             @Override public void afterTextChanged(Editable s) { }
         };
 
-        RuleList(IslandRuleEditorUi.Page page, Listing listing) {
+        RuleList(IslandRuleEditorUi.Page page, Listing listing, ListState restored) {
             this.page = page;
             this.listing = listing;
             search.setSaveEnabled(false);
             search.setSingleLine(true);
-            search.setTextColor(activity.COLOR_TEXT_PRIMARY);
-            search.setHintTextColor(activity.COLOR_TEXT_SECONDARY);
+            search.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
+            search.setHintTextColor(activity.ui().COLOR_TEXT_SECONDARY);
             search.setHint("搜索应用名称或包名");
             search.setTextSize(14);
-            search.setPaddingRelative(activity.dp(14), 0, activity.dp(14), 0);
-            search.setMinHeight(activity.dp(50));
-            search.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 12));
+            search.setPaddingRelative(activity.ui().dp(14), 0, activity.ui().dp(14), 0);
+            search.setMinHeight(activity.ui().dp(50));
+            search.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 12));
             search.setSelectAllOnFocus(false);
             search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            if (restored != null) {
+                search.setText(restored.query);
+                filter = restored.filter;
+                sort = restored.sort;
+                descending = restored.descending;
+                if (restored.baseline == listing.baseline) selected.addAll(restored.selected);
+            }
             search.addTextChangedListener(watcher);
             page.dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -331,19 +376,19 @@ final class IslandRuleManagerUi {
             criteria.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout filterControl = new LinearLayout(activity);
             filterControl.setGravity(Gravity.CENTER_VERTICAL);
-            filterControl.addView(ui.glyph(R.drawable.ic_rule_filter, 32, 16, activity.COLOR_TEXT_SECONDARY),
-                    new LinearLayout.LayoutParams(activity.dp(32), activity.dp(40)));
-            filterButton.setPadding(activity.dp(6), 0, activity.dp(8), 0);
+            filterControl.addView(ui.glyph(R.drawable.ic_rule_filter, 32, 16, activity.ui().COLOR_TEXT_SECONDARY),
+                    new LinearLayout.LayoutParams(activity.ui().dp(32), activity.ui().dp(40)));
+            filterButton.setPadding(activity.ui().dp(6), 0, activity.ui().dp(8), 0);
             filterControl.addView(filterButton, new LinearLayout.LayoutParams(0, -2, 1f));
-            criteria.addView(filterControl, new LinearLayout.LayoutParams(0, activity.dp(44), 1f));
+            criteria.addView(filterControl, new LinearLayout.LayoutParams(0, -2, 1f));
 
             LinearLayout sortControl = new LinearLayout(activity);
             sortControl.setGravity(Gravity.CENTER_VERTICAL);
-            sortButton.setPadding(activity.dp(6), 0, activity.dp(2), 0);
+            sortButton.setPadding(activity.ui().dp(6), 0, activity.ui().dp(2), 0);
             sortControl.addView(sortButton, new LinearLayout.LayoutParams(0, -2, 1f));
-            sortControl.addView(sortDirection, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(40)));
-            LinearLayout.LayoutParams sortParams = new LinearLayout.LayoutParams(0, activity.dp(44), 1f);
-            sortParams.leftMargin = activity.dp(12);
+            sortControl.addView(sortDirection);
+            LinearLayout.LayoutParams sortParams = new LinearLayout.LayoutParams(0, -2, 1f);
+            sortParams.setMarginStart(activity.ui().dp(12));
             criteria.addView(sortControl, sortParams);
             page.body.addView(criteria, ui.spaced(4));
 
@@ -359,44 +404,55 @@ final class IslandRuleManagerUi {
             items.setItemsCanFocus(true);
             items.setCacheColorHint(Color.TRANSPARENT);
             items.setClipToPadding(false);
-            items.setPadding(0, activity.dp(3), 0, activity.dp(8));
+            items.setPadding(0, activity.ui().dp(3), 0, activity.ui().dp(8));
             items.setDivider(new ColorDrawable(Color.TRANSPARENT));
-            items.setDividerHeight(activity.dp(9));
+            items.setDividerHeight(activity.ui().dp(9));
             items.setSelector(new ColorDrawable(Color.TRANSPARENT));
             items.setAdapter(adapter);
             page.body.addView(items, new LinearLayout.LayoutParams(-1, 0, 1f));
             page.body.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1f));
             items.setEmptyView(empty);
 
-            batchBar.setPadding(activity.dp(12), activity.dp(9), activity.dp(12), activity.dp(9));
-            batchBar.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 14));
+            batchBar.setPadding(activity.ui().dp(12), activity.ui().dp(9), activity.ui().dp(12), activity.ui().dp(9));
+            batchBar.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 14));
             LinearLayout selection = new LinearLayout(activity);
             selection.setGravity(Gravity.CENTER_VERTICAL);
             count.setTextSize(13);
             count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             selection.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
+            selection.addView(ui.tonal("退出选择", this::clearSelection));
             batchBar.addView(selection, ui.spaced(8));
-            SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
+            SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.ui().dp(8), activity.ui().dp(6));
             actions.addView(enable);
             actions.addView(disable);
             actions.addView(delete);
             batchBar.addView(actions, ui.spaced(0));
             page.body.addView(batchBar, ui.spaced(8));
+            page.onBack(() -> {
+                if (selected.isEmpty()) dismissPage();
+                else clearSelection();
+            });
             refresh(false);
+            if (restored != null && !visible.isEmpty()) {
+                items.setSelectionFromTop(scrollAnchor(visible, restored.firstId, restored.firstPosition),
+                        restored.firstOffset);
+            }
         }
 
         void refresh(boolean resetScroll) {
             int firstVisible = items.getFirstVisiblePosition();
-            View firstChild = items.getChildAt(0);
-            int firstTop = firstChild == null ? 0 : firstChild.getTop();
+            RuleItem firstChild = (RuleItem) items.getChildAt(0);
+            // 待布局时列表模型可能已更新；以屏幕仍显示的行作为锚点。
+            String firstId = firstChild == null ? null : firstChild.boundId;
+            int firstOffset = firstChild == null ? 0 : firstChild.getTop() - items.getPaddingTop();
             visible = visibleRows(listing.rows, search.getText().toString(), filter, sort, descending);
             // 搜索和筛选不清空隐藏行的选择；批量操作会明确显示隐藏选择数量。
             adapter.notifyDataSetChanged();
             if (resetScroll) {
                 items.setSelection(0);
-            } else if (firstVisible > 0 && !visible.isEmpty()) {
-                items.setSelectionFromTop(Math.min(firstVisible, visible.size() - 1), firstTop);
+            } else if (firstId != null && !visible.isEmpty()) {
+                items.setSelectionFromTop(scrollAnchor(visible, firstId, firstVisible), firstOffset);
             }
             filterButton.setText(filter.label);
             filterButton.setContentDescription("状态筛选 · " + filter.label);
@@ -429,11 +485,11 @@ final class IslandRuleManagerUi {
                     ? R.drawable.ic_rule_clear_box : R.drawable.ic_rule_select_all);
             if (icon != null) {
                 icon = icon.mutate();
-                int iconSize = activity.dp(16);
+                int iconSize = activity.ui().dp(16);
                 icon.setBounds(0, 0, iconSize, iconSize);
-                icon.setTint(activity.COLOR_TEXT_PRIMARY);
+                icon.setTint(activity.ui().COLOR_TEXT_PRIMARY);
                 selectAll.setCompoundDrawablesRelative(icon, null, null, null);
-                selectAll.setCompoundDrawablePadding(activity.dp(6));
+                selectAll.setCompoundDrawablePadding(activity.ui().dp(6));
             }
             selectAll.setContentDescription(allVisibleSelected ? "清除当前结果选择" : "全选当前结果");
             IslandRuleEditorUi.setActionEnabled(selectAll, !visible.isEmpty());
@@ -478,7 +534,15 @@ final class IslandRuleManagerUi {
         }
 
         void reloadListing() {
-            if (window == page) open();
+            if (window != page) return;
+            returnState = new ListState(this);
+            open();
+        }
+
+        void openEditor(Row row) {
+            if (window != page) return;
+            returnState = new ListState(this);
+            edit(listing.baseline, row);
         }
 
         void sortMenu() {
@@ -491,7 +555,7 @@ final class IslandRuleManagerUi {
             if (popup != null) popup.dismiss();
             String[] labels = new String[values.length];
             for (int index = 0; index < values.length; index++) labels[index] = label.apply(values[index]);
-            ListPopupWindow menu = activity.createChoicePopup(anchor, labels, selected, position -> {
+            ListPopupWindow menu = activity.ui().createChoicePopup(anchor, labels, selected, position -> {
                 if (window != page || popup == null || !anchor.isEnabled()) return;
                 apply.accept(values[position]);
                 dismissPopup();
@@ -501,7 +565,7 @@ final class IslandRuleManagerUi {
             menu.setOnDismissListener(() -> { if (popup == menu) popup = null; });
             try {
                 menu.show();
-                activity.afterShowChoicePopup(menu);
+                activity.ui().afterShowChoicePopup(menu);
             } catch (RuntimeException unavailable) {
                 popup = null;
                 menu.dismiss();
@@ -529,9 +593,12 @@ final class IslandRuleManagerUi {
                         ? "删除已选 " + targets.size() + " 条规则？其中 " + hiddenSelected + " 条当前不在筛选结果中。"
                         : "删除 " + targets.size() + " 条规则？删除后无法撤销。";
                 page.ask(message, "取消", "删除", () -> {
-                    if (window == page) change(listing.baseline, targets, action);
+                    if (window != page) return;
+                    returnState = new ListState(this);
+                    change(listing.baseline, targets, action);
                 });
             } else {
+                returnState = new ListState(this);
                 change(listing.baseline, targets, action);
             }
         }
@@ -561,35 +628,36 @@ final class IslandRuleManagerUi {
         final TextView title = ui.heading("", 16);
         final TextView pkg = ui.secondary("", 12);
         final TextView metadata = ui.secondary("", 12);
-        final ImageView pencil = ui.glyph(R.drawable.ic_rule_edit, 40, 20, activity.COLOR_TEXT_SECONDARY);
+        final ImageView pencil = ui.glyph(R.drawable.ic_rule_edit, 48, 20, activity.ui().COLOR_TEXT_SECONDARY);
+        String boundId;
 
         RuleItem() {
             super(activity);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPaddingRelative(activity.dp(4), activity.dp(5), activity.dp(4), activity.dp(5));
-            setMinimumHeight(activity.dp(78));
+            setPaddingRelative(activity.ui().dp(4), activity.ui().dp(5), activity.ui().dp(4), activity.ui().dp(5));
+            setMinimumHeight(activity.ui().dp(78));
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
             setClipToOutline(true);
 
             choice.setSaveEnabled(false);
             choice.setFilterTouchesWhenObscured(true);
             choice.setGravity(Gravity.CENTER);
-            choice.setMinHeight(activity.dp(52));
+            choice.setMinHeight(activity.ui().dp(52));
             choice.setPadding(0, 0, 0, 0);
             choice.setBackgroundColor(Color.TRANSPARENT);
             choice.setButtonTintList(new ColorStateList(new int[][] {
                     new int[] {android.R.attr.state_checked}, new int[0]},
-                    new int[] {activity.COLOR_PRIMARY, activity.COLOR_TEXT_SECONDARY}));
-            addView(choice, new LinearLayout.LayoutParams(activity.dp(40), -2));
+                    new int[] {activity.ui().COLOR_PRIMARY, activity.ui().COLOR_TEXT_SECONDARY}));
+            addView(choice, new LinearLayout.LayoutParams(activity.ui().dp(48), -2));
 
-            // 行主体负责批量选择，铅笔按钮单独进入编辑。
+            // 正文区按当前选择状态响应，铅笔始终进入编辑。
             editArea.setGravity(Gravity.CENTER_VERTICAL);
-            editArea.setMinimumHeight(activity.dp(66));
+            editArea.setMinimumHeight(activity.ui().dp(66));
             editArea.setFocusable(true);
             editArea.setScreenReaderFocusable(true);
             editArea.setFilterTouchesWhenObscured(true);
             LinearLayout labels = ui.column();
-            labels.setPaddingRelative(activity.dp(4), activity.dp(7), activity.dp(2), activity.dp(7));
+            labels.setPaddingRelative(activity.ui().dp(4), activity.ui().dp(7), activity.ui().dp(2), activity.ui().dp(7));
             labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             title.setTextSize(15);
             title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -604,25 +672,26 @@ final class IslandRuleManagerUi {
             labels.addView(title);
             labels.addView(pkg, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-            metaParams.topMargin = activity.dp(2);
+            metaParams.topMargin = activity.ui().dp(2);
             labels.addView(metadata, metaParams);
             editArea.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
+            pencil.setFocusable(true);
             pencil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            pencil.setContentDescription("编辑规则");
-            editArea.addView(pencil, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(40)));
             addView(editArea, new LinearLayout.LayoutParams(0, -2, 1f));
+            addView(pencil, new LinearLayout.LayoutParams(activity.ui().dp(48), activity.ui().dp(48)));
         }
 
         private void setCardState(boolean selected) {
-            int surface = selected ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE;
-            setBackground(activity.roundedBg(surface, 12));
+            int surface = selected ? activity.ui().COLOR_PRIMARY_LIGHT : activity.ui().COLOR_SURFACE;
+            setBackground(activity.ui().roundedBg(surface, 12));
             editArea.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
-                    activity.roundedBg(Color.TRANSPARENT, 10), activity.roundedBg(Color.WHITE, 10)));
+                    ColorStateList.valueOf(0x26000000 | (activity.ui().COLOR_PRIMARY & 0x00FFFFFF)),
+                    activity.ui().roundedBg(Color.TRANSPARENT, 10), activity.ui().roundedBg(Color.WHITE, 10)));
         }
 
         void bind(RuleList list, Row row) {
+            boundId = row.entry.id;
             boolean chosen = list.selected.contains(row.entry.id);
             setCardState(chosen);
             String details = typeLabel(row) + "  ·  " + row.orderedPaths.size() + " 个字段  ·  "
@@ -634,29 +703,29 @@ final class IslandRuleManagerUi {
             int stateStart = details.lastIndexOf(state);
             if (stateStart >= 0) {
                 detail.setSpan(new ForegroundColorSpan(row.entry.enabled
-                        ? activity.COLOR_PRIMARY : activity.COLOR_TEXT_SECONDARY), stateStart,
+                        ? activity.ui().COLOR_PRIMARY : activity.ui().COLOR_TEXT_SECONDARY), stateStart,
                         stateStart + state.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             metadata.setText(detail);
-            choice.setContentDescription((chosen ? "取消选择" : "选择") + "规则 · " + row.appName
-                    + " · " + row.packageName + " · " + typeLabel(row));
+            String label = "规则 · " + row.appName + " · " + row.packageName + " · " + typeLabel(row);
+            String selectAction = chosen ? "取消选择" : "选择";
+            choice.setContentDescription(selectAction + label);
             choice.setChecked(chosen);
-            editArea.setContentDescription((chosen ? "取消选择" : "选择") + "规则 · " + row.appName
-                    + " · " + row.packageName + " · " + typeLabel(row));
+            editArea.setContentDescription((list.selected.isEmpty() ? "编辑" : selectAction) + label
+                    + " · " + state);
             View.OnClickListener toggleSelection = view -> {
                 if (window != list.page) return;
                 if (!list.selected.remove(row.entry.id)) list.selected.add(row.entry.id);
-                boolean nowSelected = list.selected.contains(row.entry.id);
-                setCardState(nowSelected);
-                choice.setChecked(nowSelected);
+                list.adapter.notifyDataSetChanged();
                 list.refreshSelection();
             };
-            setOnClickListener(toggleSelection);
-            choice.setOnClickListener(toggleSelection);
-            pencil.setContentDescription("编辑规则 · " + row.appName + " · " + row.packageName);
-            pencil.setOnClickListener(view -> {
-                if (window == list.page) edit(list.listing.baseline, row);
+            editArea.setOnClickListener(view -> {
+                if (list.selected.isEmpty()) list.openEditor(row);
+                else toggleSelection.onClick(view);
             });
+            choice.setOnClickListener(toggleSelection);
+            pencil.setContentDescription("编辑" + label);
+            pencil.setOnClickListener(view -> list.openEditor(row));
         }
     }
 
@@ -669,6 +738,7 @@ final class IslandRuleManagerUi {
         long generation = ++page;
         IslandRuleEditorUi.Page loading = ui.new Page("编辑规则");
         loading.body.addView(ui.secondary("正在读取规则和示例…", 14));
+        loading.onBack(this::open);
         loading.action("取消", false, this::open);
         show(loading, false);
         worker.execute(() -> {
@@ -713,6 +783,7 @@ final class IslandRuleManagerUi {
         }
         content.addView(ui.tonal(R.drawable.ic_rule_edit, "高级操作 · 编辑 JSON",
                 () -> editJson(baseline, row, original)), ui.spaced(8));
+        next.onBack(this::open);
         next.action("取消", false, this::open);
         show(next, true);
     }
@@ -723,11 +794,11 @@ final class IslandRuleManagerUi {
         EditText input = new EditText(activity);
         input.setSaveEnabled(false);
         input.setTextSize(12.5f);
-        input.setTextColor(activity.COLOR_TEXT_PRIMARY);
-        input.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
-        input.setMinHeight(activity.dp(160));
-        GradientDrawable inputShape = (GradientDrawable) activity.roundedBg(activity.COLOR_SURFACE, 10);
-        inputShape.setStroke(activity.dp(1), activity.COLOR_DIVIDER);
+        input.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
+        input.setPadding(activity.ui().dp(12), activity.ui().dp(10), activity.ui().dp(12), activity.ui().dp(10));
+        input.setMinHeight(activity.ui().dp(160));
+        GradientDrawable inputShape = (GradientDrawable) activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 10);
+        inputShape.setStroke(activity.ui().dp(1), activity.ui().COLOR_DIVIDER);
         input.setBackground(inputShape);
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -910,6 +981,7 @@ final class IslandRuleManagerUi {
         main.post(() -> {
             if (!current(generation)) { ruleUi.refreshSavedRevision(); return; }
             status.accept(review ? "App 已保存更改，请重新核对剩余规则的读取授权。" : "App 已保存更改。");
+            returnState = null;
             ruleUi.afterCommit(saved, true);
         });
     }

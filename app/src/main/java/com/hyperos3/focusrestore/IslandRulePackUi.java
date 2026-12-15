@@ -231,40 +231,40 @@ final class IslandRulePackUi {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 12));
-        root.setPadding(activity.dp(20), activity.dp(18), activity.dp(16), activity.dp(16));
+        root.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 12));
+        root.setPadding(activity.ui().dp(20), activity.ui().dp(18), activity.ui().dp(16), activity.ui().dp(16));
 
-        TextView title = activity.text("导出规则包", 18, activity.COLOR_TEXT_PRIMARY);
+        TextView title = activity.ui().text("导出规则包", 18, activity.ui().COLOR_TEXT_PRIMARY);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.bottomMargin = activity.dp(8);
+        titleParams.bottomMargin = activity.ui().dp(8);
         root.addView(title, titleParams);
 
-        TextView message = activity.text(
+        TextView message = activity.ui().text(
                 "清除示例文字后，导入者可查看字段路径和顺序。取消勾选会将通知中的示例值写入文件，可能包含私人信息。",
-                14, activity.COLOR_TEXT_SECONDARY);
+                14, activity.ui().COLOR_TEXT_SECONDARY);
         message.setLineSpacing(0f, 1.15f);
         LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
-        messageParams.bottomMargin = activity.dp(12);
+        messageParams.bottomMargin = activity.ui().dp(12);
         root.addView(message, messageParams);
 
         CheckBox clearValues = new CheckBox(activity);
         clearValues.setText("清除示例文字（脱敏）");
         clearValues.setTextSize(14);
-        clearValues.setTextColor(activity.COLOR_TEXT_PRIMARY);
+        clearValues.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
         clearValues.setChecked(true);
         LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(-1, -2);
-        checkParams.bottomMargin = activity.dp(12);
+        checkParams.bottomMargin = activity.ui().dp(12);
         root.addView(clearValues, checkParams);
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        Button cancel = activity.actionButton("取消", Color.TRANSPARENT, activity.COLOR_TEXT_SECONDARY);
+        Button cancel = activity.ui().actionButton("取消", Color.TRANSPARENT, activity.ui().COLOR_TEXT_SECONDARY);
         cancel.setOnClickListener(view -> dialog.dismiss());
-        actions.addView(cancel, new LinearLayout.LayoutParams(-2, activity.dp(40)));
-        Button confirm = activity.actionButton("继续", activity.COLOR_PRIMARY, Color.WHITE);
-        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(-2, activity.dp(40));
-        confirmParams.leftMargin = activity.dp(8);
+        actions.addView(cancel, new LinearLayout.LayoutParams(-2, activity.ui().dp(40)));
+        Button confirm = activity.ui().actionButton("继续", activity.ui().COLOR_PRIMARY, Color.WHITE);
+        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(-2, activity.ui().dp(40));
+        confirmParams.leftMargin = activity.ui().dp(8);
         actions.addView(confirm, confirmParams);
         root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
 
@@ -283,7 +283,7 @@ final class IslandRulePackUi {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-            window.setLayout(Math.max(1, Math.min(activity.dp(560), metrics.widthPixels - activity.dp(24))),
+            window.setLayout(Math.max(1, Math.min(activity.ui().dp(560), metrics.widthPixels - activity.ui().dp(24))),
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
     }

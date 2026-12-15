@@ -128,6 +128,7 @@ public final class FocusRestoreSettings {
     public static final boolean DEFAULT_MEDIA_BRIEF_DISPLAY = false;
     public static final boolean DEFAULT_INTERCEPT_ELEMENT_ANIMATION = true;
     public static final int DEFAULT_MARQUEE_DELAY_MS = 200;
+    static final int MAX_MARQUEE_DELAY_MS = 5000;
     public static final boolean DEFAULT_COMPAT_RETRY = false;
     public static final boolean DEFAULT_MARQUEE_BOUNCE = true;
     public static final boolean DEFAULT_MARQUEE_UPDATE_OPTIMIZATION = true;
@@ -251,10 +252,9 @@ public final class FocusRestoreSettings {
     private FocusRestoreSettings(Editor editor) {
         this.hookMode = normalizeHookMode(editor.hookMode);
         this.limitWidth = editor.limitWidth;
-        this.widthDp = clamp(editor.widthDp, MIN_WIDTH_DP, MAX_WIDTH_DP);
-        this.marqueeDelayMs = clamp(editor.marqueeDelayMs, 0, 5000);
-        this.widthLandscapeDp = clamp(editor.widthLandscapeDp, MIN_WIDTH_DP,
-                MAX_LANDSCAPE_WIDTH_DP);
+        this.widthDp = normalizePortraitWidthDp(editor.widthDp);
+        this.marqueeDelayMs = normalizeMarqueeDelayMs(editor.marqueeDelayMs);
+        this.widthLandscapeDp = normalizeLandscapeWidthDp(editor.widthLandscapeDp);
         this.specialBannerNormalBackground = editor.specialBannerNormalBackground;
         this.advancedMaterialEnabled = editor.advancedMaterialEnabled;
         this.mediaFocusEnabled = editor.mediaFocusEnabled;
@@ -305,16 +305,15 @@ public final class FocusRestoreSettings {
         this.focusSwipeEnabled = editor.focusSwipeEnabled;
         this.adaptiveFocusWidth = editor.adaptiveFocusWidth;
         this.customTouchWidth = editor.customTouchWidth;
-        this.touchWidthDp = clamp(editor.touchWidthDp, MIN_WIDTH_DP, MAX_WIDTH_DP);
-        this.touchWidthLandscapeDp = clamp(editor.touchWidthLandscapeDp, MIN_WIDTH_DP,
-                MAX_LANDSCAPE_WIDTH_DP);
+        this.touchWidthDp = normalizePortraitWidthDp(editor.touchWidthDp);
+        this.touchWidthLandscapeDp = normalizeLandscapeWidthDp(editor.touchWidthLandscapeDp);
         this.islandTextMode = normalizeIslandTextMode(editor.islandTextMode);
         this.focusMaxDisplaySeconds = normalizeMaxDisplaySeconds(editor.focusMaxDisplaySeconds);
         this.showExpiredFocusIcon = editor.showExpiredFocusIcon;
         this.showDesktopIcon = editor.showDesktopIcon;
         this.useLegacyLogo = editor.useLegacyLogo;
-        this.islandGeneralSeparator = valueOrDefault(editor.islandGeneralSeparator);
-        this.islandSideSeparator = valueOrDefault(editor.islandSideSeparator);
+        this.islandGeneralSeparator = normalizeIslandSeparator(editor.islandGeneralSeparator);
+        this.islandSideSeparator = normalizeIslandSeparator(editor.islandSideSeparator);
         this.islandForcePackages = immutablePackages(editor.islandForcePackages);
         this.focusTimeoutExemptPackages = immutablePackages(editor.focusTimeoutExemptPackages);
     }
@@ -574,8 +573,7 @@ public final class FocusRestoreSettings {
     }
 
     static boolean hasHookSettings(SharedPreferences preferences) {
-        return new PreferenceReader(preferences).getBoolean(
-                KEY_HOOK_SETTINGS_READY, false);
+        return new PreferenceReader(preferences).ready();
     }
 
     static boolean hasUserSettings(SharedPreferences preferences) {
@@ -583,17 +581,11 @@ public final class FocusRestoreSettings {
     }
 
     static long generation(SharedPreferences preferences) {
-        return Math.max(0L, new PreferenceReader(preferences).getLong(
-                KEY_SETTINGS_GENERATION, 0L));
+        return new PreferenceReader(preferences).generation();
     }
 
-    /** Provider仍需输出历史占位列，不能把general字段误当作独立legacy值。 */
-    static String readLegacyIslandSeparator(SharedPreferences preferences) {
-        return new PreferenceReader(preferences).getString(
-                KEY_ISLAND_SEPARATOR, DEFAULT_ISLAND_SEPARATOR);
-    }
-
-    private static final class PreferenceReader {
+    /** 一次操作只读一份存储快照，设置与就绪标记、代次必须对应。 */
+    static final class PreferenceReader {
         private final Map<String, ?> values;
 
         PreferenceReader(SharedPreferences preferences) {
@@ -611,11 +603,32 @@ public final class FocusRestoreSettings {
             values = snapshot;
         }
 
-        boolean contains(String key) {
+        boolean ready() {
+            return getBoolean(KEY_HOOK_SETTINGS_READY, false);
+        }
+
+        long generation() {
+            return Math.max(0L, getLong(KEY_SETTINGS_GENERATION, 0L));
+        }
+
+        int hookMode() {
+            return normalizeHookMode(getInt(KEY_HOOK_MODE, DEFAULT_HOOK_MODE));
+        }
+
+        /** Provider 的历史列保留原值，供缺少新列的旧 Hook 读取。 */
+        String legacyIslandSeparator() {
+            return getString(KEY_ISLAND_SEPARATOR, DEFAULT_ISLAND_SEPARATOR);
+        }
+
+        FocusRestoreSettings settings() {
+            return fromPreferenceReader(this);
+        }
+
+        private boolean contains(String key) {
             return values.containsKey(key);
         }
 
-        boolean hasUserSettings() {
+        private boolean hasUserSettings() {
             for (String key : values.keySet()) {
                 if (!KEY_ISLAND_APP_CACHE.equals(key) && !KEY_HOOK_SETTINGS_READY.equals(key)
                         && !KEY_SETTINGS_GENERATION.equals(key)) return true;
@@ -623,7 +636,7 @@ public final class FocusRestoreSettings {
             return false;
         }
 
-        boolean getBoolean(String key, boolean fallback) {
+        private boolean getBoolean(String key, boolean fallback) {
             if (!contains(key)) return fallback;
             Object raw = values.get(key);
             if (raw instanceof Boolean) return (Boolean) raw;
@@ -631,12 +644,12 @@ public final class FocusRestoreSettings {
             return fallback;
         }
 
-        int getInt(String key, int fallback) {
+        private int getInt(String key, int fallback) {
             Integer value = getInteger(key);
             return value == null ? fallback : value;
         }
 
-        Integer getInteger(String key) {
+        private Integer getInteger(String key) {
             if (!contains(key)) return null;
             Object raw = values.get(key);
             if (raw instanceof Integer) return (Integer) raw;
@@ -644,7 +657,7 @@ public final class FocusRestoreSettings {
             return null;
         }
 
-        long getLong(String key, long fallback) {
+        private long getLong(String key, long fallback) {
             if (!contains(key)) return fallback;
             Object raw = values.get(key);
             if (raw instanceof Long) return (Long) raw;
@@ -652,7 +665,7 @@ public final class FocusRestoreSettings {
             return fallback;
         }
 
-        String getString(String key, String fallback) {
+        private String getString(String key, String fallback) {
             if (!contains(key)) return fallback;
             Object raw = values.get(key);
             if (raw instanceof String) return (String) raw;
@@ -660,7 +673,7 @@ public final class FocusRestoreSettings {
             return fallback;
         }
 
-        Set<String> getStringSet(String key, Set<String> fallback) {
+        private Set<String> getStringSet(String key, Set<String> fallback) {
             if (!contains(key)) return fallback;
             Object raw = values.get(key);
             if (!(raw instanceof Set)) {
@@ -679,7 +692,7 @@ public final class FocusRestoreSettings {
             return copy;
         }
 
-        float readLongPressSeconds() {
+        private float readLongPressSeconds() {
             Object raw = values.get(KEY_LONG_PRESS_SECONDS);
             if (raw instanceof Number) {
                 return normalizeLongPressSeconds(((Number) raw).floatValue());
@@ -700,7 +713,7 @@ public final class FocusRestoreSettings {
             return DEFAULT_LONG_PRESS_SECONDS;
         }
 
-        float readMaxDisplaySeconds() {
+        private float readMaxDisplaySeconds() {
             Object raw = values.get(KEY_FOCUS_MAX_DISPLAY_SECONDS);
             if (raw instanceof Number) {
                 return normalizeMaxDisplaySeconds(((Number) raw).floatValue());
@@ -743,8 +756,11 @@ public final class FocusRestoreSettings {
     }
 
     public static FocusRestoreSettings fromPreferences(SharedPreferences preferences) {
-        PreferenceReader values = new PreferenceReader(preferences);
-        String legacy = values.getString(KEY_ISLAND_SEPARATOR, DEFAULT_ISLAND_SEPARATOR);
+        return new PreferenceReader(preferences).settings();
+    }
+
+    private static FocusRestoreSettings fromPreferenceReader(PreferenceReader values) {
+        String legacy = values.legacyIslandSeparator();
         Integer storedWidthDp = values.getInteger(KEY_WIDTH_DP);
         int widthDp = storedWidthDp == null ? DEFAULT_WIDTH_DP : storedWidthDp;
         int landscapeFallback = storedWidthDp == null
@@ -767,7 +783,7 @@ public final class FocusRestoreSettings {
                 : FocusIconPriority.migrate(values.getInt(KEY_FOCUS_ICON_PRIORITY, legacyPriority),
                         previouslyEnabled);
         return edit()
-                .hookMode(values.getInt(KEY_HOOK_MODE, DEFAULT_HOOK_MODE))
+                .hookMode(values.hookMode())
                 .limitWidth(values.getBoolean(KEY_LIMIT_WIDTH, DEFAULT_LIMIT_WIDTH))
                 .widthDp(widthDp)
                 .widthLandscapeDp(values.getInt(KEY_WIDTH_LANDSCAPE_DP, landscapeFallback))
@@ -1135,7 +1151,7 @@ public final class FocusRestoreSettings {
         return InputLimits.sanitizePackages(packages);
     }
 
-    private static String valueOrDefault(String value) {
+    static String normalizeIslandSeparator(String value) {
         return InputLimits.limitSeparator(
                 value == null ? DEFAULT_ISLAND_SEPARATOR : value);
     }
@@ -1146,6 +1162,18 @@ public final class FocusRestoreSettings {
 
     static int normalizeHookMode(int value) {
         return value == HOOK_MODE_OS4 ? HOOK_MODE_OS4 : HOOK_MODE_OS3;
+    }
+
+    static int normalizePortraitWidthDp(int value) {
+        return clamp(value, MIN_WIDTH_DP, MAX_WIDTH_DP);
+    }
+
+    static int normalizeLandscapeWidthDp(int value) {
+        return clamp(value, MIN_WIDTH_DP, MAX_LANDSCAPE_WIDTH_DP);
+    }
+
+    static int normalizeMarqueeDelayMs(int value) {
+        return clamp(value, 0, MAX_MARQUEE_DELAY_MS);
     }
 
     private static int clamp(int value, int min, int max) {

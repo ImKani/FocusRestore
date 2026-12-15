@@ -78,20 +78,20 @@ final class IslandRuleFieldsUi {
 
         // 预览采用独立的视觉卡片，示例正文和状态提示不再与字段清单混在一起。
         LinearLayout previewCard = ui.column();
-        previewCard.setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12));
-        previewCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 16));
+        previewCard.setPadding(activity.ui().dp(14), activity.ui().dp(12), activity.ui().dp(14), activity.ui().dp(12));
+        previewCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 16));
         TextView previewLabel = ui.secondary("实时正文预览", 12);
         previewLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         previewCard.addView(previewLabel, ui.spaced(5));
         preview = ui.primary("", 16);
-        preview.setLineSpacing(activity.dp(4), 1f);
+        preview.setLineSpacing(activity.ui().dp(4), 1f);
         preview.setGravity(Gravity.CENTER_VERTICAL);
-        preview.setMinHeight(activity.dp(44));
+        preview.setMinHeight(activity.ui().dp(44));
         preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         previewCard.addView(preview, ui.spaced(4));
         validation = ui.secondary("", 12);
-        validation.setPadding(activity.dp(9), activity.dp(7), activity.dp(9), activity.dp(7));
-        validation.setBackground(activity.roundedBg(Color.argb(20, 220, 90, 70), 9));
+        validation.setPadding(activity.ui().dp(9), activity.ui().dp(7), activity.ui().dp(9), activity.ui().dp(7));
+        validation.setBackground(activity.ui().roundedBg(Color.argb(20, 220, 90, 70), 9));
         validation.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         previewCard.addView(validation, ui.spaced(0));
         validation.setVisibility(View.GONE);
@@ -99,8 +99,8 @@ final class IslandRuleFieldsUi {
 
         // 正文排序区单独成卡，顶部集中显示数量和操作说明。
         LinearLayout selectedCard = ui.column();
-        selectedCard.setPadding(activity.dp(12), activity.dp(11), activity.dp(12), activity.dp(10));
-        selectedCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
+        selectedCard.setPadding(activity.ui().dp(12), activity.ui().dp(11), activity.ui().dp(12), activity.ui().dp(10));
+        selectedCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
         LinearLayout selectedHeader = new LinearLayout(activity);
         selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView selectedTitle = ui.heading("正文顺序", 15);
@@ -108,13 +108,13 @@ final class IslandRuleFieldsUi {
         count = ui.secondary("", 12);
         count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         count.setGravity(Gravity.CENTER);
-        count.setPadding(activity.dp(9), activity.dp(5), activity.dp(9), activity.dp(5));
-        count.setBackground(activity.roundedBg(activity.COLOR_SURFACE_HIGH, 10));
+        count.setPadding(activity.ui().dp(9), activity.ui().dp(5), activity.ui().dp(9), activity.ui().dp(5));
+        count.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 10));
         selectedHeader.addView(count, new LinearLayout.LayoutParams(-2, -2));
         selectedCard.addView(selectedHeader, ui.spaced(4));
         selectedCard.addView(ui.secondary("长按字段拖动排序；勾选多个字段后，可整体移动。", 12), ui.spaced(8));
         selected = ui.column();
-        selected.setPadding(0, activity.dp(2), 0, activity.dp(2));
+        selected.setPadding(0, activity.ui().dp(2), 0, activity.ui().dp(2));
         selectedCard.addView(selected, ui.spaced(7));
         delete = ui.danger(R.drawable.ic_rule_delete, "移除选中", () -> change(draft::deleteChecked));
         undo = ui.tonal("撤销", () -> change(draft::undo));
@@ -138,12 +138,12 @@ final class IslandRuleFieldsUi {
             List<IslandRulePaths.Entry> paths = groups.get(group);
             if (paths == null || paths.isEmpty()) continue;
             LinearLayout groupCard = ui.column();
-            groupCard.setPadding(activity.dp(11), activity.dp(9), activity.dp(11), activity.dp(9));
-            groupCard.setBackground(activity.roundedBg(activity.COLOR_SURFACE, 14));
+            groupCard.setPadding(activity.ui().dp(11), activity.ui().dp(9), activity.ui().dp(11), activity.ui().dp(9));
+            groupCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
             TextView groupTitle = ui.heading(group.label, 12);
-            groupTitle.setTextColor(activity.COLOR_TEXT_SECONDARY);
+            groupTitle.setTextColor(activity.ui().COLOR_TEXT_SECONDARY);
             groupCard.addView(groupTitle, ui.spaced(7));
-            SettingsFlowLayout chips = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
+            SettingsFlowLayout chips = new SettingsFlowLayout(activity, activity.ui().dp(8), activity.ui().dp(6));
             groupCard.addView(chips, ui.spaced(0));
             for (IslandRulePaths.Entry path : paths) {
                 CheckBox chip = ui.fieldChip(example(path), path);
@@ -189,28 +189,28 @@ final class IslandRuleFieldsUi {
     }
 
     private void addActions(LinearLayout content, SettingsActivity activity, Button... buttons) {
-        SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.dp(8), activity.dp(6));
+        SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.ui().dp(8), activity.ui().dp(6));
         for (Button button : buttons) actions.addView(button);
         content.addView(actions, ui.spaced(10));
     }
 
     private void styleChoice(CheckBox chip, SettingsActivity activity, boolean checked, boolean enabled) {
-        int surface = checked ? activity.COLOR_PRIMARY_LIGHT : activity.COLOR_SURFACE_HIGH;
-        GradientDrawable shape = (GradientDrawable) activity.roundedBg(surface, 12);
+        int surface = checked ? activity.ui().COLOR_PRIMARY_LIGHT : activity.ui().COLOR_SURFACE_HIGH;
+        GradientDrawable shape = (GradientDrawable) activity.ui().roundedBg(surface, 12);
         chip.setButtonDrawable(null);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setMinHeight(activity.dp(40));
-        chip.setPaddingRelative(activity.dp(12), 0, activity.dp(12), 0);
+        chip.setMinHeight(activity.ui().dp(40));
+        chip.setPaddingRelative(activity.ui().dp(12), 0, activity.ui().dp(12), 0);
         chip.setTextSize(14);
         chip.setTextColor(enabled
-                ? activity.COLOR_TEXT_PRIMARY
-                : activity.COLOR_TEXT_SECONDARY);
+                ? activity.ui().COLOR_TEXT_PRIMARY
+                : activity.ui().COLOR_TEXT_SECONDARY);
         chip.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
         chip.setMaxLines(1);
         chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
         chip.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(0x26000000 | (activity.COLOR_PRIMARY & 0x00FFFFFF)),
-                shape, activity.roundedBg(Color.WHITE, 12)));
+                ColorStateList.valueOf(0x26000000 | (activity.ui().COLOR_PRIMARY & 0x00FFFFFF)),
+                shape, activity.ui().roundedBg(Color.WHITE, 12)));
         chip.setAlpha(enabled ? 1f : 0.55f);
     }
 

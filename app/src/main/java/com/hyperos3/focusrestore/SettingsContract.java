@@ -9,6 +9,8 @@ package com.hyperos3.focusrestore;
 
 /** Named Provider fields, grouped by function; indices only address the current encoded row. */
 final class SettingsContract {
+    static final String EXTRA_SAVED_GENERATION = "saved_generation";
+
     // 模式与 ROM 兼容。
     static final int HOOK_MODE = 0;
     static final int COMPAT_RETRY = 1;

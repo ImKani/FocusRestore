@@ -51,6 +51,16 @@ public class IslandRuleManagerListTest {
         assertEquals(9, a.entry.priority);
     }
 
+    @Test public void scrollAnchorFollowsRuleIdAndClampsWhenFilteredOut() throws Exception {
+        List<IslandRuleManagerUi.Row> rows = rows();
+        String firstId = rows.get(0).entry.id;
+        assertEquals(2, IslandRuleManagerUi.scrollAnchor(
+                IslandRuleManagerUi.visibleRows(rows, "", ALL, SAVED), firstId, 0));
+        assertEquals(1, IslandRuleManagerUi.scrollAnchor(
+                IslandRuleManagerUi.visibleRows(rows, "", ENABLED, SAVED), firstId, 4));
+        assertEquals(0, IslandRuleManagerUi.scrollAnchor(Collections.emptyList(), firstId, 4));
+    }
+
     private List<IslandRuleManagerUi.Row> rows() throws Exception {
         IslandRuleRepository repository = new IslandRuleRepository(folder.newFolder().toPath(), ignored -> {});
         String fixture = new String(Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json")),

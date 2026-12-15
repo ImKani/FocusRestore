@@ -3,10 +3,21 @@
  */
 package com.hyperos3.focusrestore;
 
+import java.util.function.BooleanSupplier;
+
 /** Android 适配层提供独立观察到的 UID/用户/签名证据。缺失证据即拒绝。 */
 final class IslandRuleAccess {
     static final String SYSTEM_UI = "com.android.systemui";
     static final String PLATFORM = "android";
+
+    static boolean confirmedNonProfileUser(BooleanSupplier isProfile) {
+        try {
+            return !isProfile.getAsBoolean();
+        } catch (RuntimeException | LinkageError unavailable) {
+            // 较旧系统可能缺少 UserManager.isProfile，无法确认用户类型时拒绝访问。
+            return false;
+        }
+    }
 
     static boolean allows(int callerUid, int systemUiUid, boolean sameUser, boolean foregroundUnlocked,
             String verifiedCallingPackage, String[] uidPackages, boolean platformSigned) {

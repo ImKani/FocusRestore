@@ -15,6 +15,7 @@ import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -80,13 +81,59 @@ public class FocusRestoreSettingsResilienceTest {
         assertTrue(FocusRestoreSettings.hasHookSettings(preferences));
         assertEquals(42L, FocusRestoreSettings.generation(preferences));
         assertEquals("legacy-value",
-                FocusRestoreSettings.readLegacyIslandSeparator(preferences));
+                new FocusRestoreSettings.PreferenceReader(preferences).legacyIslandSeparator());
 
         values.put(FocusRestoreSettings.KEY_SETTINGS_GENERATION, -1L);
         assertEquals(0L, FocusRestoreSettings.generation(preferences));
         values.put(FocusRestoreSettings.KEY_ISLAND_SEPARATOR, 17);
         assertEquals(FocusRestoreSettings.DEFAULT_ISLAND_SEPARATOR,
-                FocusRestoreSettings.readLegacyIslandSeparator(preferences));
+                new FocusRestoreSettings.PreferenceReader(preferences).legacyIslandSeparator());
+    }
+
+    @Test
+    public void aSaveBetweenReadsCannotMixStoredModeRowAndGeneration() {
+        Map<String, Object> first = new HashMap<>();
+        first.put(FocusRestoreSettings.KEY_HOOK_SETTINGS_READY, true);
+        first.put(FocusRestoreSettings.KEY_SETTINGS_GENERATION, 12L);
+        first.put(FocusRestoreSettings.KEY_HOOK_MODE, 3);
+        first.put(FocusRestoreSettings.KEY_WIDTH_DP, 240);
+        first.put(FocusRestoreSettings.KEY_ISLAND_SEPARATOR, "旧一");
+        first.put(FocusRestoreSettings.KEY_ISLAND_GENERAL_SEPARATOR, "新一");
+        Map<String, Object> second = new HashMap<>(first);
+        second.put(FocusRestoreSettings.KEY_SETTINGS_GENERATION, 13L);
+        second.put(FocusRestoreSettings.KEY_HOOK_MODE, 4);
+        second.put(FocusRestoreSettings.KEY_WIDTH_DP, 310);
+        second.put(FocusRestoreSettings.KEY_ISLAND_SEPARATOR, "旧二");
+        second.put(FocusRestoreSettings.KEY_ISLAND_GENERAL_SEPARATOR, "新二");
+
+        AtomicInteger reads = new AtomicInteger();
+        SharedPreferences preferences = (SharedPreferences) Proxy.newProxyInstance(
+                SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
+                (proxy, method, args) -> {
+                    if ("getAll".equals(method.getName())) {
+                        return new HashMap<>(reads.getAndIncrement() == 0 ? first : second);
+                    }
+                    throw new AssertionError(method.getName());
+                });
+
+        FocusRestoreSettings.PreferenceReader snapshot = new FocusRestoreSettings.PreferenceReader(preferences);
+        assertTrue(snapshot.ready());
+        Object[] row = SettingsContract.toRow(snapshot.settings(), snapshot.legacyIslandSeparator());
+        HookSettings received = HookSettings.fromCursor(SettingsContractTest.namedCursor(SettingsContract.COLUMNS, row));
+        assertEquals(12L, snapshot.generation());
+        assertEquals(3, snapshot.hookMode());
+        assertEquals(3, received.hookMode);
+        assertEquals(240, received.widthDp);
+        assertEquals("新一", received.generalSeparator);
+        assertEquals("旧一", received.sideSeparator);
+        assertEquals("旧一", row[SettingsContract.LEGACY_ISLAND_SEPARATOR]);
+        assertEquals(1, reads.get());
+
+        FocusRestoreSettings.PreferenceReader next = new FocusRestoreSettings.PreferenceReader(preferences);
+        assertEquals(13L, next.generation());
+        assertEquals(4, next.hookMode());
+        assertEquals(310, next.settings().widthDp);
+        assertEquals("旧二", next.legacyIslandSeparator());
     }
 
     @Test

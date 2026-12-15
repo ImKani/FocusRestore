@@ -101,10 +101,8 @@ final class HookSettings {
                          boolean interceptElementAnimation) {
         this.hookMode = FocusRestoreSettings.normalizeHookMode(hookMode);
         this.limitWidth = limitWidth;
-        this.widthDp = clamp(widthDp, FocusRestoreSettings.MIN_WIDTH_DP,
-                FocusRestoreSettings.MAX_WIDTH_DP);
-        this.widthLandscapeDp = clamp(widthLandscapeDp, FocusRestoreSettings.MIN_WIDTH_DP,
-                FocusRestoreSettings.MAX_LANDSCAPE_WIDTH_DP);
+        this.widthDp = FocusRestoreSettings.normalizePortraitWidthDp(widthDp);
+        this.widthLandscapeDp = FocusRestoreSettings.normalizeLandscapeWidthDp(widthLandscapeDp);
         this.specialBannerNormalBackground = specialBannerNormalBackground;
         this.advancedMaterialEnabled = advancedMaterialEnabled;
         this.mediaFocusEnabled = mediaFocusEnabled;
@@ -112,7 +110,7 @@ final class HookSettings {
         this.mediaFocusCastDirect = mediaFocusCastDirect;
         // 二选一：直接展开流转界面时不再走媒体横幅。
         this.mediaFocusNativeBanner = mediaFocusNativeBanner && !mediaFocusCastDirect;
-        this.marqueeDelayMs = clamp(marqueeDelayMs, 0, 5000);
+        this.marqueeDelayMs = FocusRestoreSettings.normalizeMarqueeDelayMs(marqueeDelayMs);
         this.compatRetry = compatRetry;
         this.marqueeBounce = marqueeBounce;
         this.marqueeUpdateOptimization = marqueeUpdateOptimization;
@@ -146,18 +144,14 @@ final class HookSettings {
         this.focusSwipeEnabled = focusSwipeEnabled;
         this.adaptiveFocusWidth = adaptiveFocusWidth;
         this.customTouchWidth = customTouchWidth;
-        this.touchWidthDp = clamp(touchWidthDp, FocusRestoreSettings.MIN_WIDTH_DP,
-                FocusRestoreSettings.MAX_WIDTH_DP);
-        this.touchWidthLandscapeDp = clamp(touchWidthLandscapeDp, FocusRestoreSettings.MIN_WIDTH_DP,
-                FocusRestoreSettings.MAX_LANDSCAPE_WIDTH_DP);
+        this.touchWidthDp = FocusRestoreSettings.normalizePortraitWidthDp(touchWidthDp);
+        this.touchWidthLandscapeDp = FocusRestoreSettings.normalizeLandscapeWidthDp(touchWidthLandscapeDp);
         this.islandTextMode = FocusRestoreSettings.normalizeIslandTextMode(islandTextMode);
         this.focusMaxDisplaySeconds =
                 FocusRestoreSettings.normalizeMaxDisplaySeconds(focusMaxDisplaySeconds);
         this.showExpiredFocusIcon = showExpiredFocusIcon;
-        this.generalSeparator = InputLimits.limitSeparator(generalSeparator == null
-                ? FocusRestoreSettings.DEFAULT_ISLAND_SEPARATOR : generalSeparator);
-        this.sideSeparator = InputLimits.limitSeparator(sideSeparator == null
-                ? FocusRestoreSettings.DEFAULT_ISLAND_SEPARATOR : sideSeparator);
+        this.generalSeparator = FocusRestoreSettings.normalizeIslandSeparator(generalSeparator);
+        this.sideSeparator = FocusRestoreSettings.normalizeIslandSeparator(sideSeparator);
         this.islandForcePackages = immutablePackages(forcePackages);
         this.focusTimeoutExemptPackages = immutablePackages(timeoutExemptPackages);
         this.hideTimeNormal = hideTimeNormal;
@@ -421,12 +415,14 @@ final class HookSettings {
     }
 
     private static int readDivider(Cursor cursor, boolean start) {
-        String current = start ? "focus_divider_start_offset_dp" : "focus_divider_end_offset_dp";
-        int index = cursor.getColumnIndex(current);
-        if (index >= 0 && !cursor.isNull(index)) {
+        int current = start ? SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP
+                : SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP;
+        int index = valueColumn(cursor, current);
+        if (index >= 0) {
             return FocusRestoreSettings.normalizeFocusDividerSpacingDp(cursor.getInt(index));
         }
-        String legacy = start ? "focus_divider_start_dp" : "focus_divider_end_dp";
+        String legacy = start ? FocusRestoreSettings.KEY_FOCUS_DIVIDER_START_DP
+                : FocusRestoreSettings.KEY_FOCUS_DIVIDER_END_DP;
         index = cursor.getColumnIndex(legacy);
         if (index >= 0 && !cursor.isNull(index)) {
             return FocusRestoreSettings.migrateLegacyDividerSpacing(cursor.getInt(index));
@@ -487,7 +483,4 @@ final class HookSettings {
         return value.length() == 0 ? "<empty>" : value;
     }
 
-    private static int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
 }
