@@ -366,21 +366,15 @@ public class SettingsActivityStateTest {
     }
 
     @Test
-    public void searchBindingsMatchTheExistingIndexCoverage() throws Exception {
+    public void searchBindingsMatchEveryIndexedSetting() throws Exception {
         String index = readSources("SettingsSearchIndex");
         Set<String> indexed = keys(Pattern.compile("(?:add\\(entries, |new Entry\\()\"([^\"]+)\""), index);
         assertTrue(indexed.size() > 50);
-        // 第 07 轮的关于页已有这两个索引项，定位失败时仍使用原分组提示。
-        Set<String> previouslyUnbound = new LinkedHashSet<>();
-        previouslyUnbound.add("showDesktopIcon");
-        previouslyUnbound.add("legacyLogo");
         Matcher binding = Pattern.compile("navigation\\.searchTarget\\(\"([^\"]+)\"")
                 .matcher(readSources(EDIT_OWNERS) + readSources("SettingsBackupUi"));
         Set<String> bound = new LinkedHashSet<>();
         while (binding.find()) assertTrue("重复绑定搜索目标 " + binding.group(1), bound.add(binding.group(1)));
-        assertTrue(indexed.containsAll(bound));
-        indexed.removeAll(bound);
-        assertEquals(previouslyUnbound, indexed);
+        assertEquals(indexed, bound);
     }
 
     @Test

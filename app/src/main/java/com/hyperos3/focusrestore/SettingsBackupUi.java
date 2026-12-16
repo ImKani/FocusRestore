@@ -566,7 +566,6 @@ final class SettingsBackupUi {
     }
 
     void buildPanel(LinearLayout root) {
-        root.addView(ui.sectionHeader("配置文件"), ui.matchWrap(ui.dp(8)));
         LinearLayout backupPanel = ui.panel();
         backupPanel.addView(ui.text("导出用户设置和可移植规则为 ZIP（含规则示例文本）。导入 ZIP 会整库替换，规则无需逐条选择。",
                 14, ui.COLOR_TEXT_SECONDARY), ui.matchWrap(ui.dp(8)));
@@ -585,7 +584,7 @@ final class SettingsBackupUi {
             finishBackup(importing ? "导入已取消，当前设置未修改。" : "导出已取消，文件可能不完整。", true);
         });
         backupPanel.addView(cancelBackupButton, ui.matchWrap(0));
-        root.addView(backupPanel, ui.matchWrap(ui.dp(12)));
+        navigation.addCollapsibleSection(root, SettingsSearchIndex.BACKUP_SECTION, backupPanel);
         updateBackupControls();
         navigation.searchTarget("export", exportSettingsButton);
         navigation.searchTarget("import", importSettingsButton);

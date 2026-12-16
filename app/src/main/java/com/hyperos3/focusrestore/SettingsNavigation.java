@@ -12,7 +12,6 @@ import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -178,16 +177,9 @@ final class SettingsNavigation {
         bar.setPadding(ui.dp(16), ui.dp(8), ui.dp(12), ui.dp(8));
         bar.setBackgroundColor(ui.COLOR_SURFACE);
         if (Build.VERSION.SDK_INT >= 21) bar.setElevation(ui.dp(2));
-        ImageView icon = new ImageView(activity);
-        Drawable appIcon = activity.getApplicationInfo().loadIcon(activity.getPackageManager());
-        icon.setImageDrawable(appIcon);
-        icon.setElevation(0);
-        bar.addView(icon, new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)));
         TextView brand = ui.text("FocusRestore", 19, ui.COLOR_TEXT_PRIMARY);
         brand.setTypeface(brand.getTypeface(), Typeface.BOLD);
-        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        brandParams.leftMargin = ui.dp(10);
-        bar.addView(brand, brandParams);
+        bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageButton search = new ImageButton(activity);
         search.setImageDrawable(new SettingsSearchIconDrawable(ui.COLOR_TEXT_PRIMARY,
                 activity.getResources().getDisplayMetrics().density));

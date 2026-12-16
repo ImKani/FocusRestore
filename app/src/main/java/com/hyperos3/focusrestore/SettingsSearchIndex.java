@@ -15,6 +15,9 @@ import java.util.Locale;
 
 /** 搜索仅描述设置入口；不读取应用名单、通知正文或任何设置值。 */
 final class SettingsSearchIndex {
+    static final String DESKTOP_ICON_SECTION = "桌面图标";
+    static final String BACKUP_SECTION = "备份和恢复";
+
     static final class Entry {
         final String id;
         final String title;
@@ -104,10 +107,10 @@ final class SettingsSearchIndex {
         add(entries, "delay", "滚动启动延迟", 1, "滚动与兼容", "文字 跑马灯 等待 秒");
         add(entries, "retry", "兼容重试模式（OS3）", 1, "滚动与兼容", "滚动刷新异常 HyperOS3");
         add(entries, "elementAnimation", "拦截应用退出/点击时的元素动画（OS3）", 1, "滚动与兼容", "OS3 HyperOS3 转场 图标残留");
-        add(entries, "export", "导出配置压缩包", 2, "配置文件", "备份 保存 ZIP JSON 规则");
-        add(entries, "import", "导入配置压缩包", 2, "配置文件", "备份 恢复 ZIP 规则");
-        add(entries, "showDesktopIcon", "显示桌面图标", 2, "桌面图标", "启动器 launcher 桌面入口 隐藏");
-        add(entries, "legacyLogo", "使用旧版 Logo", 2, "桌面图标", "旧图标 旧版图标 徽标");
+        add(entries, "export", "导出配置压缩包", 2, BACKUP_SECTION, "配置文件 保存 ZIP JSON 规则");
+        add(entries, "import", "导入配置压缩包", 2, BACKUP_SECTION, "配置文件 ZIP 规则");
+        add(entries, "showDesktopIcon", "显示桌面图标", 2, DESKTOP_ICON_SECTION, "启动器 launcher 桌面入口 隐藏");
+        add(entries, "legacyLogo", "使用旧版 Logo", 2, DESKTOP_ICON_SECTION, "旧图标 旧版图标 徽标");
         entries.add(new Entry("debugProperty", "覆盖 feature.island.debug", 1, "内部兼容开关", "Debug 超级岛 属性", true));
         entries.add(new Entry("debugFeature", "禁用 FEATURE_DYNAMIC_ISLAND", 1, "内部兼容开关", "Debug 超级岛 特性缓存", true));
         ENTRIES = Collections.unmodifiableList(entries);

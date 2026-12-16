@@ -66,7 +66,7 @@ public final class SettingsActivity extends Activity {
         backup = new SettingsBackupUi(this, ui, navigation, persistence, modal, captureInputs,
                 this::pendingSettings, releasePage, this::applySettingsSnapshot,
                 advanced::conversionEnabled, isDestroyed, isResumed, authorizeRuleRevision);
-        about = new SettingsAboutPage(ui, backup, editChanged);
+        about = new SettingsAboutPage(ui, navigation, backup, editChanged);
         setContentView(navigation.createContent());
         FocusRestoreSettings settings = loadSettings();
         if (savedInstanceState != null) {

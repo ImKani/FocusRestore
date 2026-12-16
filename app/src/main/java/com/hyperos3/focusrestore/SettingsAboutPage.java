@@ -17,13 +17,15 @@ import android.widget.TextView;
 /** 关于页及桌面入口设置。 */
 final class SettingsAboutPage {
     private final SettingsUi ui;
+    private final SettingsNavigation navigation;
     private final SettingsBackupUi backup;
     private final Runnable changed;
     private boolean pendingShowDesktopIcon;
     private boolean pendingUseLegacyLogo;
 
-    SettingsAboutPage(SettingsUi ui, SettingsBackupUi backup, Runnable changed) {
+    SettingsAboutPage(SettingsUi ui, SettingsNavigation navigation, SettingsBackupUi backup, Runnable changed) {
         this.ui = ui;
+        this.navigation = navigation;
         this.backup = backup;
         this.changed = changed;
     }
@@ -66,7 +68,6 @@ final class SettingsAboutPage {
         aboutPanel.addView(ui.text("当前版本：v" + BuildConfig.VERSION_NAME, 14, ui.COLOR_TEXT_SECONDARY), ui.matchWrap(0));
         root.addView(aboutPanel, ui.matchWrap(ui.dp(12)));
 
-        root.addView(ui.sectionHeader("桌面图标"), ui.matchWrap(ui.dp(8)));
         LinearLayout launcherPanel = ui.panel();
         showDesktopIconSwitch = ui.createSwitch("显示桌面图标");
         showDesktopIconSwitch.setChecked(pendingShowDesktopIcon);
@@ -85,13 +86,15 @@ final class SettingsAboutPage {
         });
         launcherPanel.addView(useLegacyLogoSwitch, ui.matchWrap(ui.dp(4)));
         ui.addSettingSummary(launcherPanel, "仅影响桌面图标；关闭时使用当前 Logo。需先开启桌面图标。");
-        root.addView(launcherPanel, ui.matchWrap(ui.dp(12)));
+        navigation.addCollapsibleSection(root, SettingsSearchIndex.DESKTOP_ICON_SECTION, launcherPanel);
+        navigation.searchTarget("showDesktopIcon", showDesktopIconSwitch);
+        navigation.searchTarget("legacyLogo", useLegacyLogoSwitch);
 
         backup.buildPanel(root);
 
         root.addView(ui.sectionHeader("链接"), ui.matchWrap(ui.dp(8)));
         LinearLayout links = ui.panel();
-        Button github = ui.actionButton("打开 GitHub", ui.COLOR_PRIMARY, Color.WHITE);
+        Button github = ui.actionButton("GitHub 项目页", ui.COLOR_PRIMARY, Color.WHITE);
         github.setOnClickListener(v -> ui.openExternalLink("https://github.com/ImKani/FocusRestore"));
         links.addView(github, ui.matchWrap(ui.dp(8)));
         Button coolapk = ui.actionButton("酷安主页", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);

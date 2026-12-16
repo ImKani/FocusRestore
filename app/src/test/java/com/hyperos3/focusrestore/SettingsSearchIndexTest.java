@@ -57,6 +57,14 @@ public class SettingsSearchIndexTest {
                 SettingsSearchIndex.search("", true).size());
     }
 
+    @Test public void aboutSearchUsesTheCollapsibleSectionsAndKeepsTheOldBackupKeyword() {
+        SettingsSearchIndex.Entry backup = SettingsSearchIndex.search("配置文件 导出", false).get(0);
+        assertEquals("export", backup.id);
+        assertEquals("关于 · 备份和恢复", backup.location());
+        assertEquals("关于 · 桌面图标",
+                SettingsSearchIndex.search("旧版 Logo", false).get(0).location());
+    }
+
     @Test public void emptySearchIsCompleteStableAndHasUniqueNavigationIds() {
         List<SettingsSearchIndex.Entry> all = SettingsSearchIndex.search(null, true);
         assertTrue(all.size() >= 48);
