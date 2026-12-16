@@ -402,9 +402,11 @@ final class MediaFocusCoordinator {
                             Object loadedData = param.args == null || param.args.length < 3
                                     ? null : param.args[2];
                             if (TextUtils.isEmpty(key) || loadedData == null) return;
+                            Object notificationController = fieldOrNull(param.thisObject, "this$0");
                             // 仅捕获 ROM 的 MediaData 供媒体横幅渲染；显示触发仍完全由
                             // 通知栏媒体 NotificationEntry 的添加/更新/移除生命周期决定。
-                            MediaNotificationBannerSource.attachMediaData(key, loadedData);
+                            MediaNotificationBannerSource.attachMediaData(
+                                    key, loadedData, notificationController);
                             FocusBannerController bannerControllerRef = currentBanner.get();
                             if (bannerControllerRef != null) {
                                 bannerControllerRef.refreshMediaContent(key);
@@ -413,9 +415,9 @@ final class MediaFocusCoordinator {
                             // 仍在集合中，所以焦点必须跟随这一状态主动隐藏。
                             String lastDismissPkg = null;
                             try {
-                                Object controller = fieldOrNull(param.thisObject, "this$0");
                                 Object dismissOwner = mode.getAsInt() == FocusRestoreSettings.HOOK_MODE_OS4
-                                        ? fieldOrNull(controller, "mediaDismissRepository") : controller;
+                                        ? fieldOrNull(notificationController, "mediaDismissRepository")
+                                        : notificationController;
                                 lastDismissPkg = stringValue(fieldOrNull(dismissOwner, "lastDismissPkg"));
                             } catch (Throwable ignored) {
                                 lastDismissPkg = null;

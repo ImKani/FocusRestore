@@ -10,14 +10,17 @@ package com.hyperos3.focusrestore;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
+import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
@@ -41,10 +44,12 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 /**
  * Independently renders the media notification banner.
@@ -65,9 +70,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class MediaNotificationBannerSource implements FocusBannerSource {
     private static final int MAX_ACTIONS = 5;
+    private static final String NOTIFICATION_ACTION_CLASS =
+            "com.android.systemui.media.controls.shared.model.MediaNotificationAction";
+    private static final AtomicBoolean nativeActionBindingFailureLogged = new AtomicBoolean();
 
-    /** key -> SystemUI MediaData, published by the SystemUI media pipeline hook. */
-    private static final ConcurrentHashMap<String, WeakReference<Object>> mediaDataByKey =
+    /** 媒体数据和通知栏控制器都由 SystemUI 持有，模块只记录弱引用。 */
+    private static final ConcurrentHashMap<String, MediaDataCapture> mediaDataByKey =
             new ConcurrentHashMap<>();
 
     private final View root;
@@ -81,7 +89,6 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     private TextView currentTime;
     private TextView totalTime;
     private LinearLayout actionRow;
-    private final List<ImageButton> actionButtons = new ArrayList<>();
     private TextView titleView;
     private TextView artistView;
     private ImageView artView;
@@ -110,7 +117,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
     private static final long PROGRESS_TICK_MS = 500L;
     /** Button icon box for the standard transport actions (previous / play-pause / next). */
-    private static final int ACTION_ICON_BOX_DP = 22;
+    private static final int ACTION_ICON_BOX_DP = 34;
     /**
      * Fraction of the icon box used by app-provided action icons. MIUI's own transport icons are
      * 40dp and carry their own padding, while app icons are compact full-bleed glyphs (24dp in the
@@ -149,14 +156,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     /** The latest ROM MediaData captured for one key, or null when none is available. */
     static Object mediaDataFor(String key) {
         if (TextUtils.isEmpty(key)) return null;
-        WeakReference<Object> reference = mediaDataByKey.get(key);
+        MediaDataCapture reference = mediaDataByKey.get(key);
         return reference == null ? null : reference.get();
     }
 
-    /** Publishes the ROM MediaData object for one media notification key. */
-    static void attachMediaData(String key, Object mediaData) {
+    /** 关联同一个通知栏监听器提供的数据和原生动作入口。 */
+    static void attachMediaData(String key, Object mediaData, Object notificationController) {
         if (TextUtils.isEmpty(key) || mediaData == null) return;
-        mediaDataByKey.put(key, new WeakReference<>(mediaData));
+        mediaDataByKey.put(key, new MediaDataCapture(mediaData, notificationController));
     }
 
     /** Drops the ROM MediaData object for one media notification key. */
@@ -167,10 +174,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
     /** The media session click intent for one key, used when the notification row cannot click. */
     static PendingIntent clickIntentFor(String key) {
-        if (TextUtils.isEmpty(key)) return null;
-        WeakReference<Object> reference = mediaDataByKey.get(key);
-        Object mediaData = reference == null ? null : reference.get();
-        Object intent = field(mediaData, "clickIntent");
+        Object intent = field(mediaDataFor(key), "clickIntent");
         return intent instanceof PendingIntent ? (PendingIntent) intent : null;
     }
 
@@ -179,9 +183,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         Notification notification = sbn.getNotification();
         boolean remoteViews = notification != null && (notification.headsUpContentView != null
                 || notification.bigContentView != null || notification.contentView != null);
-        if (remoteViews) return true;
-        WeakReference<Object> reference = mediaDataByKey.get(sbn.getKey());
-        return reference != null && reference.get() != null;
+        return remoteViews || mediaDataFor(sbn.getKey()) != null;
     }
 
     static FocusBannerSource create(Context systemUiContext, StatusBarNotification sbn)
@@ -215,20 +217,12 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         return new MediaNotificationBannerSource(host, packageContext, sbn, null, width, source);
     }
 
-    /**
-     * Builds the banner from the ROM MediaData when the notification carries no RemoteViews.
-     * Mirrors the shade media notification layout {@code miui_media_session.xml} and its
-     * {@code miui_media_session_normal} ConstraintSet with the ROM's real resource values:
-     * blurred artwork backdrop, 52.5dp artwork with a 24dp app badge, 18sp bold title,
-     * 12sp bold artist, up to five 60x50dp action buttons, a 38dp seek bar and 12sp time labels.
-     * The transport Runnables are the same objects the native media controls run.
-     */
+    /** 无 RemoteViews 时用 ROM MediaData 驱动模块横幅。背景和进度条由模块管理。 */
     private static FocusBannerSource createFromMediaData(Context systemUiContext,
                                                          StatusBarNotification sbn)
             throws Exception {
-        Object mediaData = null;
-        WeakReference<Object> reference = mediaDataByKey.get(sbn.getKey());
-        if (reference != null) mediaData = reference.get();
+        MediaDataCapture capture = mediaDataByKey.get(sbn.getKey());
+        Object mediaData = capture == null ? null : capture.get();
         if (mediaData == null) throw new IllegalStateException("media session data unavailable");
 
         Context packageContext = packageContextFor(systemUiContext, sbn);
@@ -400,81 +394,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             topRow.addView(seamlessIcon, iconParams);
         }
 
-        // Action row: the native media header binds its buttons in slot order
-        // custom0 / previous / play-pause / next / custom1 (MediaButton.getActionById).
         Object semantic = field(mediaData, "semanticActions");
         List<?> actions = (List<?>) field(mediaData, "actions");
         List<?> compact = (List<?>) field(mediaData, "actionsToShowInCompact");
-        List<Object> ordered = semanticActionList(mediaData);
-        String firstActionClass = null;
-        boolean firstHasIcon = false;
-        boolean firstHasRunnable = false;
-        if (!ordered.isEmpty() && ordered.get(0) != null) {
-            Object first = ordered.get(0);
-            firstActionClass = first.getClass().getName();
-            firstHasIcon = field(first, "icon") != null;
-            firstHasRunnable = field(first, "action") != null;
-        }
-        LinearLayout actionRowRef = null;
-        List<ImageButton> actionButtonsRef = null;
-        if (!ordered.isEmpty()) {
-            LinearLayout actionRow = new LinearLayout(packageContext);
-            actionRow.setOrientation(LinearLayout.HORIZONTAL);
-            actionRow.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(packageContext, 50));
-            rowParams.topMargin = dp(packageContext, 15);
-            column.addView(actionRow, rowParams);
-            int count = 0;
-            int actionWidth = dp(packageContext, 60);
-            int paddingHorizontal = dp(packageContext, 10);
-            int paddingVertical = dp(packageContext, 5);
-            List<ImageButton> buttons = new ArrayList<>();
-            for (Object action : ordered) {
-                if (action == null || count >= MAX_ACTIONS) continue;
-                Drawable icon = (Drawable) field(action, "icon");
-                final Runnable runnable = (Runnable) field(action, "action");
-                if (runnable == null) continue;
-                if (count > 0) {
-                    // spread_inside: equal flexible gap between fixed-width buttons.
-                    View spacer = new View(packageContext);
-                    actionRow.addView(spacer, new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-                }
-                ImageButton button = new ImageButton(packageContext);
-                int boxPx = dp(packageContext, ACTION_ICON_BOX_DP);
-                boolean appProvided = isAppProvidedIcon(icon, packageContext);
-                Drawable normalized = normalizeIcon(icon, boxPx, appProvided);
-                button.setImageDrawable(normalized);
-                android.util.Log.i("HyperOS3FocusRestore",
-                        "media action icon index=" + count
-                                + " appProvided=" + appProvided
-                                + " intrinsic=" + (icon == null ? "null"
-                                        : icon.getIntrinsicWidth() + "x" + icon.getIntrinsicHeight())
-                                + " normalized=" + (normalized == null ? "null"
-                                        : normalized.getIntrinsicWidth() + "x"
-                                                + normalized.getIntrinsicHeight())
-                                + " boxPx=" + boxPx);
-                button.setBackgroundColor(Color.TRANSPARENT);
-                button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                button.setPadding(paddingHorizontal, paddingVertical,
-                        paddingHorizontal, paddingVertical);
-                button.setContentDescription((CharSequence) field(action, "contentDescription"));
-                button.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        try { runnable.run(); }
-                        catch (Throwable throwable) { /* native transport runnable failure */ }
-                    }
-                });
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        actionWidth, ViewGroup.LayoutParams.MATCH_PARENT);
-                actionRow.addView(button, params);
-                buttons.add(button);
-                count++;
-            }
-            actionRowRef = actionRow;
-            actionButtonsRef = buttons;
-        }
+        LinearLayout actionRow = createActionRow(packageContext, primary);
+        LinearLayout.LayoutParams actionRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(packageContext, 48));
+        actionRowParams.topMargin = dp(packageContext, 12);
+        column.addView(actionRow, actionRowParams);
 
         // Progress row: current time + seek bar + total time, like the native media header.
         int timeColor = systemColor(systemUiContext,
@@ -536,13 +463,15 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         final MediaController mediaController = controller;
 
         int width = NativeFocusAppearance.mediaWidth(systemUiContext);
+        Object[] initialActions = actionSlots(mediaData, capture::bindNotificationActions);
+        int actionCount = 0;
+        for (Object action : initialActions) {
+            if (field(action, "icon") instanceof Drawable) actionCount++;
+        }
         String diagnostics = ";actions=" + (actions == null ? -1 : actions.size())
                 + ";compact=" + (compact == null ? -1 : compact.size())
                 + ";semantic=" + (semantic == null ? "none" : "present")
-                + ";ordered=" + ordered.size()
-                + ";firstClass=" + (firstActionClass == null ? "none" : firstActionClass)
-                + ";firstIcon=" + firstHasIcon
-                + ";firstRunnable=" + firstHasRunnable
+                + ";boundIcons=" + actionCount
                 + ";token=" + (controller != null);
         try {
             android.util.Log.i("HyperOS3FocusRestore",
@@ -557,8 +486,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         source.totalTime = total;
         source.mediaController = mediaController;
         source.handler = new Handler(Looper.getMainLooper());
-        if (actionRowRef != null) source.actionRow = actionRowRef;
-        if (actionButtonsRef != null) source.actionButtons.addAll(actionButtonsRef);
+        source.actionRow = actionRow;
+        source.bindActionRow(initialActions);
         source.titleView = songView;
         source.artistView = artistView;
         source.artView = art;
@@ -666,8 +595,74 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         }
     }
 
-    private static void addAction(List<Object> target, Object action) {
-        if (action != null) target.add(action);
+    private static LinearLayout createActionRow(Context context, int foreground) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        // 通知栏在左右两侧固定上一首和下一首，跟文字的排版方向无关。
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        row.setGravity(Gravity.CENTER);
+        int padding = dp(context, 4);
+        for (int slot = 0; slot < MAX_ACTIONS; slot++) {
+            ImageButton button = new ImageButton(context);
+            // 横幅在窄屏上均分可用宽度，避免固定宽按钮越过面板边缘。
+            RippleDrawable press = new RippleDrawable(
+                    ColorStateList.valueOf((foreground & 0x00FFFFFF) | 0x26000000),
+                    null, new ColorDrawable(Color.WHITE));
+            press.setRadius(dp(context, 20));
+            button.setBackground(press);
+            button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            button.setPadding(padding, 0, padding, 0);
+            button.setEnabled(false);
+            button.setVisibility(View.INVISIBLE);
+            button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(button, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        }
+        return row;
+    }
+
+    private void bindActionRow(Object[] actions) {
+        if (actionRow == null) return; // 应用自带 RemoteViews 的动作由应用管理。
+        int boxPx = dp(context, ACTION_ICON_BOX_DP);
+        boolean hasIcon = false;
+        for (int slot = 0; slot < actions.length; slot++) {
+            ImageButton button = (ImageButton) actionRow.getChildAt(slot);
+            Object action = actions[slot];
+            // ROM 的 MediaAction 为不可变值，重复刷新同一对象时保留当前 Drawable 与触摸状态。
+            if (button.getTag() != action) {
+                Object iconValue = field(action, "icon");
+                Drawable icon = iconValue instanceof Drawable ? (Drawable) iconValue : null;
+                Object callback = field(action, "action");
+                Runnable runnable = icon != null && callback instanceof Runnable
+                        ? (Runnable) callback : null;
+                Object description = field(action, "contentDescription");
+                button.setTag(action);
+                button.setImageDrawable(normalizeIcon(icon, boxPx,
+                        isAppProvidedIcon(icon, context)));
+                button.setContentDescription(icon != null && description instanceof CharSequence
+                        ? (CharSequence) description : null);
+                button.setOnClickListener(runnable == null ? null
+                        : view -> runTransportAction(runnable));
+                button.setClickable(runnable != null);
+                button.setEnabled(runnable != null);
+                button.setImportantForAccessibility(runnable != null
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                        : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                button.setVisibility(icon != null ? View.VISIBLE : View.INVISIBLE);
+            }
+            hasIcon |= button.getVisibility() == View.VISIBLE;
+        }
+        actionRow.setVisibility(hasIcon ? View.VISIBLE : View.GONE);
+    }
+
+    private void runTransportAction(Runnable action) {
+        if (closed) return;
+        try {
+            action.run();
+        } catch (Throwable error) {
+            if (BuildConfig.DEBUG) android.util.Log.w("HyperOS3FocusRestore",
+                    "DIAG media transport action failed", error);
+        }
     }
 
     /**
@@ -736,27 +731,77 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     }
 
     /**
-     * The media action buttons in the ROM's native slot order (custom0 / previous / play-pause /
-     * next / custom1) from MediaData.semanticActions.
+     * 通知栏把五个动作绑定到固定槽位。缺项保留位置，媒体更新时不会把播放挪到别的按钮上。
+     * 来源：Xiaomi HyperOS 3 16.03.251211.r、OS4 17.03.260226.r 的 SystemUI，
+     * MiuiMediaActionButtonUtils.getActionById/setSemanticButton 与 miui_media_session_normal。
      */
-    static List<Object> semanticActionList(Object mediaData) {
-        List<Object> ordered = new ArrayList<>();
-        if (mediaData == null) return ordered;
+    static Object[] actionSlots(Object mediaData, UnaryOperator<List<?>> bindNotificationActions) {
         Object semantic = field(mediaData, "semanticActions");
         if (semantic != null) {
-            addAction(ordered, field(semantic, "custom0"));
-            addAction(ordered, field(semantic, "prevOrCustom"));
-            addAction(ordered, field(semantic, "playOrPause"));
-            addAction(ordered, field(semantic, "nextOrCustom"));
-            addAction(ordered, field(semantic, "custom1"));
+            return new Object[]{field(semantic, "custom0"), field(semantic, "prevOrCustom"),
+                    field(semantic, "playOrPause"), field(semantic, "nextOrCustom"),
+                    field(semantic, "custom1")};
         }
-        if (ordered.isEmpty()) {
-            List<?> actions = (List<?>) field(mediaData, "actions");
-            List<?> compact = (List<?>) field(mediaData, "actionsToShowInCompact");
-            List<?> chosen = actions != null && !actions.isEmpty() ? actions : compact;
-            if (chosen != null) for (Object action : chosen) addAction(ordered, action);
+        Object[] slots = new Object[MAX_ACTIONS];
+        Object value = field(mediaData, "actions");
+        if (value instanceof List<?>) {
+            List<?> actions = (List<?>) value;
+            if (!actions.isEmpty()) {
+                actions = bindNotificationActions.apply(actions);
+                for (int slot = 0; slot < slots.length && slot < actions.size(); slot++) {
+                    slots[slot] = actions.get(slot);
+                }
+            }
         }
-        return ordered;
+        // actionsToShowInCompact 是位置索引，展开横幅直接使用完整动作列表。
+        return slots;
+    }
+
+    private static final class MediaDataCapture extends WeakReference<Object> {
+        private final WeakReference<Object> notificationController;
+
+        MediaDataCapture(Object mediaData, Object notificationController) {
+            super(mediaData);
+            this.notificationController = new WeakReference<>(notificationController);
+        }
+
+        List<?> bindNotificationActions(List<?> actions) {
+            Object first = null;
+            for (Object action : actions) {
+                if (action != null) {
+                    first = action;
+                    break;
+                }
+            }
+            if (first == null || !NOTIFICATION_ACTION_CLASS.equals(first.getClass().getName())) {
+                return actions;
+            }
+            // 小米 OS3 16.03.251211.r／OS4 17.03.260226.r 的 bindMediaData 通过该方法
+            // 包装通知动作。复用同一个 ActivityStarter，保留原生锁屏验证与启动判断。
+            Object controller = field(notificationController.get(), "mediaViewController");
+            Object starter = field(controller, "activityStarter");
+            try {
+                if (starter != null) {
+                    Class<?> factory = FocusReflection.findClass(first.getClass().getClassLoader(),
+                            "com.android.systemui.media.controls.domain.pipeline.MediaActionsKt");
+                    Object result = FocusReflection.callStaticMethod(factory,
+                            "getNotificationActions", actions, starter);
+                    if (result instanceof List<?>) return (List<?>) result;
+                }
+                logNativeActionBindingFailure(starter == null ? "activity starter unavailable"
+                        : "unexpected action list", null);
+            } catch (Throwable error) {
+                logNativeActionBindingFailure("conversion failed", error);
+            }
+            return Collections.emptyList();
+        }
+    }
+
+    private static void logNativeActionBindingFailure(String detail, Throwable error) {
+        if (BuildConfig.DEBUG && nativeActionBindingFailureLogged.compareAndSet(false, true)) {
+            android.util.Log.w("HyperOS3FocusRestore",
+                    "DIAG media notification action " + detail + "; omit controls", error);
+        }
     }
 
     /**
@@ -764,10 +809,9 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
      * Replaces the previous rebuild-based flow so ongoing gestures are not cancelled.
      */
     void refreshContent() {
-        if (closed) return;
-        Object latest = null;
-        WeakReference<Object> reference = mediaDataByKey.get(sbn.getKey());
-        if (reference != null) latest = reference.get();
+        if (closed || actionRow == null) return;
+        MediaDataCapture capture = mediaDataByKey.get(sbn.getKey());
+        Object latest = capture == null ? null : capture.get();
         if (latest == null) return;
 
         CharSequence song = (CharSequence) field(latest, "song");
@@ -799,26 +843,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             }
         }
 
-        List<Object> ordered = semanticActionList(latest);
-        int index = 0;
-        int boxPx = dp(context, ACTION_ICON_BOX_DP);
-        for (ImageButton button : actionButtons) {
-            Object action = index < ordered.size() ? ordered.get(index) : null;
-            if (action != null) {
-                Drawable icon = (Drawable) field(action, "icon");
-                final Runnable runnable = (Runnable) field(action, "action");
-                button.setImageDrawable(normalizeIcon(icon, boxPx,
-                        isAppProvidedIcon(icon, context)));
-                button.setContentDescription((CharSequence) field(action, "contentDescription"));
-                button.setOnClickListener(runnable == null ? null : new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        try { runnable.run(); }
-                        catch (Throwable throwable) { /* native transport runnable failure */ }
-                    }
-                });
-            }
-            index++;
-        }
+        bindActionRow(actionSlots(latest, capture::bindNotificationActions));
         Object token = field(latest, "token");
         if (token instanceof android.media.session.MediaSession.Token && mediaController == null) {
             try {
@@ -1107,6 +1132,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         if (loadingThumb != null) loadingThumb.stop();
         handler = null;
         mediaController = null;
+        if (actionRow != null) {
+            for (int slot = 0; slot < actionRow.getChildCount(); slot++) {
+                View button = actionRow.getChildAt(slot);
+                button.setOnClickListener(null);
+                button.setTag(null);
+            }
+            actionRow = null;
+        }
         if (root instanceof ViewGroup) ((ViewGroup) root).removeAllViews();
     }
 }
