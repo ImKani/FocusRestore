@@ -10,6 +10,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -27,6 +29,7 @@ import android.widget.CompoundButton;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -47,7 +50,7 @@ final class IslandRuleEditorUi {
         final Dialog dialog = new Dialog(activity) {
             @Override public void onBackPressed() {
                 if (busy) return;
-                if (decision.getVisibility() == View.VISIBLE) closeDecision();
+                if (decisionScroll.getVisibility() == View.VISIBLE) closeDecision();
                 else if (backAction != null) backAction.run();
                 else super.onBackPressed();
             }
@@ -55,6 +58,7 @@ final class IslandRuleEditorUi {
         final LinearLayout body = column();
         private final LinearLayout footer = new LinearLayout(activity);
         private final LinearLayout decision = column();
+        private final ScrollView decisionScroll = new ScrollView(activity);
         private Runnable backAction;
         private Runnable releaseAction;
         private boolean busy;
@@ -76,8 +80,10 @@ final class IslandRuleEditorUi {
             notice.setVisibility(View.GONE);
             root.addView(notice, spaced(8));
             root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
-            root.addView(decision, new LinearLayout.LayoutParams(-1, 0, 1f));
-            decision.setVisibility(View.GONE);
+            decisionScroll.setSaveEnabled(false);
+            decisionScroll.addView(decision);
+            root.addView(decisionScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+            decisionScroll.setVisibility(View.GONE);
             footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             footer.setPadding(0, dp(10), 0, 0);
             root.addView(footer);
@@ -135,15 +141,16 @@ final class IslandRuleEditorUi {
                 closeDecision();
                 accept.run();
             }), spaced(0));
-            decision.setVisibility(View.VISIBLE);
+            decisionScroll.setVisibility(View.VISIBLE);
+            decisionScroll.scrollTo(0, 0);
             decision.announceForAccessibility(message);
         }
 
         private void closeDecision() {
-            if (decision.getVisibility() != View.VISIBLE) return;
+            if (decisionScroll.getVisibility() != View.VISIBLE) return;
             scrub(decision);
             decision.removeAllViews();
-            decision.setVisibility(View.GONE);
+            decisionScroll.setVisibility(View.GONE);
             body.setVisibility(View.VISIBLE);
             footer.setVisibility(View.VISIBLE);
         }
@@ -157,7 +164,7 @@ final class IslandRuleEditorUi {
                 body.setVisibility(View.GONE);
                 footer.setVisibility(View.GONE);
                 decision.addView(secondary("正在保存更改…", 14));
-                decision.setVisibility(View.VISIBLE);
+                decisionScroll.setVisibility(View.VISIBLE);
             }
         }
 
@@ -230,6 +237,92 @@ final class IslandRuleEditorUi {
         return title;
     }
 
+    void styleCardList(ListView list) {
+        list.setSaveEnabled(false);
+        list.setCacheColorHint(Color.TRANSPARENT);
+        list.setClipToPadding(false);
+        list.setPadding(0, dp(3), 0, dp(8));
+        list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        list.setDividerHeight(dp(9));
+        list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+    }
+
+    LinearLayout previewCard() {
+        LinearLayout card = column();
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 16));
+        TextView title = heading("实时正文预览", 12);
+        title.setTextColor(activity.ui().COLOR_TEXT_SECONDARY);
+        card.addView(title, spaced(5));
+        return card;
+    }
+
+    TextView previewBody() {
+        TextView preview = primary("", 16);
+        preview.setLineSpacing(dp(4), 1f);
+        preview.setGravity(Gravity.CENTER_VERTICAL);
+        preview.setMinHeight(dp(44));
+        preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return preview;
+    }
+
+    LinearLayout orderCard(TextView count, String instructions) {
+        LinearLayout card = column();
+        card.setPadding(dp(12), dp(11), dp(12), dp(10));
+        card.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(heading("正文顺序", 15), new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(count, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(header, spaced(4));
+        card.addView(secondary(instructions, 12), spaced(8));
+        return card;
+    }
+
+    TextView orderCount() {
+        TextView count = secondary("", 12);
+        count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        count.setGravity(Gravity.CENTER);
+        count.setPadding(dp(9), dp(5), dp(9), dp(5));
+        count.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 10));
+        return count;
+    }
+
+    SettingsFlowLayout fieldGroup(LinearLayout content, FieldGroup group) {
+        LinearLayout card = column();
+        card.setPadding(dp(11), dp(9), dp(11), dp(9));
+        card.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
+        TextView title = heading(group.label, 12);
+        title.setTextColor(activity.ui().COLOR_TEXT_SECONDARY);
+        card.addView(title, spaced(7));
+        SettingsFlowLayout chips = new SettingsFlowLayout(activity, dp(8), dp(6));
+        card.addView(chips, spaced(0));
+        content.addView(card, spaced(8));
+        return chips;
+    }
+
+    enum FieldGroup {
+        BASIC("基础信息"), PROGRESS("步骤与进度"), ISLAND("岛内容"), OTHER("其他文本");
+        final String label;
+
+        FieldGroup(String label) { this.label = label; }
+
+        static FieldGroup of(IslandRulePaths.Entry path) {
+            switch (path.templateGroup) {
+                case "baseInfo":
+                case "fallback":
+                case "legacy": return BASIC;
+                case "stepInfo":
+                case "progressInfo":
+                case "multiProgressInfo": return PROGRESS;
+                case "param_island":
+                    return path.path.contains("/progressTextInfo/") || path.path.endsWith("/progress")
+                            ? PROGRESS : ISLAND;
+                default: return OTHER;
+            }
+        }
+    }
+
     private TextView label(String label, int size, int color) {
         TextView text = activity.ui().text(label, size, color);
         text.setSaveEnabled(false);
@@ -237,9 +330,12 @@ final class IslandRuleEditorUi {
     }
 
     Button button(String title, boolean primary, Runnable click) {
-        int background = primary ? activity.ui().COLOR_PRIMARY : activity.ui().COLOR_SURFACE;
-        int foreground = primary ? Color.WHITE : activity.ui().COLOR_PRIMARY;
-        Button button = activity.ui().actionButton(title, background, foreground);
+        SettingsUi theme = activity.ui();
+        int background = primary ? theme.COLOR_PRIMARY : theme.COLOR_SURFACE;
+        int secondary = theme.nightMode ? theme.COLOR_TEXT_PRIMARY : theme.COLOR_PRIMARY;
+        int foreground = primary ? Color.WHITE : secondary;
+        Button button = theme.actionButton(title, background, foreground);
+        button.setBackground(ripple(theme.roundedBg(background, 12), 12, foreground));
         int horizontal = dp(12);
         button.setPadding(horizontal, dp(6), horizontal, dp(6));
         button.setSaveEnabled(false);
@@ -255,6 +351,11 @@ final class IslandRuleEditorUi {
     private static final float ACTION_TEXT_SIZE = 12.5f;
 
     static int dangerColor() { return Color.rgb(214, 84, 74); }
+
+    RippleDrawable ripple(Drawable content, int radius, int color) {
+        return new RippleDrawable(ColorStateList.valueOf(0x26000000 | (color & 0x00FFFFFF)),
+                content, activity.ui().roundedBg(Color.WHITE, radius));
+    }
 
     Button tonal(String label, Runnable click) {
         return tone(0, label, activity.ui().COLOR_SURFACE_HIGH, activity.ui().COLOR_TEXT_PRIMARY, click);
@@ -347,13 +448,6 @@ final class IslandRuleEditorUi {
         return view;
     }
 
-    CheckBox choice(String example, IslandRulePaths.Entry path) {
-        CheckBox choice = new CheckBox(activity);
-        styleChoice(choice);
-        choice.setText(field(example, path.path));
-        return choice;
-    }
-
     CheckBox batchFieldCheck(String field) {
         CheckBox choice = new CheckBox(activity);
         styleChoice(choice);
@@ -379,7 +473,8 @@ final class IslandRuleEditorUi {
         chip.setTextColor(new ColorStateList(new int[][] {new int[] {-android.R.attr.state_enabled}, new int[0]},
                 new int[] {activity.ui().COLOR_TEXT_SECONDARY, activity.ui().COLOR_TEXT_PRIMARY}));
         chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        chip.setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
+        chip.setMinHeight(dp(40));
+        chip.setPaddingRelative(dp(12), dp(5), dp(12), dp(5));
         chip.setTextSize(14);
         chip.setMaxLines(2);
         chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -442,10 +537,28 @@ final class IslandRuleEditorUi {
 
     RadioButton radio(String title, String paths) {
         RadioButton option = new RadioButton(activity);
-        styleChoice(option);
+        styleOption(option);
         option.setId(View.generateViewId());
         option.setText(paths == null ? title : field(title, paths));
         return option;
+    }
+
+    private void styleOption(CompoundButton option) {
+        styleChoice(option);
+        SettingsUi theme = activity.ui();
+        option.setTextSize(14);
+        option.setLineSpacing(dp(2), 1f);
+        option.setPaddingRelative(dp(10), dp(8), dp(12), dp(8));
+        option.setTextColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}},
+                new int[] {theme.COLOR_TEXT_SECONDARY, theme.COLOR_TEXT_PRIMARY}));
+        option.setButtonTintList(new ColorStateList(new int[][] {
+                {-android.R.attr.state_enabled}, {android.R.attr.state_checked}, {}},
+                new int[] {theme.COLOR_DIVIDER, theme.nightMode ? theme.COLOR_TEXT_PRIMARY : theme.COLOR_PRIMARY,
+                        theme.COLOR_TEXT_SECONDARY}));
+        StateListDrawable surface = new StateListDrawable();
+        surface.addState(new int[] {android.R.attr.state_checked}, theme.roundedBg(theme.COLOR_PRIMARY_LIGHT, 12));
+        surface.addState(new int[0], theme.roundedBg(theme.COLOR_SURFACE_HIGH, 12));
+        option.setBackground(ripple(surface, 12, theme.COLOR_TEXT_PRIMARY));
     }
 
     private void styleChoice(CompoundButton choice) {

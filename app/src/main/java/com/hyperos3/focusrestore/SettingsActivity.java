@@ -32,6 +32,7 @@ public final class SettingsActivity extends Activity {
     private IslandRulePackUi rulePackUi;
     private IslandCaptureUi islandCaptureUi;
     private boolean resumed;
+    private boolean savedCaptureEnabled;
     private SettingsBackupUi backup;
 
     @Override
@@ -69,6 +70,7 @@ public final class SettingsActivity extends Activity {
         about = new SettingsAboutPage(ui, navigation, backup, editChanged);
         setContentView(navigation.createContent());
         FocusRestoreSettings settings = loadSettings();
+        savedCaptureEnabled = settings.islandCaptureEnabled;
         if (savedInstanceState != null) {
             restorePendingState(savedInstanceState, settings);
             backup.restoreState(savedInstanceState);
@@ -236,16 +238,21 @@ public final class SettingsActivity extends Activity {
             boolean credentialSaved, boolean hookSaved, boolean skipped) {
         boolean success = credentialSaved && hookSaved;
         if (destroyed) return;
+        boolean captureChanged = success && savedCaptureEnabled != snapshot.islandCaptureEnabled;
         // 仅跟随双存储已保存的模式，恢复或手动切换失败时仍按原保存值提示。
-        if (success) home.onModePersisted(snapshot.hookMode);
+        if (success) {
+            home.onModePersisted(snapshot.hookMode);
+            savedCaptureEnabled = snapshot.islandCaptureEnabled;
+        }
         if (backup.onSettingsWritten(generation, snapshot, credentialSaved, hookSaved, skipped)) return;
         if (!persistence.isLatestWrite(generation)) return;
         if (!skipped) {
             if (success) {
                 boolean launcherSynced = DesktopIconController.sync(this,
                         snapshot.showDesktopIcon, snapshot.useLegacyLogo);
-                ui.showFeedback(launcherSynced ? "设置已保存，请重启系统界面生效"
-                        : "设置已保存，但桌面图标更新失败；请重新打开设置页重试");
+                if (!launcherSynced) ui.showFeedback("设置已保存，但桌面图标更新失败；请重新打开设置页重试");
+                else ui.showFeedback(captureChanged ? "常驻捕获设置已保存"
+                        : "设置已保存，请重启系统界面生效");
             } else {
                 ui.showFeedback("设置保存失败，请检查存储状态后重试");
             }

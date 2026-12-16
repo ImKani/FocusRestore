@@ -77,7 +77,7 @@ final class SettingsSearchIndex {
         add(entries, "rules", "自定义规则", 1, "自定义规则", "规则管理 编辑规则 规则迁移 导入规则 导出规则包 最近记录 捕获");
         add(entries, "ruleImport", "导入规则", 1, "自定义规则", "规则包 FRPK 迁移 合并");
         add(entries, "ruleExport", "导出规则包", 1, "自定义规则", "规则包 FRPK 迁移 保存");
-        add(entries, "ruleCapture", "最近记录", 1, "自定义规则", "捕获 样本 新建规则");
+        add(entries, "ruleCapture", "最近记录", 1, "自定义规则", "常驻 捕获 样本 新建规则");
         add(entries, "richText", "渲染彩色字体（<font color>）", 1, "内容解析与拼接", "颜色 富文本 HTML");
         add(entries, "generalSeparator", "普通内容连接符", 1, "内容解析与拼接", "分隔符 分隔字 符号");
         add(entries, "sideSeparator", "左右区域连接符", 1, "内容解析与拼接", "分隔符 分隔字 符号");

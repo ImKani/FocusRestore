@@ -22,6 +22,7 @@ public final class SettingsProvider extends ContentProvider {
     private static final String TAG = "HyperOS3FocusRestore";
     static final String AUTHORITY = "com.hyperos3.focusrestore.settings";
     static final Uri URI = Uri.parse("content://" + AUTHORITY + "/config");
+    static final Uri CAPTURE_CONFIGURATION_URI = URI.buildUpon().appendPath("capture").build();
     static final String[] COLUMNS = SettingsContract.COLUMNS;
     static final String KEY_MARQUEE_DELAY_MS = FocusRestoreSettings.KEY_MARQUEE_DELAY_MS;
     static final int DEFAULT_MARQUEE_DELAY_MS = FocusRestoreSettings.DEFAULT_MARQUEE_DELAY_MS;

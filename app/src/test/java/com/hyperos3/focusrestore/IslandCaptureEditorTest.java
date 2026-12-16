@@ -395,7 +395,7 @@ public class IslandCaptureEditorTest {
         final AtomicBoolean eligible = new AtomicBoolean(true);
         final AtomicLong clock = new AtomicLong();
         final AtomicReference<Object> activeConnection = new AtomicReference<>(connection);
-        final IslandCaptureRuntime runtime = new IslandCaptureRuntime(eligible::get,
+        final IslandCaptureRuntime runtime = new IslandCaptureRuntime(eligible::get, () -> true,
                 () -> new IslandCaptureRuntime.PreviewAccess(activeConnection.get(), 0), clock::get,
                 name -> PACKAGE.equals(name) ? 10045 : -1);
         final long generation;

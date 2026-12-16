@@ -16,6 +16,7 @@ import java.util.List;
 final class IslandCaptureIpc {
     static final String DESCRIPTOR = "com.hyperos3.focusrestore.capture.v1";
     static final int STATUS = IBinder.FIRST_CALL_TRANSACTION;
+    static final int STATUS_WITH_BACKGROUND = 1;
     static final int START = STATUS + 1;
     static final int END = STATUS + 2;
     static final int PREVIEW_LIST = STATUS + 3;
@@ -284,7 +285,8 @@ final class IslandCaptureIpc {
     }
 
     static IslandCaptureRuntime.Status status(IBinder bridge) throws IOException {
-        return call(bridge, STATUS, p -> { }, p -> {
+        // 旧 SystemUI 忽略 STATUS 请求体。新 SystemUI 只向明确请求的客户端追加状态。
+        return call(bridge, STATUS, p -> p.writeInt(STATUS_WITH_BACKGROUND), p -> {
             boolean ready = p.readInt() == 1;
             long epoch = p.readLong();
             long generation = p.readLong();
@@ -295,7 +297,10 @@ final class IslandCaptureIpc {
                 throw new IOException("CAPTURE_STATUS_INVALID");
             }
             if (p.dataAvail() == 0) return new IslandCaptureRuntime.Status(ready, epoch, generation, target);
-            if (p.dataAvail() != 2 * Integer.BYTES) throw new IOException("CAPTURE_STATUS_INVALID");
+            int statusBytes = p.dataAvail();
+            if (statusBytes != 2 * Integer.BYTES && statusBytes != 3 * Integer.BYTES) {
+                throw new IOException("CAPTURE_STATUS_INVALID");
+            }
             int mode = p.readInt();
             int reason = p.readInt();
             IslandCaptureRuntime.Availability[] values = IslandCaptureRuntime.Availability.values();
@@ -303,7 +308,13 @@ final class IslandCaptureIpc {
                     || (values[reason] == IslandCaptureRuntime.Availability.READY) != ready) {
                 throw new IOException("CAPTURE_STATUS_INVALID");
             }
-            return new IslandCaptureRuntime.Status(mode, values[reason], epoch, generation, target);
+            Boolean background = null;
+            if (statusBytes == 3 * Integer.BYTES) {
+                int flag = p.readInt();
+                if (flag != 0 && (flag != 1 || generation == 0)) throw new IOException("CAPTURE_STATUS_INVALID");
+                background = flag == 1;
+            }
+            return new IslandCaptureRuntime.Status(mode, values[reason], epoch, generation, target, background);
         });
     }
 

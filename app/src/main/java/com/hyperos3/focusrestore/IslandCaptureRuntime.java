@@ -20,9 +20,11 @@ final class IslandCaptureRuntime {
     static final class Grant {
         final long generation;
         final int user;
-        Grant(long generation, int user) {
+        final boolean background;
+        Grant(long generation, int user, boolean background) {
             this.generation = generation;
             this.user = user;
+            this.background = background;
         }
     }
     enum Availability {
@@ -36,17 +38,23 @@ final class IslandCaptureRuntime {
         final long epoch;
         final long generation;
         final String target;
+        // null 表示系统界面仍使用不报告常驻状态的旧协议。
+        final Boolean background;
         Status(boolean ready, long epoch, long generation, String target) {
             this(0, ready ? Availability.READY : Availability.CONNECTION_UNAVAILABLE,
                     epoch, generation, target);
         }
         Status(int mode, Availability availability, long epoch, long generation, String target) {
+            this(mode, availability, epoch, generation, target, null);
+        }
+        Status(int mode, Availability availability, long epoch, long generation, String target, Boolean background) {
             this.mode = mode;
             this.availability = availability;
             this.ready = availability == Availability.READY;
             this.epoch = epoch;
             this.generation = generation;
             this.target = target;
+            this.background = background;
         }
     }
 
@@ -76,6 +84,7 @@ final class IslandCaptureRuntime {
 
     private final IslandCaptureSession session = new IslandCaptureSession();
     private final BooleanSupplier environment;
+    private final BooleanSupplier viewingUnlocked;
     private final Supplier<PreviewAccess> previewAccess;
     private final LongSupplier elapsedMillis;
     private final ArrayDeque<IslandCapturePreview> previews = new ArrayDeque<>();
@@ -99,33 +108,58 @@ final class IslandCaptureRuntime {
         }
     }
     private volatile Grant grant;
+    private volatile boolean backgroundEnabled;
     private long generation;
 
     private final ToIntFunction<String> packageUid;
     private long retainedBytes;
 
-    IslandCaptureRuntime(BooleanSupplier environment, Supplier<PreviewAccess> previewAccess,
+    IslandCaptureRuntime(BooleanSupplier environment, BooleanSupplier viewingUnlocked, Supplier<PreviewAccess> previewAccess,
             LongSupplier elapsedMillis, ToIntFunction<String> packageUid) {
         this.environment = environment;
+        this.viewingUnlocked = viewingUnlocked;
         this.previewAccess = previewAccess;
         this.elapsedMillis = elapsedMillis;
         this.packageUid = packageUid;
     }
 
-    synchronized boolean canUse() {
+    private boolean checkEnvironment() {
         boolean ready = environment.getAsBoolean();
         if (!ready && grant != null) end();
         return ready;
     }
 
+    private boolean canView() {
+        if (!checkEnvironment()) return false;
+        if (viewingUnlocked.getAsBoolean()) return true;
+        if (grant != null) suspendViewing();
+        return false;
+    }
+
     synchronized Grant start(long expectedEpoch, int user) {
-        if (expectedEpoch != generation || grant != null || user < 0 || !canUse()) return null;
+        if (backgroundEnabled || expectedEpoch != generation || grant != null || user < 0 || !canView()) return null;
         PreviewAccess access = readPreviewAccess();
         if (access == null || access.mainUser != user || access.connection == null) return null;
-        session.setLockState(IslandCaptureSession.LockState.UNLOCKED);
+        return begin(user, access.connection, false);
+    }
+
+    synchronized void setBackgroundEnabled(boolean enabled) {
+        if (backgroundEnabled == enabled) return;
+        end();
+        backgroundEnabled = enabled;
+    }
+
+    boolean backgroundEnabled() { return backgroundEnabled; }
+
+    synchronized Grant startBackground(int user) {
+        if (!backgroundEnabled || user < 0 || !checkEnvironment()) return null;
+        return grant != null ? grant : begin(user, null, true);
+    }
+
+    private Grant begin(int user, Object connection, boolean background) {
         session.enableLiveHistory();
-        previewConnection = access.connection;
-        grant = new Grant(++generation, user);
+        previewConnection = connection;
+        grant = new Grant(++generation, user, background);
         return grant;
     }
 
@@ -138,7 +172,7 @@ final class IslandCaptureRuntime {
     }
 
     synchronized boolean end(long expected) {
-        if (grant == null || grant.generation != expected) return false;
+        if (grant == null || grant.background || grant.generation != expected) return false;
         end();
         return true;
     }
@@ -150,19 +184,18 @@ final class IslandCaptureRuntime {
             Supplier<IslandCaptureInputAdapter.Input> readScalars) {
         if (expected == null || grant != expected || !validPackage(pkg) || user != expected.user
                 || uid < 0 || key == null || key.isEmpty() || key.length() > MAX_KEY_LENGTH
-                || !previewAllowed(previewConnection, expected.generation)) return false;
+                || !captureAllowed(expected)) return false;
         try { if (packageUid.applyAsInt(pkg) != uid) return false; }
         catch (RuntimeException unavailable) { return false; }
         IslandCaptureInputAdapter.Input input = readScalars.get();
-        Object connection = previewConnection;
-        if (input == null || !previewAllowed(connection, expected.generation)) return false;
+        if (input == null || !captureAllowed(expected)) return false;
         long epoch = previewEpoch;
         // 回调闭包只携带定长摘要和枚举，不重复保留完整输入。
         String snippet = input.snippet;
         IslandCaptureInputAdapter.Uneditable reason = input.reason;
         return session.offer(pkg, user, key, IslandCaptureSession.IdentityAuthorization.CONFIRMED,
                 IslandCaptureInputAdapter.notificationSource(input),
-                record -> addPreview(expected, connection, epoch, record, reason, snippet)) == IslandCaptureSession.Submission.QUEUED;
+                record -> addPreview(expected, epoch, record, reason, snippet)) == IslandCaptureSession.Submission.QUEUED;
     }
 
     synchronized boolean offerActiveEntry(Grant expected, String pkg, int user, int uid, String key,
@@ -179,6 +212,19 @@ final class IslandCaptureRuntime {
 
     synchronized void revokePreviewAccess() {
         if (grant != null) end();
+    }
+
+    synchronized void suspendViewing() {
+        // 锁屏只撤回常驻模式的查看和保存票据；临时会话仍随锁屏结束。
+        if (grant != null && grant.background) clearPreviewTicket();
+        else end();
+    }
+
+    synchronized void disconnectPreview(Object connection) {
+        // 临时捕获随 App 会话撤销，常驻捕获只撤销旧连接的预览和保存票据。
+        if (connection == null || grant == null) return;
+        if (previewConnection == connection) end();
+        else if (previewTicket != null && previewTicket.connection == connection) clearPreviewTicket();
     }
 
     private void invalidatePreviews() {
@@ -201,19 +247,24 @@ final class IslandCaptureRuntime {
     private boolean previewAllowed(Object connection, long expected) {
         Grant active = grant;
         if (active == null || active.generation != expected || connection == null
-                || previewConnection != connection || !canUse()) return false;
+                || (!active.background && previewConnection != connection) || !canView()) return false;
         PreviewAccess access = readPreviewAccess();
         if (access == null || access.connection != connection || access.mainUser != active.user) {
-            if (grant == active && previewConnection == connection) end();
+            if (grant == active && (!active.background || (access != null && access.mainUser != active.user))) end();
             return false;
         }
-        return grant == active && previewConnection == connection;
+        return grant == active;
     }
 
-    private void addPreview(Grant expected, Object connection, long epoch, IslandCaptureRecord record,
+    private boolean captureAllowed(Grant expected) {
+        return grant == expected && (expected.background
+                ? checkEnvironment() : previewAllowed(previewConnection, expected.generation));
+    }
+
+    private void addPreview(Grant expected, long epoch, IslandCaptureRecord record,
             IslandCaptureInputAdapter.Uneditable reason, String snippet) {
         synchronized (this) {
-            if (previewEpoch != epoch || !previewAllowed(connection, expected.generation)) return;
+            if (previewEpoch != epoch || !captureAllowed(expected)) return;
         }
         IslandCapturePreview candidate;
         try { candidate = IslandCapturePreview.project(record, expected.generation, reason, snippet); }
@@ -223,7 +274,7 @@ final class IslandCaptureRuntime {
         }
         if (candidate == null) return;
         synchronized (this) {
-            if (!previewAllowed(connection, expected.generation) || previewEpoch != epoch) return;
+            if (!captureAllowed(expected) || previewEpoch != epoch) return;
             if (candidate.retainedBytes > IslandCaptureSession.MAX_BUFFER_BYTES) return;
             while (previews.size() >= IslandCapturePreview.MAX_RECORDS
                     || candidate.retainedBytes > IslandCaptureSession.MAX_BUFFER_BYTES - retainedBytes) {
@@ -329,8 +380,10 @@ final class IslandCaptureRuntime {
     }
 
     synchronized Status status() {
-        boolean ready = canUse();
-        return new Status(ready, generation, grant == null ? 0 : grant.generation, null);
+        boolean ready = canView();
+        Grant visible = ready ? grant : null;
+        return new Status(0, ready ? Availability.READY : Availability.CONNECTION_UNAVAILABLE,
+                generation, visible == null ? 0 : visible.generation, null, visible != null && visible.background);
     }
 
     boolean awaitIdle(long timeout, java.util.concurrent.TimeUnit unit) throws InterruptedException {

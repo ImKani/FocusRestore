@@ -23,6 +23,20 @@ import static org.junit.Assert.assertTrue;
 
 /** Regression coverage for malformed stored types and settings compatibility reads. */
 public class FocusRestoreSettingsResilienceTest {
+    @Test public void backgroundCaptureRequiresExplicitLocalOptIn() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences preferences = writablePreferences(values);
+        assertFalse(FocusRestoreSettings.fromPreferences(preferences).islandCaptureEnabled);
+        values.put(FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED, "true");
+        assertFalse(FocusRestoreSettings.fromPreferences(preferences).islandCaptureEnabled);
+
+        FocusRestoreSettings enabled = FocusRestoreSettings.edit().islandCaptureEnabled(true).build();
+        assertTrue(enabled.save(preferences, 1));
+        assertTrue(FocusRestoreSettings.edit(FocusRestoreSettings.fromPreferences(preferences)).build().islandCaptureEnabled);
+        assertTrue(FocusRestoreSettings.defaults().save(preferences, 2));
+        assertFalse(FocusRestoreSettings.fromPreferences(preferences).islandCaptureEnabled);
+    }
+
     @Test
     public void malformedFieldsFallBackIndividuallyAndDoNotHideValidSettings() {
         Map<String, Object> values = new HashMap<>();

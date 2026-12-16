@@ -235,6 +235,7 @@ final class SettingsBackupCodec {
         checkPackageBudget(settings.islandForcePackages, settings.focusTimeoutExemptPackages);
         for (String name : settings.islandForcePackages) validatePackageName(name, "island_force_packages");
         for (String name : settings.focusTimeoutExemptPackages) validatePackageName(name, "focus_timeout_exempt_packages");
+        // 常驻捕获是本机采集授权，不随配置备份迁移。
         Map<String, Object> groups = entries(
                 "system", entries("hook_mode", settings.hookMode),
                 "island", entries("island_compat", settings.islandCompat,

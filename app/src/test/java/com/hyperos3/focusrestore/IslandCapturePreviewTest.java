@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -27,12 +28,14 @@ public class IslandCapturePreviewTest {
     private static final class Fixture {
         final Object connection = new Object();
         final AtomicReference<Boolean> eligible = new AtomicReference<>(true);
+        final AtomicBoolean viewingUnlocked = new AtomicBoolean(true);
         final AtomicReference<IslandCaptureRuntime.PreviewAccess> access = new AtomicReference<>(
                 new IslandCaptureRuntime.PreviewAccess(connection, USER));
         final AtomicLong clock = new AtomicLong();
         final AtomicInteger proofReads = new AtomicInteger();
         int revokeAt = Integer.MAX_VALUE;
         final IslandCaptureRuntime runtime = new IslandCaptureRuntime(() -> Boolean.TRUE.equals(eligible.get()),
+                viewingUnlocked::get,
                 () -> proofReads.incrementAndGet() < revokeAt ? access.get() : null, clock::get,
                 pkg -> PKG.equals(pkg) ? UID : UID + 1);
         final long generation = start();
@@ -54,6 +57,114 @@ public class IslandCapturePreviewTest {
         IslandCapturePreview.Page page(long handle, long ticket, int offset) {
             return runtime.previewPage(connection, generation, handle, ticket, offset);
         }
+    }
+
+    @Test public void backgroundCaptureKeepsHistoryAcrossAppDeathAndRevokesOldTickets() throws Exception {
+        Fixture f = new Fixture();
+        f.runtime.setBackgroundEnabled(true);
+        f.access.set(null);
+        IslandCaptureRuntime.Grant background = f.runtime.startBackground(USER);
+        assertNotNull(background);
+        f.capture(RAW);
+        assertNull(f.runtime.previewList(f.connection, background.generation));
+
+        f.access.set(new IslandCaptureRuntime.PreviewAccess(f.connection, USER));
+        long handle = f.runtime.previewList(f.connection, background.generation).get(0).handle;
+        long oldTicket = f.runtime.openPreview(f.connection, background.generation, handle);
+        assertTrue(f.runtime.previewUsable(f.connection, background.generation, handle, oldTicket));
+        IslandRulePaths.Entry title = IslandRulePaths.find("/baseInfo/title");
+        IslandCapturePreview.Page page = f.runtime.previewPage(f.connection, background.generation, handle, oldTicket, 0);
+        IslandCaptureEditor.Candidate candidate = IslandCaptureEditor.candidate(PKG, Collections.singletonList(title),
+                1_800_000_000_000L, page.notificationType);
+        assertNotNull(candidate);
+        long saveTicket = f.runtime.issueSave(f.connection, background.generation, handle, oldTicket, 3,
+                candidate.digest, 1_800_000_000_000L, candidate.paths);
+        assertTrue(saveTicket > 0);
+
+        f.access.set(null);
+        f.runtime.disconnectPreview(f.connection);
+        f.capture(RAW);
+        assertSame(background, f.runtime.current());
+        Object reconnected = new Object();
+        f.access.set(new IslandCaptureRuntime.PreviewAccess(reconnected, USER));
+        assertFalse(f.runtime.previewUsable(f.connection, background.generation, handle, oldTicket));
+        assertFalse(f.runtime.consumeSave(f.connection, background.generation, handle, saveTicket, 3, candidate.digest));
+        assertNull(f.runtime.previewList(f.connection, background.generation));
+        assertEquals(2, f.runtime.previewList(reconnected, background.generation).size());
+        long nextTicket = f.runtime.openPreview(reconnected, background.generation, handle);
+        assertTrue(f.runtime.previewUsable(reconnected, background.generation, handle, nextTicket));
+    }
+
+    @Test public void backgroundCaptureKeepsHistoryWhileLockedButClosesPreviewAndSave() throws Exception {
+        Fixture f = new Fixture();
+        f.runtime.setBackgroundEnabled(true);
+        IslandCaptureRuntime.Grant grant = f.runtime.startBackground(USER);
+        f.capture(RAW);
+        long handle = f.runtime.previewList(f.connection, grant.generation).get(0).handle;
+        long ticket = f.runtime.openPreview(f.connection, grant.generation, handle);
+        assertTrue(f.runtime.previewUsable(f.connection, grant.generation, handle, ticket));
+        IslandCapturePreview.Page page = f.runtime.previewPage(f.connection, grant.generation, handle, ticket, 0);
+        IslandRulePaths.Entry title = IslandRulePaths.find("/baseInfo/title");
+        IslandCaptureEditor.Candidate candidate = IslandCaptureEditor.candidate(PKG, Collections.singletonList(title),
+                1_800_000_000_000L, page.notificationType);
+        assertNotNull(candidate);
+        long saveTicket = f.runtime.issueSave(f.connection, grant.generation, handle, ticket, 3, candidate.digest,
+                1_800_000_000_000L, candidate.paths);
+        assertTrue(saveTicket > 0);
+
+        f.viewingUnlocked.set(false);
+        f.runtime.suspendViewing();
+        assertFalse(f.runtime.status().ready);
+        assertEquals(0L, f.runtime.status().generation);
+        assertNull(f.runtime.previewList(f.connection, grant.generation));
+        assertNull(f.runtime.visibleSnippets(f.connection, grant.generation, new long[]{handle}));
+        assertEquals(0L, f.runtime.openPreview(f.connection, grant.generation, handle));
+        assertFalse(f.runtime.consumeSave(f.connection, grant.generation, handle, saveTicket, 3, candidate.digest));
+        f.capture("{\"baseInfo\":{\"title\":\"locked sample\"}}");
+        assertSame(grant, f.runtime.current());
+
+        f.viewingUnlocked.set(true);
+        assertFalse(f.runtime.previewUsable(f.connection, grant.generation, handle, ticket));
+        assertFalse(f.runtime.consumeSave(f.connection, grant.generation, handle, saveTicket, 3, candidate.digest));
+        List<IslandCapturePreview.Summary> history = f.runtime.previewList(f.connection, grant.generation);
+        assertEquals(2, history.size());
+        assertEquals(handle, history.get(1).handle);
+        assertEquals(Collections.singletonList("locked sample"),
+                f.runtime.visibleSnippets(f.connection, grant.generation, new long[]{history.get(0).handle}));
+    }
+
+    @Test public void backgroundCaptureRequiresCredentialUnlockThenStartsEvenIfScreenIsOff() throws Exception {
+        Fixture f = new Fixture();
+        f.runtime.setBackgroundEnabled(true);
+        f.viewingUnlocked.set(false);
+        f.eligible.set(false);
+        assertNull(f.runtime.startBackground(USER));
+        assertNull(f.runtime.current());
+
+        f.eligible.set(true);
+        IslandCaptureRuntime.Grant locked = f.runtime.startBackground(USER);
+        assertNotNull(locked);
+        f.capture(RAW);
+        f.viewingUnlocked.set(true);
+        assertEquals(1, f.runtime.previewList(f.connection, locked.generation).size());
+        f.runtime.setBackgroundEnabled(false);
+        assertNull(f.runtime.startBackground(USER));
+        assertNull(f.runtime.previewList(f.connection, locked.generation));
+    }
+
+    @Test public void temporaryCaptureStopsOnScreenOffWithoutReadingFields() throws Exception {
+        Fixture f = new Fixture();
+        f.capture(RAW);
+        IslandCaptureRuntime.Grant temporary = f.runtime.current();
+        f.viewingUnlocked.set(false);
+        f.runtime.suspendViewing();
+        assertFalse(f.runtime.offer(temporary, PKG, USER, UID, KEY, () -> {
+            fail("息屏后临时会话不能读取通知字段");
+            return null;
+        }));
+        f.viewingUnlocked.set(true);
+        assertNull(f.runtime.current());
+        assertNull(f.list());
     }
 
     @Test public void evictsAt31AndKeepsAcceptingAfterLegacyListIsFull() throws Exception {

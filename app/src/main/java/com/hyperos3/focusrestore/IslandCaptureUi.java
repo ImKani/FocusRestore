@@ -33,6 +33,7 @@ final class IslandCaptureUi {
     private Button endButton;
     private TextView statusView;
     private Button recentButton;
+    private boolean backgroundEnabled;
     private String message;
 
     IslandCaptureUi(SettingsActivity activity, IslandRuleImportUi ruleImport) {
@@ -56,6 +57,14 @@ final class IslandCaptureUi {
         return control == startButton || control == endButton || control == recentButton;
     }
 
+    void setBackgroundEnabled(boolean enabled) {
+        if (backgroundEnabled == enabled) return;
+        backgroundEnabled = enabled;
+        recent.close();
+        message = null;
+        render();
+    }
+
     void bind(Button start, Button end, TextView view, Button recentButton) {
         unbind();
         startButton = start;
@@ -72,7 +81,8 @@ final class IslandCaptureUi {
 
     boolean openRecent() {
         if (!checkRegistration() || !state.canOpenRecent()) return false;
-        recent.open(state.registration().bridge, state.status().generation);
+        Status status = state.status();
+        recent.open(state.registration().bridge, status.generation, Boolean.TRUE.equals(status.background));
         return true;
     }
 
@@ -143,6 +153,7 @@ final class IslandCaptureUi {
     }
 
     private void mutate(Command command) {
+        if (backgroundEnabled) return;
         if (!checkRegistration()) return;
         Request<BridgeRegistration> request = state.begin(command);
         if (request == null) return;
@@ -233,6 +244,8 @@ final class IslandCaptureUi {
 
     private void render() {
         if (statusView == null) return;
+        startButton.setVisibility(backgroundEnabled ? View.GONE : View.VISIBLE);
+        endButton.setVisibility(backgroundEnabled ? View.GONE : View.VISIBLE);
         startButton.setEnabled(state.canStart());
         endButton.setEnabled(state.canEnd());
         recentButton.setEnabled(state.canOpenRecent());
@@ -240,19 +253,23 @@ final class IslandCaptureUi {
         int count = state.previewCount();
         String preview = count < 0 ? "" : " · " + count + " 条最近记录";
         String mode = status != null && status.mode != 0 ? "OS" + status.mode + " " : "";
-        startButton.setText("开启 " + mode + "样本捕获");
         String capture = !state.conversionEnabled() ? "请先开启超级岛内容转换。"
-                : mode + (state.active() ? "捕获中" + preview : captureStatusText(status));
+                : mode + captureStatusText(status, preview);
         statusView.setText(message == null ? capture : capture + "\n" + message);
     }
 
-    private static String captureStatusText(Status status) {
+    private String captureStatusText(Status status, String preview) {
         if (status == null) return "捕获连接未建立。请确认 SystemUI 已加载模块。";
+        if (backgroundEnabled && status.background == null) return "当前系统界面仍是旧版，请重新加载系统界面。";
+        if (state.active()) {
+            if (Boolean.TRUE.equals(status.background)) return "常驻捕获中" + preview;
+            if (!backgroundEnabled) return "临时捕获中" + preview;
+        }
         switch (status.availability) {
-            case READY: return "捕获已关闭";
+            case READY: return backgroundEnabled ? "正在等待常驻捕获设置生效。" : "捕获已关闭";
             case WAITING_SOURCE: return "已连接，正在等待活动通知入口就绪。";
             case UNSUPPORTED_SOURCE: return "当前 SystemUI 的活动通知入口不受支持。";
-            case LOCKED: return "请解锁设备并点亮屏幕。";
+            case LOCKED: return "解锁并点亮屏幕后可查看记录。";
             case USER_UNAVAILABLE: return "当前用户未通过捕获授权，请使用前台主用户。";
             case OBSERVER_UNAVAILABLE: return "锁屏或用户状态监听不可用。";
             default: return "捕获连接未建立。请确认 SystemUI 已加载模块。";

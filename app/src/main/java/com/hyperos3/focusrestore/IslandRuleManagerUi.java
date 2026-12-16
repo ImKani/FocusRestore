@@ -30,7 +30,6 @@ import java.util.concurrent.ExecutorService;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
@@ -400,14 +399,8 @@ final class IslandRuleManagerUi {
             toolbarActions.addView(reload, new LinearLayout.LayoutParams(0, -2, 1f));
             page.body.addView(toolbarActions, ui.spaced(8));
 
-            items.setSaveEnabled(false);
             items.setItemsCanFocus(true);
-            items.setCacheColorHint(Color.TRANSPARENT);
-            items.setClipToPadding(false);
-            items.setPadding(0, activity.ui().dp(3), 0, activity.ui().dp(8));
-            items.setDivider(new ColorDrawable(Color.TRANSPARENT));
-            items.setDividerHeight(activity.ui().dp(9));
-            items.setSelector(new ColorDrawable(Color.TRANSPARENT));
+            ui.styleCardList(items);
             items.setAdapter(adapter);
             page.body.addView(items, new LinearLayout.LayoutParams(-1, 0, 1f));
             page.body.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1f));

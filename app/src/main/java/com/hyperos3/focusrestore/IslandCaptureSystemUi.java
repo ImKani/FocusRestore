@@ -14,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.content.pm.Signature;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,6 +22,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.PatternMatcher;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.RemoteException;
@@ -44,6 +46,8 @@ final class IslandCaptureSystemUi {
     private static final String TAG = "FocusRestoreCapture";
     private static final String APP = "com.hyperos3.focusrestore";
     private static final String CERT = "ab5d2f5fc4ccca5360966a99a61c356e6446cab8562f69a466c58a1da95c5afd";
+    private static final String[] CAPTURE_COLUMNS = {FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED,
+            FocusRestoreSettings.KEY_ISLAND_COMPAT};
     private final Context context;
     private final Handler main;
     private final UserManager users;
@@ -53,8 +57,12 @@ final class IslandCaptureSystemUi {
     private final Executor connector = Executors.newSingleThreadExecutor();
     private final AtomicBoolean connecting = new AtomicBoolean();
     private final AtomicBoolean reconnect = new AtomicBoolean();
+    private final AtomicBoolean captureConfigurationDirty = new AtomicBoolean();
     private volatile boolean observing;
     private volatile boolean observingProfiles;
+    private volatile boolean observingCaptureConfiguration;
+    private volatile boolean captureConfigurationKnown;
+    private boolean captureConfigurationFailureLogged;
     private final int mode;
     private volatile IslandCaptureRuntime.Availability sourceState = IslandCaptureRuntime.Availability.WAITING_SOURCE;
     private volatile Bridge bridge;
@@ -77,25 +85,33 @@ final class IslandCaptureSystemUi {
         users = context.getSystemService(UserManager.class);
         power = context.getSystemService(PowerManager.class);
         keyguard = context.getSystemService(KeyguardManager.class);
-        runtime = new IslandCaptureRuntime(this::eligible, this::confirmPreviewAccess, android.os.SystemClock::elapsedRealtime,
+        runtime = new IslandCaptureRuntime(() -> captureAvailability() == IslandCaptureRuntime.Availability.READY,
+                this::viewingUnlocked, this::confirmPreviewAccess, android.os.SystemClock::elapsedRealtime,
                 pkg -> {
                     try { return context.getPackageManager().getPackageUid(pkg, 0); }
                     catch (PackageManager.NameNotFoundException unavailable) { return -1; }
                 });
         String stage = "lock listener";
         try {
-            // 锁屏监听不可用时保持关闭，避免解锁后误沿用上次会话。
+            // 无法监听锁屏时保持关闭，确保上次查看的票据不会跨锁屏使用。
             if (keyguard == null) {
                 android.util.Log.w(TAG, "capture lock listener unavailable");
                 return;
             }
-            keyguard.addKeyguardLockedStateListener(Runnable::run, locked -> { if (locked) runtime.end(); });
+            keyguard.addKeyguardLockedStateListener(Runnable::run, locked -> { if (locked) runtime.suspendViewing(); });
             stage = "environment receiver";
             IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             events.addAction("android.intent.action.USER_SWITCHED");
             events.addAction(Intent.ACTION_USER_BACKGROUND);
+            events.addAction(Intent.ACTION_USER_UNLOCKED);
             BroadcastReceiver receiver = new BroadcastReceiver() {
-                @Override public void onReceive(Context ignored, Intent intent) { runtime.end(); }
+                @Override public void onReceive(Context ignored, Intent intent) {
+                    if (Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())) {
+                        if (!captureConfigurationKnown) refreshCaptureConfiguration();
+                    } else if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                        runtime.suspendViewing();
+                    } else runtime.end();
+                }
             };
             if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, events, null, main, Context.RECEIVER_NOT_EXPORTED);
             else context.registerReceiver(receiver, events, null, main);
@@ -107,7 +123,81 @@ final class IslandCaptureSystemUi {
         } catch (RuntimeException | LinkageError failure) {
             android.util.Log.w(TAG, "capture " + stage + " unavailable");
         }
-        if (observing) observeProfiles();
+        if (observing) {
+            observeProfiles();
+            observeCaptureConfiguration();
+        }
+    }
+
+    private void observeCaptureConfiguration() {
+        try {
+            // App 进程退出无关；模块卸载或替换后必须重新确认捕获配置来源。
+            IntentFilter packages = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+            packages.addAction(Intent.ACTION_PACKAGE_ADDED);
+            packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
+            packages.addDataScheme("package");
+            packages.addDataSchemeSpecificPart(APP, PatternMatcher.PATTERN_LITERAL);
+            BroadcastReceiver packageChanges = new BroadcastReceiver() {
+                @Override public void onReceive(Context ignored, Intent intent) {
+                    synchronized (runtime) {
+                        runtime.setBackgroundEnabled(false);
+                        captureConfigurationKnown = false;
+                        refreshCaptureConfiguration();
+                    }
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(packageChanges, packages, null, main, Context.RECEIVER_NOT_EXPORTED);
+            } else context.registerReceiver(packageChanges, packages, null, main);
+            context.getContentResolver().registerContentObserver(SettingsProvider.CAPTURE_CONFIGURATION_URI, false,
+                    new ContentObserver(main) {
+                        @Override public void onChange(boolean selfChange) { refreshCaptureConfiguration(); }
+                    });
+            observingCaptureConfiguration = true;
+            refreshCaptureConfiguration();
+        } catch (RuntimeException | LinkageError unavailable) {
+            android.util.Log.w(TAG, "capture configuration observer unavailable");
+        }
+    }
+
+    private void refreshCaptureConfiguration() {
+        if (!observingCaptureConfiguration) return;
+        captureConfigurationDirty.set(true);
+        scheduleConnectionWork();
+    }
+
+    private void readCaptureConfiguration() {
+        // 只在启动或保存后取配置，不在通知回调查询 Provider。
+        boolean enabled = false;
+        boolean known = false;
+        try {
+            int uid = verifyApp();
+            ProviderInfo settings = context.getPackageManager().resolveContentProvider(SettingsProvider.AUTHORITY, 0);
+            if (settings == null || !APP.equals(settings.packageName)
+                    || !SettingsProvider.class.getName().equals(settings.name)
+                    || settings.applicationInfo == null || settings.applicationInfo.uid != uid) {
+                throw new IOException("CAPTURE_SETTINGS_SOURCE");
+            }
+            try (Cursor cursor = context.getContentResolver().query(SettingsProvider.URI, CAPTURE_COLUMNS, null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()) throw new IOException("CAPTURE_SETTINGS_UNAVAILABLE");
+                int capture = cursor.getColumnIndexOrThrow(FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED);
+                int conversion = cursor.getColumnIndexOrThrow(FocusRestoreSettings.KEY_ISLAND_COMPAT);
+                enabled = cursor.getInt(capture) == 1 && cursor.getInt(conversion) == 1;
+            }
+            known = !enabled || verifyApp() == uid;
+        } catch (PackageManager.NameNotFoundException | IOException | RuntimeException | LinkageError unavailable) {
+            // 首次解锁、旧 Provider 或来源失效期间保持关闭。
+        }
+        synchronized (runtime) {
+            // 查询期间若收到新的保存通知，旧结果不能重新开启捕获。
+            if (known && enabled && captureConfigurationDirty.get()) return;
+            if (!known && !captureConfigurationFailureLogged) {
+                android.util.Log.w(TAG, "capture configuration snapshot unavailable");
+            }
+            captureConfigurationFailureLogged = !known;
+            runtime.setBackgroundEnabled(known && enabled);
+            captureConfigurationKnown = known;
+        }
     }
 
     private void observeProfiles() {
@@ -140,27 +230,35 @@ final class IslandCaptureSystemUi {
 
     void sourceUnsupported() { pipelineRegistered(false); }
 
-    private boolean eligible() {
-        return availability() == IslandCaptureRuntime.Availability.READY;
-    }
-
-    private IslandCaptureRuntime.Availability availability() {
+    private IslandCaptureRuntime.Availability captureAvailability() {
         if (!observing || !observingProfiles || users == null || power == null || keyguard == null) {
             return IslandCaptureRuntime.Availability.OBSERVER_UNAVAILABLE;
         }
         try {
-            if (!power.isInteractive() || keyguard.isKeyguardLocked() || keyguard.isDeviceLocked()
-                    || !users.isUserUnlocked()) return IslandCaptureRuntime.Availability.LOCKED;
+            // 重启后尚未解锁凭据存储，不能捕获；日常锁屏只限制查看。
+            if (!users.isUserUnlocked()) return IslandCaptureRuntime.Availability.LOCKED;
             if (!users.isUserForeground() || users.isProfile() || confirmedMainUser() < 0) {
                 return IslandCaptureRuntime.Availability.USER_UNAVAILABLE;
             }
         } catch (RuntimeException | LinkageError failure) {
             return IslandCaptureRuntime.Availability.USER_UNAVAILABLE;
         }
-        if (sourceState != IslandCaptureRuntime.Availability.READY) return sourceState;
-        Bridge connection = bridge;
-        return connection != null && connection.live() ? IslandCaptureRuntime.Availability.READY
-                : IslandCaptureRuntime.Availability.CONNECTION_UNAVAILABLE;
+        return sourceState;
+    }
+
+    private boolean viewingUnlocked() {
+        try {
+            return power != null && keyguard != null && power.isInteractive()
+                    && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked();
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    private IslandCaptureRuntime.Availability previewAvailability() {
+        IslandCaptureRuntime.Availability availability = captureAvailability();
+        return availability == IslandCaptureRuntime.Availability.READY && !viewingUnlocked()
+                ? IslandCaptureRuntime.Availability.LOCKED : availability;
     }
 
     private int confirmedMainUser() {
@@ -178,22 +276,31 @@ final class IslandCaptureSystemUi {
 
     private IslandCaptureRuntime.PreviewAccess confirmPreviewAccess() {
         Bridge connection = bridge;
-        if (!observingProfiles || !eligible()) return null;
+        if (connection == null || !connection.live() || previewAvailability() != IslandCaptureRuntime.Availability.READY) return null;
         int user = confirmedMainUser();
-        if (user < 0 || bridge != connection || !eligible()) return null;
+        if (user < 0 || bridge != connection || !connection.live()
+                || previewAvailability() != IslandCaptureRuntime.Availability.READY) return null;
         return new IslandCaptureRuntime.PreviewAccess(connection, user);
     }
 
     private void connect() {
         if (!observing) return;
         reconnect.set(true);
+        if (observingCaptureConfiguration && !captureConfigurationKnown) captureConfigurationDirty.set(true);
+        scheduleConnectionWork();
+    }
+
+    private void scheduleConnectionWork() {
         if (!connecting.compareAndSet(false, true)) return;
         connector.execute(() -> {
             try {
-                while (reconnect.getAndSet(false)) attach();
+                do {
+                    if (captureConfigurationDirty.getAndSet(false)) readCaptureConfiguration();
+                    if (reconnect.getAndSet(false)) attach();
+                } while (captureConfigurationDirty.get() || reconnect.get());
             } finally {
                 connecting.set(false);
-                if (reconnect.get()) connect();
+                if (captureConfigurationDirty.get() || reconnect.get()) scheduleConnectionWork();
             }
         });
     }
@@ -223,7 +330,7 @@ final class IslandCaptureSystemUi {
                     recordAttachFailure(stage);
                     return;
                 }
-                runtime.end();
+                runtime.disconnectPreview(bridge);
                 bridge = candidate;
             }
             lastAttachFailure = null;
@@ -242,8 +349,8 @@ final class IslandCaptureSystemUi {
 
     private synchronized void disconnect(Bridge expected) {
         if (bridge != expected) return;
-        runtime.end();
         bridge = null;
+        runtime.disconnectPreview(expected);
     }
 
     private int verifyApp() throws PackageManager.NameNotFoundException, IOException {
@@ -266,14 +373,14 @@ final class IslandCaptureSystemUi {
     }
 
     void onEntry(Object pipeline, Object entry, Supplier<Object> entrySbn, String displayText) {
-        IslandCaptureRuntime.Grant grant = runtime.current();
+        IslandCaptureRuntime.Grant grant = activeGrant();
         if (grant == null || Looper.myLooper() != main.getLooper() || pipeline == null || entry == null) return;
         try {
             Object source = entrySbn.get();
             if (!(source instanceof StatusBarNotification)) return;
             StatusBarNotification sbn = (StatusBarNotification) source;
             UserHandle user = sbn.getUser();
-            if (!Process.myUserHandle().equals(user) || !runtime.canUse()) return;
+            if (!Process.myUserHandle().equals(user)) return;
             int notificationUser = userId(user);
             if (notificationUser < 0 || notificationUser != grant.user) return;
             String key = sbn.getKey();
@@ -293,13 +400,16 @@ final class IslandCaptureSystemUi {
         return null;
     }
 
-    IslandCaptureRuntime.Grant activeGrant() { return runtime.current(); }
+    IslandCaptureRuntime.Grant activeGrant() {
+        IslandCaptureRuntime.Grant current = runtime.current();
+        if (current != null || !runtime.backgroundEnabled()) return current;
+        return runtime.startBackground(confirmedMainUser());
+    }
 
     void onOs3Entry(IslandCaptureRuntime.Grant grant, Object entry, Supplier<StatusBarNotification> entrySbn,
             Function<String, Object> liveEntry, BooleanSupplier notCanceled, String displayText) {
         if (mode != 3 || grant == null || entry == null || Looper.myLooper() != main.getLooper()) return;
         try {
-            if (!runtime.canUse()) return;
             StatusBarNotification sbn = entrySbn.get();
             if (sbn == null || runtime.current() != grant) return;
             UserHandle user = sbn.getUser();
@@ -485,6 +595,14 @@ final class IslandCaptureSystemUi {
         private void serve(int code, Parcel in, Parcel out) throws IOException {
             switch (code) {
                 case IslandCaptureIpc.STATUS: {
+                    boolean reportBackground = false;
+                    if (in.dataAvail() != 0) {
+                        if (in.dataAvail() != Integer.BYTES || in.readInt() != IslandCaptureIpc.STATUS_WITH_BACKGROUND) {
+                            throw new IOException("CAPTURE_STATUS_REQUEST_INVALID");
+                        }
+                        reportBackground = true;
+                    }
+                    activeGrant();
                     IslandCaptureRuntime.Status status = runtime.status();
                     out.writeNoException();
                     out.writeInt(status.ready ? 1 : 0);
@@ -492,10 +610,11 @@ final class IslandCaptureSystemUi {
                     out.writeLong(status.generation);
                     out.writeString(status.target);
                     out.writeInt(mode);
-                    IslandCaptureRuntime.Availability reason = availability();
+                    IslandCaptureRuntime.Availability reason = previewAvailability();
                     out.writeInt((status.ready ? IslandCaptureRuntime.Availability.READY
                             : reason == IslandCaptureRuntime.Availability.READY
                                     ? IslandCaptureRuntime.Availability.CONNECTION_UNAVAILABLE : reason).ordinal());
+                    if (reportBackground) out.writeInt(Boolean.TRUE.equals(status.background) ? 1 : 0);
                     return;
                 }
                 case IslandCaptureIpc.START: {

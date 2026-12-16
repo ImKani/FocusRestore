@@ -4,16 +4,14 @@
 package com.hyperos3.focusrestore;
 
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import com.hyperos3.focusrestore.IslandRuleEditorUi.FieldGroup;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -77,17 +75,8 @@ final class IslandRuleFieldsUi {
         SettingsActivity activity = (SettingsActivity) content.getContext();
 
         // 预览采用独立的视觉卡片，示例正文和状态提示不再与字段清单混在一起。
-        LinearLayout previewCard = ui.column();
-        previewCard.setPadding(activity.ui().dp(14), activity.ui().dp(12), activity.ui().dp(14), activity.ui().dp(12));
-        previewCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 16));
-        TextView previewLabel = ui.secondary("实时正文预览", 12);
-        previewLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        previewCard.addView(previewLabel, ui.spaced(5));
-        preview = ui.primary("", 16);
-        preview.setLineSpacing(activity.ui().dp(4), 1f);
-        preview.setGravity(Gravity.CENTER_VERTICAL);
-        preview.setMinHeight(activity.ui().dp(44));
-        preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout previewCard = ui.previewCard();
+        preview = ui.previewBody();
         previewCard.addView(preview, ui.spaced(4));
         validation = ui.secondary("", 12);
         validation.setPadding(activity.ui().dp(9), activity.ui().dp(7), activity.ui().dp(9), activity.ui().dp(7));
@@ -98,21 +87,8 @@ final class IslandRuleFieldsUi {
         content.addView(previewCard, ui.spaced(12));
 
         // 正文排序区单独成卡，顶部集中显示数量和操作说明。
-        LinearLayout selectedCard = ui.column();
-        selectedCard.setPadding(activity.ui().dp(12), activity.ui().dp(11), activity.ui().dp(12), activity.ui().dp(10));
-        selectedCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
-        LinearLayout selectedHeader = new LinearLayout(activity);
-        selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView selectedTitle = ui.heading("正文顺序", 15);
-        selectedHeader.addView(selectedTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        count = ui.secondary("", 12);
-        count.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        count.setGravity(Gravity.CENTER);
-        count.setPadding(activity.ui().dp(9), activity.ui().dp(5), activity.ui().dp(9), activity.ui().dp(5));
-        count.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE_HIGH, 10));
-        selectedHeader.addView(count, new LinearLayout.LayoutParams(-2, -2));
-        selectedCard.addView(selectedHeader, ui.spaced(4));
-        selectedCard.addView(ui.secondary("长按字段拖动排序；勾选多个字段后，可整体移动。", 12), ui.spaced(8));
+        count = ui.orderCount();
+        LinearLayout selectedCard = ui.orderCard(count, "长按字段拖动排序；勾选多个字段后，可整体移动。");
         selected = ui.column();
         selected.setPadding(0, activity.ui().dp(2), 0, activity.ui().dp(2));
         selectedCard.addView(selected, ui.spaced(7));
@@ -137,27 +113,18 @@ final class IslandRuleFieldsUi {
         for (FieldGroup group : FieldGroup.values()) {
             List<IslandRulePaths.Entry> paths = groups.get(group);
             if (paths == null || paths.isEmpty()) continue;
-            LinearLayout groupCard = ui.column();
-            groupCard.setPadding(activity.ui().dp(11), activity.ui().dp(9), activity.ui().dp(11), activity.ui().dp(9));
-            groupCard.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 14));
-            TextView groupTitle = ui.heading(group.label, 12);
-            groupTitle.setTextColor(activity.ui().COLOR_TEXT_SECONDARY);
-            groupCard.addView(groupTitle, ui.spaced(7));
-            SettingsFlowLayout chips = new SettingsFlowLayout(activity, activity.ui().dp(8), activity.ui().dp(6));
-            groupCard.addView(chips, ui.spaced(0));
+            SettingsFlowLayout chips = ui.fieldGroup(content, group);
             for (IslandRulePaths.Entry path : paths) {
                 CheckBox chip = ui.fieldChip(example(path), path);
+                chip.setMaxLines(1);
                 choices.put(path, chip);
-                styleChoice(chip, activity, false, true);
                 chips.addView(chip);
                 chip.setOnClickListener(view -> {
                     if (!change(() -> draft.toggle(path))) {
                         chip.setChecked(draft.order().contains(path));
-                        styleChoice(chip, activity, chip.isChecked(), chip.isEnabled());
                     }
                 });
             }
-            content.addView(groupCard, ui.spaced(8));
         }
         page.exitEdits(draft::dirty, finish);
         page.action("取消", false, page::cancelEdits);
@@ -167,51 +134,10 @@ final class IslandRuleFieldsUi {
         redraw();
     }
 
-    private enum FieldGroup {
-        BASIC("基础信息"), PROGRESS("步骤与进度"), ISLAND("岛内容"), OTHER("其他文本");
-        final String label;
-        FieldGroup(String label) { this.label = label; }
-
-        static FieldGroup of(IslandRulePaths.Entry path) {
-            switch (path.templateGroup) {
-                case "baseInfo":
-                case "fallback":
-                case "legacy": return BASIC;
-                case "stepInfo":
-                case "progressInfo":
-                case "multiProgressInfo": return PROGRESS;
-                case "param_island":
-                    return path.path.contains("/progressTextInfo/") || path.path.endsWith("/progress")
-                            ? PROGRESS : ISLAND;
-                default: return OTHER;
-            }
-        }
-    }
-
     private void addActions(LinearLayout content, SettingsActivity activity, Button... buttons) {
         SettingsFlowLayout actions = new SettingsFlowLayout(activity, activity.ui().dp(8), activity.ui().dp(6));
         for (Button button : buttons) actions.addView(button);
         content.addView(actions, ui.spaced(10));
-    }
-
-    private void styleChoice(CheckBox chip, SettingsActivity activity, boolean checked, boolean enabled) {
-        int surface = checked ? activity.ui().COLOR_PRIMARY_LIGHT : activity.ui().COLOR_SURFACE_HIGH;
-        GradientDrawable shape = (GradientDrawable) activity.ui().roundedBg(surface, 12);
-        chip.setButtonDrawable(null);
-        chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setMinHeight(activity.ui().dp(40));
-        chip.setPaddingRelative(activity.ui().dp(12), 0, activity.ui().dp(12), 0);
-        chip.setTextSize(14);
-        chip.setTextColor(enabled
-                ? activity.ui().COLOR_TEXT_PRIMARY
-                : activity.ui().COLOR_TEXT_SECONDARY);
-        chip.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
-        chip.setMaxLines(1);
-        chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        chip.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(0x26000000 | (activity.ui().COLOR_PRIMARY & 0x00FFFFFF)),
-                shape, activity.ui().roundedBg(Color.WHITE, 12)));
-        chip.setAlpha(enabled ? 1f : 0.55f);
     }
 
     private boolean change(BooleanSupplier edit) {
@@ -242,8 +168,7 @@ final class IslandRuleFieldsUi {
             hasUnused |= !used && available;
             boolean enabled = used || (!full && available);
             choice.getValue().setChecked(used);
-            choice.getValue().setEnabled(enabled);
-            styleChoice(choice.getValue(), (SettingsActivity) choice.getValue().getContext(), used, enabled);
+            IslandRuleEditorUi.setActionEnabled(choice.getValue(), enabled);
         }
         count.setText(order.size() + " / " + limit + (full ? " 已满" : " 已选"));
         IslandRuleEditorUi.setActionEnabled(selectAll, hasUnused && !full);

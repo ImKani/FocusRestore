@@ -34,6 +34,7 @@ import java.util.function.BooleanSupplier;
 
 /** 持有双存储、迁移、保存代次和串行写入生命周期。 */
 final class SettingsPersistence {
+    private Boolean publishedCaptureEnabled;
     private static final String TAG = "HyperOS3FocusRestore";
 
     interface Completion {
@@ -264,6 +265,7 @@ final class SettingsPersistence {
         }
         if (!credentialSaved || !deviceSaved) return false;
         settingsGeneration = generation;
+        publishCaptureConfiguration(legacyMigration);
         removeLegacySnapshot();
         return true;
     }
@@ -304,6 +306,7 @@ final class SettingsPersistence {
                 settingsGeneration = nextSettingsGenerationLocked();
                 boolean credentialSaved = initial.save(preferences, settingsGeneration);
                 boolean hookSaved = initial.save(hookPreferences, settingsGeneration);
+                if (credentialSaved && hookSaved) publishCaptureConfiguration(initial);
                 android.util.Log.i(TAG, "settings initialized generation=" + settingsGeneration
                         + " credential=" + credentialSaved + " deviceProtected=" + hookSaved
                         + " " + initial.describe());
@@ -316,6 +319,7 @@ final class SettingsPersistence {
             settingsGeneration = nextSettingsGenerationLocked();
             boolean credentialSaved = newest.save(preferences, settingsGeneration);
             boolean hookSaved = newest.save(hookPreferences, settingsGeneration);
+            if (credentialSaved && hookSaved) publishCaptureConfiguration(newest);
             android.util.Log.i(TAG, "settings reconciled generation=" + settingsGeneration
                     + " source=" + (hookGeneration > credentialGeneration
                     ? "deviceProtected" : "credential")
@@ -426,6 +430,7 @@ final class SettingsPersistence {
                 } else {
                     credentialSaved = saveSnapshotToStore(snapshot, preferences, generation, "credential");
                     hookSaved = saveSnapshotToStore(snapshot, hookPreferences, generation, "deviceProtected");
+                    if (credentialSaved && hookSaved) publishCaptureConfiguration(snapshot);
                 }
             }
             android.util.Log.i(TAG, "settings saved generation=" + generation
@@ -447,5 +452,17 @@ final class SettingsPersistence {
             }
         }
         return false;
+    }
+
+    private void publishCaptureConfiguration(FocusRestoreSettings snapshot) {
+        boolean enabled = snapshot.islandCompat && snapshot.islandCaptureEnabled;
+        if (Boolean.valueOf(enabled).equals(publishedCaptureEnabled)) return;
+        // 两库同代保存后再通知，SystemUI 只重读捕获所需的两列。
+        try {
+            activity.getContentResolver().notifyChange(SettingsProvider.CAPTURE_CONFIGURATION_URI, null, 0);
+            publishedCaptureEnabled = enabled;
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w(TAG, "capture configuration notification failed", unavailable);
+        }
     }
 }

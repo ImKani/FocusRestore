@@ -26,6 +26,14 @@ import static org.junit.Assert.*;
 
 /** Runtime codec tests; Android document UI and lifecycle still require device verification. */
 public class SettingsBackupCodecTest {
+    @Test public void backupDoesNotTransferBackgroundCaptureConsent() throws Exception {
+        FocusRestoreSettings enabled = FocusRestoreSettings.edit().islandCaptureEnabled(true).build();
+        byte[] encoded = SettingsBackupCodec.encode(enabled);
+        assertFalse(utf8(encoded).contains("island_capture_enabled"));
+        assertFalse(SettingsBackupCodec.decode(encoded).islandCaptureEnabled);
+        rejectGroups("{\"island\":{\"island_capture_enabled\":true}}");
+    }
+
     @Test public void marqueeOptimizationDefaultsOnAndAnExplicitOffSurvivesBackup() throws Exception {
         assertTrue(decodeGroups("{\"marquee\":{}}").marqueeUpdateOptimization);
         FocusRestoreSettings off = FocusRestoreSettings.edit().marqueeUpdateOptimization(false).build();
@@ -693,7 +701,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 60, count);
+        assertEquals("current user snapshot field count", 61, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

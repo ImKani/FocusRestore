@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -17,6 +19,7 @@ import android.os.SystemClock;
 import android.os.UserManager;
 import android.text.TextUtils;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsListView;
@@ -27,7 +30,10 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
+
+import com.hyperos3.focusrestore.IslandRuleEditorUi.FieldGroup;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -35,8 +41,10 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -49,6 +57,8 @@ final class IslandCaptureEditorUi {
     private static final long CHECK_MS = 750;
     private static final long VIEW_LEASE_MS = 4_000;
     private static final long PREVIEW_MS = 60_000;
+    private static final String EMPTY_RECORDS = "暂无记录，等待新的超级岛通知";
+    private static final String NEW_RULE_ORDER_HINT = "若已有规则先命中，新增规则可能不会生效。";
     private final SettingsActivity activity;
     private final IslandRuleEditorUi ui;
     private final Context app;
@@ -62,6 +72,7 @@ final class IslandCaptureEditorUi {
     private final class Viewer {
         final IslandCaptureProvider.BridgeRegistration registration;
         final long generation;
+        final boolean background;
         final IBinder.DeathRecipient death = () -> main.post(() -> revoke(this));
         final BroadcastReceiver screen = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) { revoke(Viewer.this); }
@@ -76,22 +87,29 @@ final class IslandCaptureEditorUi {
         boolean snippetPending;
         boolean loadingDetails;
         boolean loadedDetails;
-        boolean confirming;
         boolean saving;
         volatile Set<Long> viewport = Collections.emptySet();
         IslandRuleEditorUi.Page page;
         ListView list;
         Rows rows;
+        TextView empty;
+        Long firstVisibleHandle;
+        int firstVisibleOffset;
+        ScrollView editorScroll;
+        int editorScrollY;
         TextView textPreview;
+        TextView fieldCount;
         LinearLayout selected;
         Button save;
         volatile Preview preview;
+        IslandCaptureEditor.Candidate pendingConfirmation;
         Confirmation confirmation;
         List<IslandCapturePreview.Summary> metadata = Collections.emptyList();
 
-        Viewer(IslandCaptureProvider.BridgeRegistration registration, long generation) {
+        Viewer(IslandCaptureProvider.BridgeRegistration registration, long generation, boolean background) {
             this.registration = registration;
             this.generation = generation;
+            this.background = background;
         }
 
         boolean live() {
@@ -138,12 +156,12 @@ final class IslandCaptureEditorUi {
         app = activity.getApplicationContext();
     }
 
-    void open(IBinder bridge, long generation) {
+    void open(IBinder bridge, long generation, boolean background) {
         if (current != null || !locallyVisible()) return;
         IslandCaptureProvider.BridgeRegistration registration = IslandCaptureProvider.currentRegistration(bridge);
         if (registration == null || worker.isShutdown()) return;
         ruleUi.beginCaptureEditor();
-        Viewer view = new Viewer(registration, generation);
+        Viewer view = new Viewer(registration, generation, background);
         current = view;
         try {
             bridge.linkToDeath(view.death, 0);
@@ -153,11 +171,11 @@ final class IslandCaptureEditorUi {
             if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(view.screen, filter, Context.RECEIVER_NOT_EXPORTED);
             else app.registerReceiver(view.screen, filter);
             view.registered = true;
-            view.page = ui.new Page("最近捕获记录");
+            view.page = ui.new Page("最近记录");
             view.page.dialog.setOnDismissListener(d -> revoke(view));
+            showList(view);
             view.page.show();
             view.page.watchFocus(() -> revoke(view));
-            showList(view);
             checkLive();
         } catch (android.os.RemoteException | RuntimeException failure) {
             revoke(view);
@@ -198,7 +216,8 @@ final class IslandCaptureEditorUi {
         view.confirmation = null;
         view.loadingDetails = false;
         view.loadedDetails = false;
-        view.confirming = false;
+        view.pendingConfirmation = null;
+        view.editorScrollY = 0;
         if (preview == null) return;
         main.removeCallbacks(preview.expire);
         preview.lifetime.revoke();
@@ -264,6 +283,16 @@ final class IslandCaptureEditorUi {
             view.metadata = metadata;
             view.rows.notifyDataSetChanged();
         }
+        if (!TextUtils.equals(view.empty.getText(), EMPTY_RECORDS)) view.empty.setText(EMPTY_RECORDS);
+        if (view.firstVisibleHandle != null) {
+            // 返回时按记录句柄定位；原记录已过期则显示当前最新记录。
+            for (int i = 0; i < metadata.size(); i++) {
+                if (metadata.get(i).handle != view.firstVisibleHandle) continue;
+                view.list.setSelectionFromTop(i, view.firstVisibleOffset);
+                break;
+            }
+            view.firstVisibleHandle = null;
+        }
         view.list.post(() -> refreshRows(view));
     }
 
@@ -274,17 +303,26 @@ final class IslandCaptureEditorUi {
     }
 
     private void showList(Viewer view) {
-        view.page.title("最近捕获记录");
+        view.page.title("最近记录");
+        view.page.notice(view.background ? "常驻捕获包含锁屏和息屏期间收到的焦点通知。"
+                : "锁屏或息屏时结束临时捕获，并清空记录。");
         view.list = new ListView(activity);
-        view.list.setSaveEnabled(false);
+        ui.styleCardList(view.list);
+        view.list.setFilterTouchesWhenObscured(true);
+        view.list.setDrawSelectorOnTop(true);
+        view.list.setSelector(ui.ripple(null, 12, activity.ui().COLOR_TEXT_PRIMARY));
         view.rows = new Rows(view);
-        view.list.setRecyclerListener(IslandRuleEditorUi::scrub);
+        // 列表接收整行点击，回收时仅清除绑定内容，避免子视图接管点击。
+        view.list.setRecyclerListener(row -> ((RecordRow) row).clear());
         view.list.setAdapter(view.rows);
         view.page.body.addView(view.list, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView empty = label("等待新的超级岛通知…", 14);
-        view.page.body.addView(empty, ui.spaced(0));
+        view.empty = label("正在读取最近记录…", 14);
+        view.empty.setGravity(Gravity.CENTER);
+        view.empty.setPadding(dp(16), dp(12), dp(16), dp(12));
+        view.empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        view.page.body.addView(view.empty, new LinearLayout.LayoutParams(-1, 0, 1f));
         view.page.action("关闭", false, () -> revoke(view));
-        view.list.setEmptyView(empty);
+        view.list.setEmptyView(view.empty);
         view.list.setOnItemClickListener((parent, row, index, id) -> {
             if (view.live() && index >= 0 && index < view.metadata.size() && view.metadata.get(index).fieldCount > 0) {
                 openRecord(view, view.metadata.get(index));
@@ -303,24 +341,52 @@ final class IslandCaptureEditorUi {
         @Override public IslandCapturePreview.Summary getItem(int position) { return view.metadata.get(position); }
         @Override public long getItemId(int position) { return getItem(position).handle; }
         @Override public boolean hasStableIds() { return true; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int position) { return getItem(position).fieldCount > 0; }
         @Override public View getView(int position, View recycled, ViewGroup parent) {
-            LinearLayout row = recycled instanceof LinearLayout ? (LinearLayout) recycled : ui.column();
-            if (row.getChildCount() == 0) {
-                row.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
-                row.setMinimumHeight(dp(66));
-                row.setPadding(dp(10), dp(6), dp(10), dp(6));
-                row.setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 10));
-                row.addView(label("", 13));
-                TextView fragment = ui.primary("", 16);
-                fragment.setMaxLines(2);
-                fragment.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(fragment);
-            }
-            IslandCapturePreview.Summary item = getItem(position);
-            row.setTag(item.handle);
-            ((TextView) row.getChildAt(0)).setText(identity(item));
-            ((TextView) row.getChildAt(1)).setText("");
+            RecordRow row = recycled instanceof RecordRow ? (RecordRow) recycled : new RecordRow();
+            row.bind(getItem(position));
             return row;
+        }
+    }
+
+    private final class RecordRow extends LinearLayout {
+        private final TextView title = ui.primary("", 15);
+        private final TextView fragment = ui.primary("", 14);
+        private final TextView details = label("", 12);
+
+        RecordRow() {
+            super(activity);
+            setOrientation(VERTICAL);
+            setLayoutParams(new AbsListView.LayoutParams(-1, -2));
+            setMinimumHeight(dp(78));
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
+            setBackground(activity.ui().roundedBg(activity.ui().COLOR_SURFACE, 12));
+            title.setTypeface(title.getTypeface(), Typeface.BOLD);
+            addView(title, ui.spaced(2));
+            // 片段异步填入，预留两行以免读取时改变列表位置。
+            fragment.setLines(2);
+            fragment.setEllipsize(TextUtils.TruncateAt.END);
+            addView(fragment, ui.spaced(2));
+            addView(details);
+        }
+
+        void bind(IslandCapturePreview.Summary item) {
+            setTag(item.handle);
+            boolean available = item.fieldCount > 0;
+            title.setText(viewName(item.packageName));
+            title.setTextColor(available ? activity.ui().COLOR_TEXT_PRIMARY : activity.ui().COLOR_TEXT_SECONDARY);
+            fragment.setText("");
+            fragment.setVisibility(available ? View.VISIBLE : View.GONE);
+            details.setText(recordDetails(item));
+        }
+
+        void clear() {
+            setTag(null);
+            title.setText("");
+            fragment.setText("");
+            details.setText("");
         }
     }
 
@@ -394,9 +460,9 @@ final class IslandCaptureEditorUi {
         if (view.list == null) return;
         for (int i = 0; i < view.list.getChildCount(); i++) {
             View child = view.list.getChildAt(i);
-            if (child instanceof LinearLayout) {
-                LinearLayout row = (LinearLayout) child;
-                TextView fragment = (TextView) row.getChildAt(1);
+            if (child instanceof RecordRow) {
+                RecordRow row = (RecordRow) child;
+                TextView fragment = row.fragment;
                 String value = visible.contains(row.getTag()) ? view.snippets.get(row.getTag()) : null;
                 if (!TextUtils.equals(fragment.getText(), value == null ? "" : value)) fragment.setText(value);
             }
@@ -409,6 +475,7 @@ final class IslandCaptureEditorUi {
         // setAdapter 会同步触发列表回调，先让后续工作看见该列表已失效。
         view.list = null;
         view.rows = null;
+        view.empty = null;
         view.snippetPending = false;
         if (list != null) {
             list.setOnScrollListener(null);
@@ -421,14 +488,18 @@ final class IslandCaptureEditorUi {
 
     private void openRecord(Viewer view, IslandCapturePreview.Summary record) {
         if (view.preview != null || !view.live()) return;
+        View first = view.list.getChildAt(0);
+        view.firstVisibleHandle = first != null && first.getTag() instanceof Long ? (Long) first.getTag() : null;
+        view.firstVisibleOffset = first == null ? 0 : first.getTop() - view.list.getPaddingTop();
         releaseList(view);
         clearContent(view);
-        view.page.title("编辑显示规则");
-        view.page.body.addView(label("正在读取登记字段…", 14));
-        view.page.action("取消", false, () -> revoke(view));
+        view.page.title("编辑规则");
+        view.page.body.addView(label("正在读取通知字段…", 14));
         long deadline = now() + PREVIEW_MS;
         Preview preview = new Preview(record, deadline, this::checkLive);
         view.preview = preview;
+        view.page.onBack(() -> cancelEdit(view, preview));
+        view.page.action("返回记录", false, () -> cancelEdit(view, preview));
         view.loadingDetails = true;
         main.postDelayed(preview.expire, Math.max(0, deadline - now()));
         readPage(view, preview, 0);
@@ -452,7 +523,7 @@ final class IslandCaptureEditorUi {
                     if (current != view || view.preview != preview || !view.live()
                             || !preview.lifetime.acceptPage(now(), page)) {
                         if (ownsTicket) workerClose(reply);
-                        revoke(view);
+                        if (view.preview == preview) revoke(view);
                         return;
                     }
                     preview.ticket = reply;
@@ -466,7 +537,7 @@ final class IslandCaptureEditorUi {
                 });
             } catch (IOException | RuntimeException denied) {
                 if (opened != null) closeTicket(opened);
-                main.post(() -> revoke(view));
+                main.post(() -> { if (view.preview == preview) revoke(view); });
             }
         });
     }
@@ -478,44 +549,88 @@ final class IslandCaptureEditorUi {
     private void renderEditor(Viewer view, Preview preview) {
         if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
         clearContent(view);
-        view.confirming = false;
+        view.pendingConfirmation = null;
         view.confirmation = null;
-        view.page.title("编辑显示规则");
+        view.page.title("编辑规则");
         IslandCaptureEditor editor = preview.lifetime.editor;
         LinearLayout content = view.page.scrolling();
-        content.addView(ui.heading(viewName(preview.record.packageName), 17), ui.spaced(4));
-        content.addView(label(IslandRuleEditorUi.typeLabel(editor.notificationType()), 13), ui.spaced(12));
-        content.addView(ui.heading("正文预览", 15), ui.spaced(4));
-        view.textPreview = ui.primary("", 17);
-        view.textPreview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content.addView(view.textPreview, ui.spaced(12));
-        content.addView(ui.heading("显示顺序", 15), ui.spaced(4));
-        content.addView(label("长按拖动，或用上下按钮调整顺序。", 13), ui.spaced(6));
+        ScrollView scroll = (ScrollView) content.getParent();
+        view.editorScroll = scroll;
+        addRuleIdentity(content, preview.record.packageName, editor.notificationType());
+        LinearLayout previewCard = ui.previewCard();
+        view.textPreview = ui.previewBody();
+        previewCard.addView(view.textPreview, ui.spaced(0));
+        content.addView(previewCard, ui.spaced(12));
+
+        view.fieldCount = ui.orderCount();
+        LinearLayout orderCard = ui.orderCard(view.fieldCount, "长按字段拖动排序。");
         view.selected = ui.column();
-        content.addView(view.selected, ui.spaced(12));
-        content.addView(ui.heading("本条通知的字段", 15), ui.spaced(4));
-        content.addView(label("最多选择 " + IslandCaptureEditor.MAX_SELECTION + " 个字段。", 13), ui.spaced(8));
+        orderCard.addView(view.selected, ui.spaced(0));
+        content.addView(orderCard, ui.spaced(12));
+
+        content.addView(ui.heading("添加字段", 15), ui.spaced(4));
+        content.addView(label("点按标签添加或移除，最多 " + IslandCaptureEditor.MAX_SELECTION + " 项。", 12), ui.spaced(8));
         Map<IslandRulePaths.Entry, CheckBox> choices = new LinkedHashMap<>();
+        Map<FieldGroup, List<IslandCapturePreview.Field>> groups = new EnumMap<>(FieldGroup.class);
         for (IslandCapturePreview.Field field : editor.fields()) {
-            IslandRulePaths.Entry path = field.path;
-            CheckBox choice = ui.choice(IslandCaptureEditor.displayValue(field), path);
-            content.addView(choice, ui.spaced(6));
-            choices.put(path, choice);
-            choice.setOnClickListener(v -> {
-                if (current != view || view.preview != preview || view.confirming) return;
-                if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
-                editor.toggle(path);
-                updateChoices(editor, choices);
-                renderOrder(view, preview);
-            });
+            groups.computeIfAbsent(FieldGroup.of(field.path), group -> new ArrayList<>()).add(field);
+        }
+        for (Map.Entry<FieldGroup, List<IslandCapturePreview.Field>> group : groups.entrySet()) {
+            SettingsFlowLayout chips = ui.fieldGroup(content, group.getKey());
+            for (IslandCapturePreview.Field field : group.getValue()) {
+                addFieldChoice(view, preview, editor, content, scroll, chips, field, choices);
+            }
         }
         if (!canConfirmSave(view)) {
-            content.addView(label("当前会话可预览字段。保存需要 SystemUI 授权。", 13));
+            view.page.notice("保存规则需要 SystemUI 授权。");
         }
-        view.page.action("取消编辑", false, () -> cancelEdit(view, preview));
-        view.save = view.page.action("保存规则", true, () -> prepareConfirmation(view, preview));
+        view.page.exitEdits(() -> !editor.order().isEmpty(), () -> cancelEdit(view, preview));
+        view.page.action("取消", false, view.page::cancelEdits);
+        view.save = view.page.action("下一步", true, () -> prepareConfirmation(view, preview));
         updateChoices(editor, choices);
         renderOrder(view, preview);
+        int position = view.editorScrollY;
+        if (position > 0) afterLayout(content, () -> scroll.scrollTo(0, position));
+    }
+
+    private void addFieldChoice(Viewer view, Preview preview, IslandCaptureEditor editor, LinearLayout content,
+            ScrollView scroll, SettingsFlowLayout chips, IslandCapturePreview.Field field,
+            Map<IslandRulePaths.Entry, CheckBox> choices) {
+        IslandRulePaths.Entry path = field.path;
+        CheckBox chip = ui.fieldChip(IslandRuleEditorUi.readableExample(IslandCaptureEditor.displayValue(field)), path);
+        choices.put(path, chip);
+        chips.addView(chip);
+        chip.setOnClickListener(v -> {
+            if (current != view || view.preview != preview || view.pendingConfirmation != null) return;
+            if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
+            // 预览和排序卡片会改变高度，选用字段后保持当前标签的视窗位置。
+            int offset = fieldTop(scroll, chip) - scroll.getScrollY();
+            editor.toggle(path);
+            updateChoices(editor, choices);
+            renderOrder(view, preview);
+            afterLayout(content, () -> scroll.scrollTo(0, fieldTop(scroll, chip) - offset));
+        });
+    }
+
+    private static int fieldTop(ScrollView scroll, View chip) {
+        Rect bounds = new Rect();
+        scroll.offsetDescendantRectToMyCoords(chip, bounds);
+        return bounds.top;
+    }
+
+    private void addRuleIdentity(LinearLayout content, String packageName, IslandNotificationType type) {
+        content.addView(ui.heading(viewName(packageName), 15), ui.spaced(3));
+        content.addView(label(IslandRuleEditorUi.typeLabel(type), 12), ui.spaced(12));
+    }
+
+    private static void afterLayout(View view, Runnable action) {
+        view.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View target, int l, int t, int r, int b,
+                    int oldL, int oldT, int oldR, int oldB) {
+                target.removeOnLayoutChangeListener(this);
+                action.run();
+            }
+        });
     }
 
     private void cancelEdit(Viewer view, Preview preview) {
@@ -531,7 +646,7 @@ final class IslandCaptureEditorUi {
         for (Map.Entry<IslandRulePaths.Entry, CheckBox> choice : choices.entrySet()) {
             boolean checked = order.contains(choice.getKey());
             choice.getValue().setChecked(checked);
-            choice.getValue().setEnabled(checked || order.size() < IslandCaptureEditor.MAX_SELECTION);
+            IslandRuleEditorUi.setActionEnabled(choice.getValue(), checked || order.size() < IslandCaptureEditor.MAX_SELECTION);
         }
     }
 
@@ -545,16 +660,20 @@ final class IslandCaptureEditorUi {
     private void renderOrder(Viewer view, Preview preview) {
         IslandCaptureEditor editor = preview.lifetime.editor;
         String text = editor.preview();
+        view.fieldCount.setText(String.format(Locale.getDefault(), "%d / %d",
+                editor.order().size(), IslandCaptureEditor.MAX_SELECTION));
         view.textPreview.setText(text.isEmpty() ? "预览暂无正文" : text);
+        view.textPreview.setTextColor(text.isEmpty() ? activity.ui().COLOR_TEXT_SECONDARY
+                : activity.ui().COLOR_TEXT_PRIMARY);
         IslandRuleEditorUi.setActionEnabled(view.save,
                 view.loadedDetails && canConfirmSave(view) && !editor.order().isEmpty());
-        IslandRuleEditorUi.scrub(view.selected);
         IslandRuleOrderUi.render(view.selected, editor.order(), path -> example(editor, path),
                 (path, index) -> move(view, preview, path, index));
+        if (editor.order().isEmpty()) view.selected.addView(label("勾选下方字段后，可在这里调整顺序。", 13));
     }
 
     private void move(Viewer view, Preview preview, IslandRulePaths.Entry path, int to) {
-        if (current != view || view.preview != preview || view.confirming) return;
+        if (current != view || view.preview != preview || view.pendingConfirmation != null) return;
         if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
         IslandCaptureEditor editor = preview.lifetime.editor;
         if (editor.move(editor.order().indexOf(path), to)) renderOrder(view, preview);
@@ -569,7 +688,8 @@ final class IslandCaptureEditorUi {
     }
 
     private void prepareConfirmation(Viewer view, Preview preview) {
-        if (current != view || view.preview != preview || view.confirming || view.saving || !canConfirmSave(view)) return;
+        if (current != view || view.preview != preview || view.pendingConfirmation != null
+                || view.saving || !canConfirmSave(view)) return;
         if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
         IslandCaptureIpc.PreviewTicket ticket = preview.ticket;
         long createdAt = System.currentTimeMillis();
@@ -577,10 +697,12 @@ final class IslandCaptureEditorUi {
         IslandCaptureEditor.Candidate candidate = editor.candidate(preview.record.packageName, createdAt);
         IslandNotificationType type = editor.notificationType();
         if (candidate == null) { feedback.accept("当前选项无法生成规则。"); return; }
-        view.confirming = true;
+        view.pendingConfirmation = candidate;
+        view.editorScrollY = view.editorScroll.getScrollY();
         clearContent(view);
+        view.page.title("保存规则");
         view.page.body.addView(label("正在核对保存权限…", 14));
-        view.page.action("取消", false, () -> cancelEdit(view, preview));
+        addReturnToEditor(view, preview, candidate);
         worker.execute(() -> {
             try {
                 requireSave(view, preview, ticket);
@@ -589,48 +711,69 @@ final class IslandCaptureEditorUi {
                 Confirmation confirmation = new Confirmation(ticket, candidate, createdAt, listing);
                 main.post(() -> showConfirmation(view, preview, confirmation));
             } catch (IOException | RuntimeException denied) {
-                main.post(() -> { if (view.preview == preview && view.confirming) denySave(view); });
+                main.post(() -> {
+                    // 返回后可能已发起新的保存确认，旧结果仅属于原候选。
+                    if (view.preview == preview && view.pendingConfirmation == candidate) denySave(view);
+                });
             }
         });
     }
 
+    private void addReturnToEditor(Viewer view, Preview preview, IslandCaptureEditor.Candidate candidate) {
+        Runnable back = () -> {
+            if (current == view && view.preview == preview && view.pendingConfirmation == candidate) {
+                renderEditor(view, preview);
+            }
+        };
+        view.page.dialog.setCanceledOnTouchOutside(false);
+        view.page.onBack(back);
+        view.page.action("返回编辑", false, back);
+    }
+
     private void showConfirmation(Viewer view, Preview preview, Confirmation confirmation) {
-        if (current != view || view.preview != preview || !view.confirming || view.saving) return;
+        IslandCaptureEditor.Candidate candidate = confirmation.candidate;
+        if (current != view || view.preview != preview || view.pendingConfirmation != candidate || view.saving) return;
         if (!view.live() || !preview.lifetime.live(now())) { revoke(view); return; }
         view.confirmation = confirmation;
         clearContent(view);
-        view.page.title("确认保存规则");
-        IslandCaptureEditor.Candidate candidate = confirmation.candidate;
+        view.page.title(confirmation.targets.isEmpty() ? "新增规则" : "保存规则");
         IslandCaptureEditor editor = preview.lifetime.editor;
         LinearLayout details = view.page.scrolling();
-        details.addView(ui.heading(viewName(candidate.packageName), 17), ui.spaced(4));
-        details.addView(label(IslandRuleEditorUi.typeLabel(editor.notificationType()), 13), ui.spaced(8));
+        addRuleIdentity(details, candidate.packageName, editor.notificationType());
+        addReturnToEditor(view, preview, candidate);
+        if (confirmation.targets.isEmpty()) {
+            details.addView(label(NEW_RULE_ORDER_HINT, 13), ui.spaced(12));
+            view.page.action("新增规则", true, () -> save(view, preview, confirmation, null));
+        } else {
+            addSaveOptions(view, preview, confirmation, details);
+        }
+        details.addView(ui.heading("正文顺序", 15), ui.spaced(6));
         for (IslandRulePaths.Entry path : candidate.paths) {
             details.addView(ui.fieldLabel(example(editor, path), path.path), ui.spaced(6));
         }
-        view.page.action("返回编辑", false, () -> {
-            if (current == view && view.confirmation == confirmation) renderEditor(view, preview);
-        });
-        details.addView(label("如果已有规则先命中，新增规则可能不会显示。可在已保存规则中管理先命中的规则。", 13),
+    }
+
+    private void addSaveOptions(Viewer view, Preview preview, Confirmation confirmation, LinearLayout details) {
+        LinearLayout methods = activity.ui().panel();
+        methods.addView(ui.heading("保存方式", 15), ui.spaced(4));
+        methods.addView(label("更新保留原规则的顺序和启停状态。" + NEW_RULE_ORDER_HINT, 13),
                 ui.spaced(8));
-        if (confirmation.targets.isEmpty()) {
-            view.page.action("新增规则", true, () -> save(view, preview, confirmation, null));
-            return;
-        }
-        details.addView(ui.heading("保存方式", 15), ui.spaced(4));
-        details.addView(label("更新会保留原规则的顺序和启停状态。", 13), ui.spaced(8));
         RadioGroup options = new RadioGroup(activity);
+        options.setOrientation(LinearLayout.VERTICAL);
         Map<Integer, String> targets = new LinkedHashMap<>();
-        details.addView(options, ui.spaced(8));
+        methods.addView(options, ui.spaced(0));
         for (IslandRuleManagerUi.Row target : confirmation.targets) {
-            boolean narrow = target.notificationType == null && editor.notificationType() != null;
-            String title = narrow ? "更新应用级规则，收窄到当前通知类型 · " : "更新原规则 · ";
+            boolean narrow = target.notificationType == null && preview.lifetime.editor.notificationType() != null;
+            String title = narrow ? "更新应用级规则（仅匹配当前通知类型） · " : "更新规则 · ";
             RadioButton option = ui.radio(title + target.summary, String.join(" → ", target.orderedPaths));
             targets.put(option.getId(), target.entry.id);
-            options.addView(option, ui.spaced(6));
+            RadioGroup.LayoutParams row = new RadioGroup.LayoutParams(-1, -2);
+            row.bottomMargin = dp(6);
+            options.addView(option, row);
         }
         RadioButton create = ui.radio("新增规则", null);
-        options.addView(create, ui.spaced(6));
+        options.addView(create, new RadioGroup.LayoutParams(-1, -2));
+        details.addView(methods, ui.spaced(12));
         Button save = view.page.action("保存规则", true, () -> {
             int selected = options.getCheckedRadioButtonId();
             if (selected == create.getId() || targets.containsKey(selected)) {
@@ -639,8 +782,10 @@ final class IslandCaptureEditorUi {
         });
         IslandRuleEditorUi.setActionEnabled(save, false);
         options.setOnCheckedChangeListener((group, selected) -> {
-            save.setText(selected == create.getId() ? "新增规则" : "更新规则");
-            IslandRuleEditorUi.setActionEnabled(save, selected == create.getId() || targets.containsKey(selected));
+            boolean creating = selected == create.getId();
+            boolean updating = targets.containsKey(selected);
+            save.setText(creating ? "新增规则" : updating ? "更新规则" : "保存规则");
+            IslandRuleEditorUi.setActionEnabled(save, creating || updating);
         });
     }
 
@@ -673,6 +818,7 @@ final class IslandCaptureEditorUi {
             return;
         }
         view.confirmation = null;
+        view.pendingConfirmation = null;
         view.saving = true;
         IslandCaptureIpc.PreviewTicket ticket = confirmation.ticket;
         IslandCaptureEditor.Candidate candidate = confirmation.candidate;
@@ -778,14 +924,17 @@ final class IslandCaptureEditorUi {
     }
 
     private static void clearEditorViews(Viewer view) {
+        view.editorScroll = null;
         view.textPreview = null;
+        view.fieldCount = null;
         view.selected = null;
         view.save = null;
     }
 
-    private String identity(IslandCapturePreview.Summary record) {
-        return viewName(record.packageName) + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
-                .format(new Date(record.capturedAt)) + "\n" + (record.fieldCount > 0 ? record.fieldCount + " 项" : record.reason);
+    private static String recordDetails(IslandCapturePreview.Summary record) {
+        return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+                .format(new Date(record.capturedAt)) + " · "
+                + (record.fieldCount > 0 ? record.fieldCount + " 个字段" : record.reason);
     }
 
     private String viewName(String name) {

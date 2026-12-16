@@ -118,6 +118,7 @@ final class SettingsAdvancedPage {
     private EditText sideSeparatorInput;
     private LinearLayout ruleSectionPanel;
     private TextView ruleSectionSummary;
+    private Switch islandCaptureSwitch;
     private Switch hideTimeNormalSwitch;
     private Switch hideTimeMediaSwitch;
     private Switch hideTimeDeviceSwitch;
@@ -129,6 +130,7 @@ final class SettingsAdvancedPage {
     private boolean pendingCompatRetry;
     private boolean pendingMarqueeBounce;
     private boolean pendingIslandRichText;
+    private boolean pendingIslandCaptureEnabled;
     private boolean pendingDisableIslandProperty;
     private boolean pendingDisableIslandFeatureCache;
     private boolean pendingHideNotificationIcons;
@@ -200,14 +202,19 @@ final class SettingsAdvancedPage {
         rulePanel.addView(manager, ui.matchWrap(ui.dp(8)));
         rulePanel.addView(ruleStatus, ui.matchWrap(ui.dp(8)));
         rulePanel.addView(projection, ui.matchWrap(ui.dp(8)));
-        Button startCapture = ui.actionButton("开启最近记录", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);
+        ui.addSettingSubheading(rulePanel, "最近记录");
+        islandCaptureSwitch = ui.createSwitch("常驻捕获");
+        rulePanel.addView(islandCaptureSwitch, ui.matchWrap(ui.dp(4)));
+        ui.addSettingSummary(rulePanel, "设备重启后需首次解锁才能开始采集。"
+                + "开启常驻捕获后，锁屏和息屏期间也会记录，FocusRestore 无需在后台常驻。"
+                + "解锁后可查看记录或保存规则。");
+        Button startCapture = ui.actionButton("开启临时捕获", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);
         TextView captureStatus = ui.text("", 13, ui.COLOR_TEXT_SECONDARY);
         Button recentCapture = ui.actionButton("从最近记录新增或更新规则", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);
-        Button endCapture = ui.actionButton("结束并清空最近记录", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);
+        Button endCapture = ui.actionButton("结束临时捕获并清空记录", ui.COLOR_SURFACE_HIGH, ui.COLOR_PRIMARY);
         for (View control : new View[] {startCapture, captureStatus, recentCapture, endCapture}) {
             rulePanel.addView(control, ui.matchWrap(ui.dp(8)));
         }
-        ui.addSettingDivider(rulePanel);
         ui.addSettingSubheading(rulePanel, "规则包迁移");
         rulePanel.addView(ui.text("导入会先预览新增规则，同类型规则可逐条选择替换。导出默认清除示例文字。",
                 13, ui.COLOR_TEXT_SECONDARY), ui.matchWrap(ui.dp(8)));
@@ -221,12 +228,13 @@ final class SettingsAdvancedPage {
         navigation.addCollapsibleSection(root, "自定义规则", rulePanel);
         rulePackUi.bind(importPack, exportPack, cancelPack, packStatus);
         ruleImportUi.bind(ruleStatus, projection, manager, () -> {
-            if (!islandCaptureUi.openRecent()) ui.showFeedback("请先开启最近记录并等待捕获通知。");
+            if (!islandCaptureUi.openRecent()) ui.showFeedback("请先开启捕获并等待新的焦点通知。");
         });
+        islandCaptureUi.setBackgroundEnabled(pendingIslandCaptureEnabled);
         islandCaptureUi.bind(startCapture, endCapture, captureStatus, recentCapture);
         ruleSectionPanel = rulePanel;
         navigation.searchTarget("rules", manager);
-        navigation.searchTarget("ruleCapture", startCapture);
+        navigation.searchTarget("ruleCapture", islandCaptureSwitch);
         navigation.searchTarget("ruleImport", importPack);
         navigation.searchTarget("ruleExport", exportPack);
     }
@@ -396,6 +404,7 @@ final class SettingsAdvancedPage {
         outState.putBoolean("m3.bounce", pendingMarqueeBounce);
         outState.putBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         outState.putBoolean("m3.islandRichText", pendingIslandRichText);
+        outState.putBoolean("m3.islandCaptureEnabled", pendingIslandCaptureEnabled);
         outState.putInt("m3.islandTextMode", pendingIslandTextMode);
         outState.putBoolean("m3.property", pendingDisableIslandProperty);
         outState.putBoolean("m3.cache", pendingDisableIslandFeatureCache);
@@ -419,6 +428,7 @@ final class SettingsAdvancedPage {
         pendingMarqueeBounce = state.getBoolean("m3.bounce", pendingMarqueeBounce);
         pendingMarqueeUpdateOptimization = state.getBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         pendingIslandRichText = state.getBoolean("m3.islandRichText", pendingIslandRichText);
+        pendingIslandCaptureEnabled = state.getBoolean("m3.islandCaptureEnabled", pendingIslandCaptureEnabled);
         pendingIslandTextMode = state.getInt("m3.islandTextMode", pendingIslandTextMode);
         pendingDisableIslandProperty = state.getBoolean("m3.property", pendingDisableIslandProperty);
         pendingDisableIslandFeatureCache = state.getBoolean("m3.cache", pendingDisableIslandFeatureCache);
@@ -441,6 +451,7 @@ final class SettingsAdvancedPage {
         pendingMarqueeBounce = settings.marqueeBounce;
         pendingMarqueeUpdateOptimization = settings.marqueeUpdateOptimization;
         pendingIslandRichText = settings.islandRichText;
+        pendingIslandCaptureEnabled = settings.islandCaptureEnabled;
         pendingIslandTextMode = settings.islandTextMode;
         pendingDisableIslandProperty = settings.disableIslandProperty;
         pendingDisableIslandFeatureCache = settings.disableIslandFeatureCache;
@@ -463,6 +474,7 @@ final class SettingsAdvancedPage {
         editor.marqueeBounce(pendingMarqueeBounce);
         editor.marqueeUpdateOptimization(pendingMarqueeUpdateOptimization);
         editor.islandRichText(pendingIslandRichText);
+        editor.islandCaptureEnabled(pendingIslandCaptureEnabled);
         editor.disableIslandProperty(pendingDisableIslandProperty);
         editor.disableIslandFeatureCache(pendingDisableIslandFeatureCache);
         editor.hideNotificationIcons(pendingHideNotificationIcons);
@@ -497,6 +509,7 @@ final class SettingsAdvancedPage {
         sideSeparatorInput = null;
         ruleSectionPanel = null;
         ruleSectionSummary = null;
+        islandCaptureSwitch = null;
         hideTimeNormalSwitch = null;
         hideTimeMediaSwitch = null;
         hideTimeDeviceSwitch = null;
@@ -546,6 +559,11 @@ final class SettingsAdvancedPage {
             pendingIslandRichText = c;
             changed.run();
         });
+        if (islandCaptureSwitch != null) islandCaptureSwitch.setOnCheckedChangeListener((button, checked) -> {
+            pendingIslandCaptureEnabled = checked;
+            islandCaptureUi.setBackgroundEnabled(checked);
+            changed.run();
+        });
         if (generalSeparatorInput != null) {
             addPageTextWatcher(generalSeparatorInput, separatorWatcher(generalSeparatorInput, true));
         }
@@ -583,6 +601,8 @@ final class SettingsAdvancedPage {
         gestures.syncControls();
         hideNotificationIconsSwitch.setChecked(pendingHideNotificationIcons);
         islandRichTextSwitch.setChecked(pendingIslandRichText);
+        islandCaptureSwitch.setChecked(pendingIslandCaptureEnabled);
+        islandCaptureUi.setBackgroundEnabled(pendingIslandCaptureEnabled);
         syncIslandTextModeField();
         hideTimeNormalSwitch.setChecked(pendingHideTimeNormal);
         hideTimeMediaSwitch.setChecked(pendingHideTimeMedia);

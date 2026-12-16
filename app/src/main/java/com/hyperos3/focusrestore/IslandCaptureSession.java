@@ -221,7 +221,7 @@ public final class IslandCaptureSession implements AutoCloseable {
             if (authorization != IdentityAuthorization.CONFIRMED) {
                 rejectedAuthUnverified++;
                 reason = Reason.AUTH_UNVERIFIED;
-            } else if (lockState != LockState.UNLOCKED) {
+            } else if (!bodyAllowed()) {
                 reason = lockReason();
             }
             long reservation = reason == null ? MAX_RECORD_BYTES : 0;
@@ -315,8 +315,8 @@ public final class IslandCaptureSession implements AutoCloseable {
                         item.fixedReason));
                 return;
             }
-            // 准入时二次核对；已锁定的任务不调用源，也不会解锁后回填锁屏正文。
-            if (lockState != LockState.UNLOCKED) {
+            // 旧格式采样在执行前复核锁屏；最近记录由 Runtime 负责采集准入和撤销。
+            if (!bodyAllowed()) {
                 publish(item, withoutBody(item, State.LOCKED_PLACEHOLDER, lockReason()));
                 return;
             }
@@ -413,6 +413,11 @@ public final class IslandCaptureSession implements AutoCloseable {
         return lockState == LockState.LOCKED ? Reason.LOCKED : Reason.LOCK_STATE_UNKNOWN;
     }
 
+    private boolean bodyAllowed() {
+        // 最近记录只处理 Runtime 已筛选的标量，锁屏时是否收集由其会话模式决定。
+        return liveHistory || lockState == LockState.UNLOCKED;
+    }
+
     private boolean stale(Pending item) {
         return item.generation != generation || !enabled || closed;
     }
@@ -421,7 +426,7 @@ public final class IslandCaptureSession implements AutoCloseable {
         synchronized (monitor) {
             if (stale(item)) { droppedSessionStale++; return false; }
             // 不宣称取消在途回调；若读取中锁屏，正文不得进入完成缓冲。
-            if (record.state == State.CAPTURED && lockState != LockState.UNLOCKED) {
+            if (record.state == State.CAPTURED && !bodyAllowed()) {
                 record = withoutBody(item, State.LOCKED_PLACEHOLDER, lockReason());
             }
             if (record.state == State.LOCKED_PLACEHOLDER) lockedPlaceholders++;

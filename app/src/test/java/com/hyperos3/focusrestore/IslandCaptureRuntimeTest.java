@@ -23,7 +23,7 @@ public class IslandCaptureRuntimeTest {
     private static final String BODY_KEY = "android.text";
     private final AtomicBoolean eligible = new AtomicBoolean(true);
     private final Object connection = new Object();
-    private final IslandCaptureRuntime runtime = new IslandCaptureRuntime(eligible::get,
+    private final IslandCaptureRuntime runtime = new IslandCaptureRuntime(eligible::get, () -> true,
             () -> new IslandCaptureRuntime.PreviewAccess(connection, USER), () -> 0,
             pkg -> TARGET.equals(pkg) ? UID : UID + 1);
 
@@ -222,7 +222,7 @@ public class IslandCaptureRuntimeTest {
         Object connection = new Object();
         Object entry = new Object();
         Object sbn = new Object();
-        IslandCaptureRuntime capture = new IslandCaptureRuntime(eligible::get,
+        IslandCaptureRuntime capture = new IslandCaptureRuntime(eligible::get, () -> true,
                 () -> new IslandCaptureRuntime.PreviewAccess(connection, USER), () -> 0, pkg -> UID);
         IslandCaptureRuntime.Grant grant = capture.start(capture.status().epoch, USER);
         assertNotNull(grant);
