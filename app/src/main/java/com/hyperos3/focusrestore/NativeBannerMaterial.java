@@ -102,7 +102,7 @@ final class NativeBannerMaterial {
             }
             ready = true;
         } catch (Throwable error) {
-            Log.w(TAG, "banner HUN resources not ready; retain legacy content and material", error);
+            Log.w(TAG, "banner HUN resources not ready; retain legacy material", error);
         }
         readyResources = resources;
         readyConfiguration = new Configuration(configuration);
@@ -325,7 +325,7 @@ final class NativeBannerMaterial {
             }
         }
 
-        /** 混色仍读取系统日夜资源；GLASS文字独立选Dark Modal，不强制背景Context。 */
+        /** 混色和普通横幅正文跟随 SystemUI 当前日夜配置，避免借用通知行强制主题。 */
         private int[] loadNotificationBlendColors(Object current, boolean hun, boolean focusHun) {
             Object owner = FocusReflection.getObjectField(current, "context");
             if (!(owner instanceof Context)) throw new IllegalStateException("SystemUI blend context unavailable");

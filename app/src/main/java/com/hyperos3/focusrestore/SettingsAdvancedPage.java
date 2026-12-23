@@ -123,10 +123,12 @@ final class SettingsAdvancedPage {
     private Switch hideTimeMediaSwitch;
     private Switch hideTimeDeviceSwitch;
     private Switch interceptElementAnimationSwitch;
+    private Switch classicNotificationGlassSwitch;
     private boolean pendingHideTimeNormal;
     private boolean pendingHideTimeMedia;
     private boolean pendingHideTimeDevice;
     private boolean pendingInterceptElementAnimation = FocusRestoreSettings.DEFAULT_INTERCEPT_ELEMENT_ANIMATION;
+    private boolean pendingClassicNotificationGlass = FocusRestoreSettings.DEFAULT_CLASSIC_NOTIFICATION_GLASS;
     private boolean pendingCompatRetry;
     private boolean pendingMarqueeBounce;
     private boolean pendingIslandRichText;
@@ -289,6 +291,10 @@ final class SettingsAdvancedPage {
         interceptElementAnimationSwitch = ui.createSwitch("拦截应用退出/点击时的元素动画（OS3）");
         delayPanel.addView(interceptElementAnimationSwitch, ui.matchWrap(ui.dp(4)));
         ui.addSettingSummary(delayPanel, "仅适用于 OS3，默认开启。拦截应用与焦点图标之间的元素转场；关闭后恢复系统判断。仍可能出现图标残留。");
+        ui.addSettingDivider(delayPanel);
+        classicNotificationGlassSwitch = ui.createSwitch("恢复经典控制中心通知玻璃材质（OS4）");
+        delayPanel.addView(classicNotificationGlassSwitch, ui.matchWrap(ui.dp(4)));
+        ui.addSettingSummary(delayPanel, "已使用经典控制中心时，尝试恢复通知卡片的玻璃效果。需使用默认主题并开启系统模糊和玻璃材质。更改后请重启系统界面。");
         navigation.addCollapsibleSection(root, "滚动与兼容", delayPanel);
     }
 
@@ -387,6 +393,7 @@ final class SettingsAdvancedPage {
         boolean os4 = hookMode.getAsInt() == FocusRestoreSettings.HOOK_MODE_OS4;
         ui.setControlEnabled(hideNotificationIconsSwitch, os4);
         ui.setControlEnabled(interceptElementAnimationSwitch, !os4);
+        ui.setControlEnabled(classicNotificationGlassSwitch, os4);
         // 保留容器只对 OS4 的左侧图标容器有意义，并且必须依附于总隐藏开关。
         updateExperimentalControls();
     }
@@ -399,6 +406,7 @@ final class SettingsAdvancedPage {
         outState.putBoolean("m3.hideTimeMedia", pendingHideTimeMedia);
         outState.putBoolean("m3.hideTimeDevice", pendingHideTimeDevice);
         outState.putBoolean("m3.interceptElementAnimation", pendingInterceptElementAnimation);
+        outState.putBoolean("m3.classicNotificationGlass", pendingClassicNotificationGlass);
         outState.putInt("m3.delay", pendingDelayMs);
         outState.putBoolean("m3.retry", pendingCompatRetry);
         outState.putBoolean("m3.bounce", pendingMarqueeBounce);
@@ -423,6 +431,8 @@ final class SettingsAdvancedPage {
         pendingHideTimeDevice = state.getBoolean("m3.hideTimeDevice", pendingHideTimeDevice);
         pendingInterceptElementAnimation = state.getBoolean("m3.interceptElementAnimation",
                 pendingInterceptElementAnimation);
+        pendingClassicNotificationGlass = state.getBoolean("m3.classicNotificationGlass",
+                pendingClassicNotificationGlass);
         pendingDelayMs = state.getInt("m3.delay", pendingDelayMs);
         pendingCompatRetry = state.getBoolean("m3.retry", pendingCompatRetry);
         pendingMarqueeBounce = state.getBoolean("m3.bounce", pendingMarqueeBounce);
@@ -446,6 +456,7 @@ final class SettingsAdvancedPage {
         pendingHideTimeMedia = settings.hideTimeMedia;
         pendingHideTimeDevice = settings.hideTimeDevice;
         pendingInterceptElementAnimation = settings.interceptElementAnimation;
+        pendingClassicNotificationGlass = settings.classicNotificationGlass;
         pendingDelayMs = settings.marqueeDelayMs;
         pendingCompatRetry = settings.compatRetry;
         pendingMarqueeBounce = settings.marqueeBounce;
@@ -469,6 +480,7 @@ final class SettingsAdvancedPage {
         editor.hideTimeMedia(pendingHideTimeMedia);
         editor.hideTimeDevice(pendingHideTimeDevice);
         editor.interceptElementAnimation(pendingInterceptElementAnimation);
+        editor.classicNotificationGlass(pendingClassicNotificationGlass);
         editor.marqueeDelayMs(pendingDelayMs);
         editor.compatRetry(pendingCompatRetry);
         editor.marqueeBounce(pendingMarqueeBounce);
@@ -514,6 +526,7 @@ final class SettingsAdvancedPage {
         hideTimeMediaSwitch = null;
         hideTimeDeviceSwitch = null;
         interceptElementAnimationSwitch = null;
+        classicNotificationGlassSwitch = null;
     }
 
     void bindSearch() {
@@ -531,6 +544,7 @@ final class SettingsAdvancedPage {
         navigation.searchTarget("delay", delaySeekBar);
         navigation.searchTarget("retry", compatRetrySwitch);
         navigation.searchTarget("elementAnimation", interceptElementAnimationSwitch);
+        navigation.searchTarget("classicNotificationGlass", classicNotificationGlassSwitch);
         navigation.searchTarget("debugProperty", disableIslandPropertySwitch);
         navigation.searchTarget("debugFeature", disableIslandFeatureCacheSwitch);
     }
@@ -595,6 +609,10 @@ final class SettingsAdvancedPage {
                 changed.run();
             });
         }
+        classicNotificationGlassSwitch.setOnCheckedChangeListener((b, checked) -> {
+            pendingClassicNotificationGlass = checked;
+            changed.run();
+        });
     }
 
     void syncControls() {
@@ -608,6 +626,7 @@ final class SettingsAdvancedPage {
         hideTimeMediaSwitch.setChecked(pendingHideTimeMedia);
         hideTimeDeviceSwitch.setChecked(pendingHideTimeDevice);
         interceptElementAnimationSwitch.setChecked(pendingInterceptElementAnimation);
+        classicNotificationGlassSwitch.setChecked(pendingClassicNotificationGlass);
         marqueeBounceSwitch.setChecked(pendingMarqueeBounce);
         marqueeUpdateOptimizationSwitch.setChecked(pendingMarqueeUpdateOptimization);
         compatRetrySwitch.setChecked(pendingCompatRetry);

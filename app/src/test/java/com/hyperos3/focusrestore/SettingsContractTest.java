@@ -59,7 +59,7 @@ public class SettingsContractTest {
                 "focus_max_display_seconds", "show_expired_focus_icon", "focus_timeout_exempt_packages",
                 "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
                 "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
-                "intercept_element_animation",
+                "intercept_element_animation", "classic_notification_glass",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
                 "show_desktop_icon", "use_legacy_logo"
         }, SettingsContract.columnsForProjection(null));
@@ -94,15 +94,34 @@ public class SettingsContractTest {
                 SettingsContract.HIDE_TIME_NORMAL, SettingsContract.HIDE_TIME_MEDIA,
                 SettingsContract.HIDE_TIME_DEVICE, SettingsContract.MEDIA_BRIEF_DISPLAY,
                 SettingsContract.MEDIA_BRIEF_FIELDS, SettingsContract.INTERCEPT_ELEMENT_ANIMATION,
+                SettingsContract.CLASSIC_NOTIFICATION_GLASS,
                 SettingsContract.LEGACY_ISLAND_SEPARATOR, SettingsContract.EXPAND_ISLAND_ON_CLICK,
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(67, SettingsContract.COLUMNS.length);
+        assertEquals(68, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);
         for (int index = 0; index < fields.length; index++) assertEquals(index, fields[index]);
+    }
+
+    @Test
+    public void classicNotificationGlassUsesNamedColumnAndOlderProvidersDefaultOff() {
+        String[] columns = {"classic_notification_glass", "text_width_dp", "advanced_material_enabled",
+                "limit_text_width", "marquee_delay_ms", "intercept_element_animation"};
+        for (boolean enabled : new boolean[]{false, true}) {
+            FocusRestoreSettings settings = FocusRestoreSettings.edit().classicNotificationGlass(enabled)
+                    .advancedMaterialEnabled(!enabled).interceptElementAnimation(false).build();
+            Object[] row = SettingsContract.toRow(settings, "", columns);
+            assertEquals(enabled ? 1 : 0, row[0]);
+            HookSettings hook = HookSettings.fromCursor(namedCursor(columns, row));
+            assertEquals(enabled, hook.classicNotificationGlass);
+            assertEquals(!enabled, hook.advancedMaterialEnabled);
+            assertFalse(hook.interceptElementAnimation);
+            assertFalse(HookSettings.fromCursor(namedCursor(LEGACY_COLUMNS,
+                    SettingsContract.toRow(settings, "", LEGACY_COLUMNS))).classicNotificationGlass);
+        }
     }
 
     @Test

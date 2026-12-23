@@ -128,6 +128,7 @@ final class SettingsBackupCodec {
                     "use_small_icon_fallback", "focus_icon_priority", "tint_device_icon", "focus_icon_size_dp", "focus_icon_text_gap_dp");
             JSONObject marquee = group(groups, "marquee", "marquee_bounce", "marquee_delay_ms", "marquee_update_optimization");
             JSONObject compatibility = group(groups, "compatibility", "compat_retry",
+                    FocusRestoreSettings.KEY_CLASSIC_NOTIFICATION_GLASS,
                     "disable_island_property", "disable_island_feature_cache");
             JSONObject application = group(groups, "application", "show_desktop_icon",
                     "use_legacy_logo");
@@ -167,6 +168,8 @@ final class SettingsBackupCodec {
                     .marqueeBounce(bool(marquee, "marquee_bounce", defaults.marqueeBounce))
                     .marqueeUpdateOptimization(bool(marquee, "marquee_update_optimization", defaults.marqueeUpdateOptimization))
                     .compatRetry(bool(compatibility, "compat_retry", defaults.compatRetry))
+                    .classicNotificationGlass(bool(compatibility, FocusRestoreSettings.KEY_CLASSIC_NOTIFICATION_GLASS,
+                            defaults.classicNotificationGlass))
                     .disableIslandProperty(bool(compatibility, "disable_island_property", defaults.disableIslandProperty))
                     .disableIslandFeatureCache(bool(compatibility, "disable_island_feature_cache", defaults.disableIslandFeatureCache))
                     .islandCompat(bool(island, "island_compat", defaults.islandCompat))
@@ -290,6 +293,7 @@ final class SettingsBackupCodec {
                 "marquee", entries("marquee_bounce", settings.marqueeBounce,
                         "marquee_delay_ms", settings.marqueeDelayMs, "marquee_update_optimization", settings.marqueeUpdateOptimization),
                 "compatibility", entries("compat_retry", settings.compatRetry,
+                        FocusRestoreSettings.KEY_CLASSIC_NOTIFICATION_GLASS, settings.classicNotificationGlass,
                         "disable_island_property", settings.disableIslandProperty,
                         "disable_island_feature_cache", settings.disableIslandFeatureCache),
                 "application", entries("show_desktop_icon", settings.showDesktopIcon,

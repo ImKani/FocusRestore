@@ -33,6 +33,7 @@ final class HookSettings {
     final java.util.List<Integer> mediaBriefFields;
     final boolean interceptElementAnimation;
     final boolean compatRetry;
+    final boolean classicNotificationGlass;
     final boolean marqueeBounce;
     final boolean marqueeUpdateOptimization;
     final boolean islandCompat;
@@ -98,7 +99,7 @@ final class HookSettings {
                          Set<String> timeoutExemptPackages,
                          boolean hideTimeNormal, boolean hideTimeMedia, boolean hideTimeDevice,
                          boolean mediaBriefDisplay, java.util.List<Integer> mediaBriefFields,
-                         boolean interceptElementAnimation) {
+                         boolean interceptElementAnimation, boolean classicNotificationGlass) {
         this.hookMode = FocusRestoreSettings.normalizeHookMode(hookMode);
         this.limitWidth = limitWidth;
         this.widthDp = FocusRestoreSettings.normalizePortraitWidthDp(widthDp);
@@ -160,6 +161,7 @@ final class HookSettings {
         this.mediaBriefDisplay = mediaBriefDisplay;
         this.mediaBriefFields = MediaBriefFields.normalize(mediaBriefFields);
         this.interceptElementAnimation = interceptElementAnimation;
+        this.classicNotificationGlass = classicNotificationGlass;
     }
 
     // Provider 每次读取都会产生新快照。只比较 OS4 宿主实际绑定的属性；
@@ -215,7 +217,7 @@ final class HookSettings {
                 source.islandForcePackages, source.focusTimeoutExemptPackages,
                 source.hideTimeNormal, source.hideTimeMedia, source.hideTimeDevice,
                 source.mediaBriefDisplay, source.mediaBriefFields,
-                source.interceptElementAnimation);
+                source.interceptElementAnimation, source.classicNotificationGlass);
     }
 
     static HookSettings fromCursor(Cursor cursor) {
@@ -331,7 +333,9 @@ final class HookSettings {
                 MediaBriefFields.parse(readString(cursor, SettingsContract.MEDIA_BRIEF_FIELDS,
                         MediaBriefFields.DEFAULT_ENCODED)),
                 readBoolean(cursor, SettingsContract.INTERCEPT_ELEMENT_ANIMATION,
-                        FocusRestoreSettings.DEFAULT_INTERCEPT_ELEMENT_ANIMATION));
+                        FocusRestoreSettings.DEFAULT_INTERCEPT_ELEMENT_ANIMATION),
+                readBoolean(cursor, SettingsContract.CLASSIC_NOTIFICATION_GLASS,
+                        FocusRestoreSettings.DEFAULT_CLASSIC_NOTIFICATION_GLASS));
     }
 
     /** 按来源分类返回该类型是否要隐藏状态栏时间。 */
@@ -346,6 +350,7 @@ final class HookSettings {
     String describe() {
         return "hookMode=OS" + hookMode + " limit=" + limitWidth + " widthDp=" + widthDp
                 + " delayMs=" + marqueeDelayMs + " compatRetry=" + compatRetry
+                + " classicNotificationGlass=" + classicNotificationGlass
                 + " marqueeBounce=" + marqueeBounce
                 + " marqueeUpdateOptimization=" + marqueeUpdateOptimization
                 + " islandCompat=" + islandCompat

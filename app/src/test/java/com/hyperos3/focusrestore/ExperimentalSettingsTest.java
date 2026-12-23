@@ -25,6 +25,28 @@ import static org.junit.Assert.assertTrue;
 
 public class ExperimentalSettingsTest {
     @Test
+    public void classicGlassDefaultsOffAndSurvivesModeChangesAndBothStores() {
+        assertFalse(FocusRestoreSettings.defaults().classicNotificationGlass);
+        assertFalse(HookSettings.defaults().classicNotificationGlass);
+        for (int mode : new int[]{FocusRestoreSettings.HOOK_MODE_OS3, FocusRestoreSettings.HOOK_MODE_OS4}) {
+            SharedPreferences credential = memoryPreferences(new HashMap<>());
+            SharedPreferences device = memoryPreferences(new HashMap<>());
+            for (boolean enabled : new boolean[]{true, false}) {
+                FocusRestoreSettings selected = FocusRestoreSettings.edit().hookMode(mode)
+                        .classicNotificationGlass(enabled).advancedMaterialEnabled(!enabled).build();
+                for (SharedPreferences store : new SharedPreferences[]{credential, device}) {
+                    assertTrue(FocusRestoreSettings.edit(selected).build().save(store));
+                    assertEquals(enabled, store.getAll().get("classic_notification_glass"));
+                    HookSettings hook = HookSettings.fromSettings(FocusRestoreSettings.fromPreferences(store));
+                    assertEquals(mode, hook.hookMode);
+                    assertEquals(enabled, hook.classicNotificationGlass);
+                    assertEquals(!enabled, hook.advancedMaterialEnabled);
+                }
+            }
+        }
+    }
+
+    @Test
     public void advancedMaterialRoundTripsIndependentlyThroughBothStoresAndHookSettings() {
         for (boolean ordinaryBackground : new boolean[]{false, true}) {
             Map<String, Object> credentialValues = new HashMap<>();

@@ -260,7 +260,14 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             return;
         }
         // 选定模式与安装就绪分开；部分安装重试仍沿用首次模式，不重装已成功的句柄。
-        if (installedHookMode == 0) installedHookMode = settingsCoordinator.current().hookMode;
+        if (installedHookMode == 0) {
+            HookSettings initial = settingsCoordinator.current();
+            installedHookMode = initial.hookMode;
+            // 两条材质流在 SystemUI 启动时订阅，随首次模式一并确定，避免重试或设置刷新时只改一侧。
+            if (installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4 && initial.classicNotificationGlass) {
+                ClassicNotificationGlass.install(classLoader);
+            }
+        }
         NativeFocusAppearance.setInstalledHookMode(installedHookMode);
         if (systemUiContext == null) {
             FocusHookDiagnostics.log("mode installation deferred: SystemUI context unavailable");

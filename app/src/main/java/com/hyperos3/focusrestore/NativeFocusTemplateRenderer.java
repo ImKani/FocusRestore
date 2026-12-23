@@ -271,6 +271,11 @@ final class NativeFocusTemplateRenderer {
             stage = "select-native-theme-view";
             String getter = appearance.dark ? "getFocusNotificationDark" : "getFocusNotification";
             Object result = call(content, getter);
+            if (appearance.needsDarkFallback(result)) {
+                getter = "getFocusNotificationDark";
+                debug("legacy light template missing; trying " + getter);
+                result = call(content, getter);
+            }
             if (!(result instanceof View)) throw unavailable("legacy native view missing: " + getter);
             View body = (View) result;
             if (body.getParent() != null || body.isAttachedToWindow()) {
@@ -491,6 +496,11 @@ final class NativeFocusTemplateRenderer {
             NativeFocusAppearance appearance = NativeFocusAppearance.read(row, sysuiContext, bindingSbn);
             String getter = appearance.dark ? "getFocusNotificationDarkModal" : "getFocusNotificationModal";
             Object result = call(content, getter);
+            if (appearance.needsDarkFallback(result)) {
+                getter = "getFocusNotificationDarkModal";
+                debug("native light template missing; trying " + getter);
+                result = call(content, getter);
+            }
             if (!(result instanceof View)) throw unavailable("independent builder returned no notification modal view");
             View body = (View) result;
             if (body.getParent() != null) throw unavailable("new native content already has a parent");

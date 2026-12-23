@@ -22,8 +22,8 @@ android {
         applicationId 'com.hyperos3.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 443
-        versionName '0.69.6'
+        versionCode 445
+        versionName '0.70.0'
     }
 
     packaging {

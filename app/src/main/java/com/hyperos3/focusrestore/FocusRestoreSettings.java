@@ -48,6 +48,7 @@ public final class FocusRestoreSettings {
     public static final String KEY_INTERCEPT_ELEMENT_ANIMATION = "intercept_element_animation";
     public static final String KEY_MARQUEE_DELAY_MS = "marquee_delay_ms";
     public static final String KEY_COMPAT_RETRY = "compat_retry";
+    public static final String KEY_CLASSIC_NOTIFICATION_GLASS = "classic_notification_glass";
     public static final String KEY_MARQUEE_BOUNCE = "marquee_bounce";
     public static final String KEY_MARQUEE_UPDATE_OPTIMIZATION = "marquee_update_optimization";
     public static final String KEY_ISLAND_COMPAT = "island_compat";
@@ -131,6 +132,7 @@ public final class FocusRestoreSettings {
     public static final int DEFAULT_MARQUEE_DELAY_MS = 200;
     static final int MAX_MARQUEE_DELAY_MS = 5000;
     public static final boolean DEFAULT_COMPAT_RETRY = false;
+    public static final boolean DEFAULT_CLASSIC_NOTIFICATION_GLASS = false;
     public static final boolean DEFAULT_MARQUEE_BOUNCE = true;
     public static final boolean DEFAULT_MARQUEE_UPDATE_OPTIMIZATION = true;
     public static final boolean DEFAULT_ISLAND_COMPAT = true;
@@ -207,6 +209,7 @@ public final class FocusRestoreSettings {
     public final java.util.List<Integer> mediaBriefFields;
     public final boolean interceptElementAnimation;
     public final boolean compatRetry;
+    public final boolean classicNotificationGlass;
     public final boolean marqueeBounce;
     public final boolean marqueeUpdateOptimization;
     public final boolean islandCompat;
@@ -272,6 +275,7 @@ public final class FocusRestoreSettings {
         this.mediaBriefFields = MediaBriefFields.normalize(editor.mediaBriefFields);
         this.interceptElementAnimation = editor.interceptElementAnimation;
         this.compatRetry = editor.compatRetry;
+        this.classicNotificationGlass = editor.classicNotificationGlass;
         this.marqueeBounce = editor.marqueeBounce;
         this.marqueeUpdateOptimization = editor.marqueeUpdateOptimization;
         this.islandCompat = editor.islandCompat;
@@ -348,6 +352,7 @@ public final class FocusRestoreSettings {
         private boolean interceptElementAnimation = DEFAULT_INTERCEPT_ELEMENT_ANIMATION;
         private int marqueeDelayMs = DEFAULT_MARQUEE_DELAY_MS;
         private boolean compatRetry = DEFAULT_COMPAT_RETRY;
+        private boolean classicNotificationGlass = DEFAULT_CLASSIC_NOTIFICATION_GLASS;
         private boolean marqueeBounce = DEFAULT_MARQUEE_BOUNCE;
         private boolean marqueeUpdateOptimization = DEFAULT_MARQUEE_UPDATE_OPTIMIZATION;
         private boolean islandCompat = DEFAULT_ISLAND_COMPAT;
@@ -415,6 +420,7 @@ public final class FocusRestoreSettings {
             this.interceptElementAnimation = source.interceptElementAnimation;
             this.marqueeDelayMs = source.marqueeDelayMs;
             this.compatRetry = source.compatRetry;
+            this.classicNotificationGlass = source.classicNotificationGlass;
             this.marqueeBounce = source.marqueeBounce;
             this.marqueeUpdateOptimization = source.marqueeUpdateOptimization;
             this.islandCompat = source.islandCompat;
@@ -485,6 +491,7 @@ public final class FocusRestoreSettings {
             return this;
         }
         public Editor compatRetry(boolean value) { this.compatRetry = value; return this; }
+        public Editor classicNotificationGlass(boolean value) { this.classicNotificationGlass = value; return this; }
         public Editor marqueeBounce(boolean value) { this.marqueeBounce = value; return this; }
         public Editor marqueeUpdateOptimization(boolean value) { this.marqueeUpdateOptimization = value; return this; }
         public Editor islandCompat(boolean value) { this.islandCompat = value; return this; }
@@ -822,6 +829,8 @@ public final class FocusRestoreSettings {
                         DEFAULT_INTERCEPT_ELEMENT_ANIMATION))
                 .marqueeDelayMs(values.getInt(KEY_MARQUEE_DELAY_MS, DEFAULT_MARQUEE_DELAY_MS))
                 .compatRetry(values.getBoolean(KEY_COMPAT_RETRY, DEFAULT_COMPAT_RETRY))
+                .classicNotificationGlass(values.getBoolean(KEY_CLASSIC_NOTIFICATION_GLASS,
+                        DEFAULT_CLASSIC_NOTIFICATION_GLASS))
                 .marqueeBounce(values.getBoolean(KEY_MARQUEE_BOUNCE, DEFAULT_MARQUEE_BOUNCE))
                 .marqueeUpdateOptimization(values.getBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, DEFAULT_MARQUEE_UPDATE_OPTIMIZATION))
                 .islandCompat(values.getBoolean(KEY_ISLAND_COMPAT, DEFAULT_ISLAND_COMPAT))
@@ -905,6 +914,7 @@ public final class FocusRestoreSettings {
                 + " specialBannerNormalBackground=" + specialBannerNormalBackground
                 + " advancedMaterialEnabled=" + advancedMaterialEnabled
                 + " delayMs=" + marqueeDelayMs + " compatRetry=" + compatRetry
+                + " classicNotificationGlass=" + classicNotificationGlass
                 + " marqueeBounce=" + marqueeBounce + " islandCompat=" + islandCompat
                 + " islandRichText=" + islandRichText
                 + " disableIslandProperty=" + disableIslandProperty
@@ -977,6 +987,7 @@ public final class FocusRestoreSettings {
                 .putBoolean(KEY_INTERCEPT_ELEMENT_ANIMATION, interceptElementAnimation)
                 .putInt(KEY_MARQUEE_DELAY_MS, marqueeDelayMs)
                 .putBoolean(KEY_COMPAT_RETRY, compatRetry)
+                .putBoolean(KEY_CLASSIC_NOTIFICATION_GLASS, classicNotificationGlass)
                 .putBoolean(KEY_MARQUEE_BOUNCE, marqueeBounce)
                 .putBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, marqueeUpdateOptimization)
                 .putBoolean(KEY_ISLAND_COMPAT, islandCompat)

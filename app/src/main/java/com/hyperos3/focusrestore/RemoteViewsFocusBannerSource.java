@@ -96,12 +96,13 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
     private final Context appearanceContext;
     private final boolean requestedDark;
     private final boolean hunEligible;
-    private final boolean systemDark;
+    private final boolean customBackground;
     private boolean closed;
 
     private RemoteViewsFocusBannerSource(View view, Context context, StatusBarNotification sbn,
                                          int widthPx, String source, String containerBackground,
-                                         Context appearanceContext, boolean requestedDark, boolean hunEligible) {
+                                         Context appearanceContext, boolean requestedDark, boolean hunEligible,
+                                         boolean customBackground) {
         this.view = view;
         this.context = context;
         this.sbn = sbn;
@@ -111,7 +112,7 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
         this.appearanceContext = appearanceContext;
         this.requestedDark = requestedDark;
         this.hunEligible = hunEligible;
-        this.systemDark = NativeFocusAppearance.isSystemDark(appearanceContext);
+        this.customBackground = customBackground;
     }
 
     /** True when the notification carries a RemoteViews this source can inflate. */
@@ -137,7 +138,8 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
         // 来源：2026-11-17 作者日夜抓包及已核对的 SystemUI 17.03.260226.r 内容接口；
         // Xiaomi，许可未确认。仅选择应用提供的模板，不遍历改字色。
         hunEligible = NativeFocusAppearance.freezeHunEligibility(sysuiContext, hunEligible);
-        boolean requestedDark = NativeFocusAppearance.isSystemDark(sysuiContext);
+        boolean customBackground = BannerHunEligibility.hasCustomBackground(sbn);
+        boolean requestedDark = NativeFocusAppearance.isSystemDark(sysuiContext, customBackground);
         RemoteViews light = pick(sbn, false);
         RemoteViews dark = pick(sbn, true);
         boolean useDark = chooseDarkVariant(requestedDark, light != null, dark != null);
@@ -170,7 +172,8 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
         DisplayMetrics metrics = sysuiContext.getResources().getDisplayMetrics();
         String label = "remoteviews/" + (useDark ? DARK : LIGHT) + "/" + sbn.getPackageName();
         return new RemoteViewsFocusBannerSource(host, packageContext, sbn,
-                Math.max(1, metrics.widthPixels), label, background, sysuiContext, requestedDark, hunEligible);
+                Math.max(1, metrics.widthPixels), label, background, sysuiContext, requestedDark, hunEligible,
+                customBackground);
     }
 
     static boolean chooseDarkVariant(boolean requestedDark, boolean hasLight, boolean hasDark) {
@@ -181,7 +184,7 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
 
     @Override public boolean isAppearanceCurrent(boolean materialFailed) {
         // 缺rvNight时允许原有亮版回退；比较请求策略而非实际回退结果，避免每帧反复收起。
-        return systemDark == NativeFocusAppearance.isSystemDark(appearanceContext);
+        return requestedDark == NativeFocusAppearance.isSystemDark(appearanceContext, customBackground);
     }
 
     /**

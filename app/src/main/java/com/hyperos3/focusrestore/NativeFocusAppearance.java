@@ -19,6 +19,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
+import java.util.function.BooleanSupplier;
 
 /** Reads native notification geometry and themed resources without retaining or moving row Views. */
 final class NativeFocusAppearance {
@@ -36,16 +37,17 @@ final class NativeFocusAppearance {
                 && glass;
     }
 
-    static boolean useGlassDarkTemplate(boolean glass) {
-        return useNativeMaterial() && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4 && glass;
+    static boolean systemDark(int uiMode, boolean customBackground) {
+        int night = uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        // 普通横幅只有系统明确处于浅色时才请求浅色模板。自带背景的通知沿用原有判断。
+        return night == Configuration.UI_MODE_NIGHT_YES
+                || (!customBackground && night != Configuration.UI_MODE_NIGHT_NO);
     }
 
-    static boolean useDarkTemplate(boolean systemDark, boolean glass, boolean materialFailed) {
-        return useDarkTemplate(systemDark, glass, materialFailed, false);
-    }
-
-    static boolean useDarkTemplate(boolean systemDark, boolean glass, boolean materialFailed, boolean hunReady) {
-        return systemDark || (!hunReady && !materialFailed && useGlassDarkTemplate(glass));
+    static boolean useDarkTemplate(boolean systemDark, boolean customBackground,
+                                   boolean materialFailed, BooleanSupplier glassActive) {
+        return systemDark || (customBackground && !materialFailed && useNativeMaterial()
+                && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4 && glassActive.getAsBoolean());
     }
 
     static boolean isOs3() { return installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3; }
@@ -75,11 +77,13 @@ final class NativeFocusAppearance {
     private final Context themeContext;
 
     private final boolean systemDark;
+    private final boolean customBackground;
     final boolean hunEligible;
-    private NativeFocusAppearance(boolean dark, int width, float radius,
+    private NativeFocusAppearance(boolean systemDark, boolean customBackground, boolean dark, int width, float radius,
                                   Drawable background, String description, Context themeContext, boolean hunEligible) {
         this.hunEligible = hunEligible;
-        this.systemDark = isSystemDark(themeContext);
+        this.systemDark = systemDark;
+        this.customBackground = customBackground;
         this.dark = dark;
         this.width = width;
         this.radius = radius;
@@ -89,8 +93,13 @@ final class NativeFocusAppearance {
     }
 
     boolean isCurrent(boolean materialFailed) {
-        return systemDark == isSystemDark(themeContext)
-                && dark == isDarkTemplate(themeContext, materialFailed, hunEligible);
+        return systemDark == isSystemDark(themeContext, customBackground)
+                && dark == useDarkTemplate(systemDark, customBackground, materialFailed, NativeBannerMaterial::isGlassActive);
+    }
+
+    boolean needsDarkFallback(Object content) {
+        // 仅缺少浅色视图时允许再取深色。已挂载、类型错误或绑定失败仍由原有校验拒绝。
+        return content == null && !dark && !customBackground;
     }
 
     static boolean freezeHunEligibility(Context context, boolean eligible) {
@@ -102,11 +111,14 @@ final class NativeFocusAppearance {
         return frozen;
     }
 
-    static boolean isSystemDark(Context context) {
+    static boolean isSystemDark(Context context, boolean customBackground) {
+        return systemDark(systemUiMode(context), customBackground);
+    }
+
+    private static int systemUiMode(Context context) {
         Context app = context.getApplicationContext();
         Context live = app != null ? app : context;
-        return (live.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+        return live.getResources().getConfiguration().uiMode;
     }
 
     static int transitionColor(View template, Context context) {
@@ -122,21 +134,9 @@ final class NativeFocusAppearance {
                 if (Color.alpha(color) > 0) return color;
             }
         }
-        return context.getResources().getColor(isSystemDark(context)
+        return context.getResources().getColor((systemUiMode(context) & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES
                 ? android.R.color.background_dark : android.R.color.background_light, null);
-    }
-
-    static boolean isDarkTemplate(Context sysuiContext, boolean materialFailed) {
-        return isDarkTemplate(sysuiContext, materialFailed, false);
-    }
-
-    static boolean isDarkTemplate(Context sysuiContext, boolean materialFailed, boolean hunEligible) {
-        Context app = sysuiContext.getApplicationContext();
-        Context context = app != null ? app : sysuiContext;
-        boolean glass = !materialFailed && NativeBannerMaterial.isGlassActive();
-        boolean hunReady = hunEligible && glass && NativeBannerMaterial.hasHunGlassParameters(context);
-        return useDarkTemplate((context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES, glass, materialFailed, hunReady);
     }
 
     static NativeFocusAppearance read(View row, Context sysuiContext,
@@ -145,9 +145,12 @@ final class NativeFocusAppearance {
         Context app = sysuiContext.getApplicationContext();
         Context context = app != null ? app : sysuiContext;
         int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        boolean customBackground = BannerHunEligibility.hasCustomBackground(sbn);
+        boolean systemDark = systemDark(night, customBackground);
+        // 冷启动和日夜切换会清空原生悬浮通知样本，样本只决定本次背景配方。
         boolean hunEligible = freezeHunEligibility(context, BannerHunEligibility.read(row, sbn));
-        boolean dark = isDarkTemplate(context, false, hunEligible);
-        boolean glassDark = dark && night != Configuration.UI_MODE_NIGHT_YES;
+        boolean dark = useDarkTemplate(systemDark, customBackground, false, NativeBannerMaterial::isGlassActive);
+        boolean glassDark = dark && !systemDark;
         int padding = dimension(context, "notification_side_paddings");
         int width = row != null ? row.getWidth() : 0;
         String geometrySource = "row-width";
@@ -176,8 +179,10 @@ final class NativeFocusAppearance {
         Drawable background = context.getDrawable(id);
         if (background == null) throw new IllegalStateException("native notification background is null: " + backgroundName);
         background = background.mutate();
-        return new NativeFocusAppearance(dark, width, radius, background,
-                (glassDark ? "glass-dark-template" : dark ? "system-dark" : "system-light") + "/" + geometrySource
+        String theme = glassDark ? "glass-dark-template" : !dark ? "system-light"
+                : night == Configuration.UI_MODE_NIGHT_YES ? "system-dark" : "fallback-dark";
+        return new NativeFocusAppearance(systemDark, customBackground, dark, width, radius, background,
+                theme + "/" + geometrySource
                         + "/" + backgroundName + "; systemNight=" + night + "; blur-and-modal-animation-not-copied", context, hunEligible);
     }
 

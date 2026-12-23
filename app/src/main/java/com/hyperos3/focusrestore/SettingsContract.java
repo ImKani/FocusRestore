@@ -92,14 +92,15 @@ final class SettingsContract {
     static final int MEDIA_BRIEF_DISPLAY = 58;
     static final int MEDIA_BRIEF_FIELDS = 59;
     static final int INTERCEPT_ELEMENT_ANIMATION = 60;
+    static final int CLASSIC_NOTIFICATION_GLASS = 61;
 
     // 历史字段仍响应旧 projection；废弃功能不恢复，旧分隔符只供缺列回退。
-    static final int LEGACY_ISLAND_SEPARATOR = 61;
-    static final int EXPAND_ISLAND_ON_CLICK = 62;
-    static final int NOTIFICATION_ICON_HIDE_MODE = 63;
-    static final int ISLAND_CUSTOM_RULES = 64;
-    static final int SHOW_DESKTOP_ICON = 65;
-    static final int USE_LEGACY_LOGO = 66;
+    static final int LEGACY_ISLAND_SEPARATOR = 62;
+    static final int EXPAND_ISLAND_ON_CLICK = 63;
+    static final int NOTIFICATION_ICON_HIDE_MODE = 64;
+    static final int ISLAND_CUSTOM_RULES = 65;
+    static final int SHOW_DESKTOP_ICON = 66;
+    static final int USE_LEGACY_LOGO = 67;
 
     static final String[] COLUMNS = {
             "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
@@ -121,7 +122,7 @@ final class SettingsContract {
             "focus_max_display_seconds", FocusRestoreSettings.KEY_SHOW_EXPIRED_FOCUS_ICON, "focus_timeout_exempt_packages",
             "media_focus_enabled", "media_focus_native_banner", "media_focus_cast_picker", "media_focus_cast_direct",
             "hide_time_normal", "hide_time_media", "hide_time_device", "media_brief_display", "media_brief_fields",
-            "intercept_element_animation",
+            "intercept_element_animation", FocusRestoreSettings.KEY_CLASSIC_NOTIFICATION_GLASS,
             "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
             "show_desktop_icon", "use_legacy_logo"
     };
@@ -217,6 +218,7 @@ final class SettingsContract {
         row[MEDIA_BRIEF_DISPLAY] = settings.mediaBriefDisplay ? 1 : 0;
         row[MEDIA_BRIEF_FIELDS] = MediaBriefFields.encode(settings.mediaBriefFields);
         row[INTERCEPT_ELEMENT_ANIMATION] = settings.interceptElementAnimation ? 1 : 0;
+        row[CLASSIC_NOTIFICATION_GLASS] = settings.classicNotificationGlass ? 1 : 0;
 
         row[LEGACY_ISLAND_SEPARATOR] = legacySeparator;
         row[EXPAND_ISLAND_ON_CLICK] = 0;

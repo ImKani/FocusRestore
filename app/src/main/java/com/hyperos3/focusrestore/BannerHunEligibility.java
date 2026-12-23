@@ -25,6 +25,21 @@ final class BannerHunEligibility {
         return expectedKey != null && expectedKey.equals(actualKey) && expectedPostTime == actualPostTime;
     }
 
+    // 背景图标记独立于通知行是否就绪、显示公开内容或采用透明背景。
+    static boolean hasCustomBackground(StatusBarNotification sbn) {
+        Notification notification = sbn == null ? null : sbn.getNotification();
+        Bundle extras = notification == null ? null : notification.extras;
+        try {
+            return extras != null && extras.getBoolean("miui.focus.hasCustomBg", false);
+        } catch (RuntimeException failure) {
+            if (!failureLogged) {
+                failureLogged = true;
+                Log.w("HyperOS3FocusRestore", "banner background flag unreadable; keep custom appearance", failure);
+            }
+            return true;
+        }
+    }
+
     static boolean read(View row, StatusBarNotification sbn) {
         if (row == null || sbn == null || sbn.getNotification() == null) return false;
         try {
@@ -43,7 +58,7 @@ final class BannerHunEligibility {
             Bundle extras = notification.extras;
             boolean transparent = extras != null && (extras.getBoolean("miui.focus.transparentBg", false)
                     || extras.getBoolean("miui.oneline.transparentBg", false));
-            boolean custom = extras != null && extras.getBoolean("miui.focus.hasCustomBg", false);
+            boolean custom = hasCustomBackground(sbn);
             boolean publicContent = Boolean.TRUE.equals(FocusReflection.callMethod(row, "shouldShowPublic"));
             Object layout = FocusReflection.callMethod(row, "getShowingLayout");
             Object wrapper = layout == null ? null : FocusReflection.callMethod(layout, "getVisibleWrapper", 2);

@@ -107,6 +107,8 @@ final class SettingsSearchIndex {
         add(entries, "delay", "滚动启动延迟", 1, "滚动与兼容", "文字 跑马灯 等待 秒");
         add(entries, "retry", "兼容重试模式（OS3）", 1, "滚动与兼容", "滚动刷新异常 HyperOS3");
         add(entries, "elementAnimation", "拦截应用退出/点击时的元素动画（OS3）", 1, "滚动与兼容", "OS3 HyperOS3 转场 图标残留");
+        add(entries, "classicNotificationGlass", "恢复经典控制中心通知玻璃材质（OS4）", 1,
+                "滚动与兼容", "OS4 HyperOS4 经典控制中心 通知栏 通知卡片 玻璃 模糊");
         add(entries, "export", "导出配置压缩包", 2, BACKUP_SECTION, "配置文件 保存 ZIP JSON 规则");
         add(entries, "import", "导入配置压缩包", 2, BACKUP_SECTION, "配置文件 ZIP 规则");
         add(entries, "showDesktopIcon", "显示桌面图标", 2, DESKTOP_ICON_SECTION, "启动器 launcher 桌面入口 隐藏");

@@ -97,6 +97,20 @@ public class SettingsBackupCodecTest {
     }
 
     @Test
+    public void classicGlassBackupIsOptionalAndIndependentOfBannerMaterial() throws Exception {
+        assertFalse(decodeGroups("{}").classicNotificationGlass);
+        for (boolean enabled : new boolean[]{true, false}) {
+            FocusRestoreSettings settings = FocusRestoreSettings.edit().classicNotificationGlass(enabled)
+                    .advancedMaterialEnabled(!enabled).build();
+            byte[] data = SettingsBackupCodec.encode(settings);
+            assertEquals(enabled, new JSONObject(utf8(data)).getJSONObject("settings")
+                    .getJSONObject("compatibility").getBoolean("classic_notification_glass"));
+            assertEverySettingEquals(settings, SettingsBackupCodec.decode(data));
+        }
+        rejectGroups("{\"compatibility\":{\"classic_notification_glass\":\"true\"}}");
+    }
+
+    @Test
     public void advancedMaterialBackupRoundTripsIndependentlyAndOldFilesStayOff() throws Exception {
         for (boolean ordinaryBackground : new boolean[]{false, true}) {
             for (boolean enabled : new boolean[]{false, true}) {
@@ -148,7 +162,7 @@ public class SettingsBackupCodecTest {
         int fields = 0;
         JSONObject groups = root.getJSONObject("settings");
         for (String group : groupOrder) fields += groups.getJSONObject(group).length();
-        assertEquals(58, fields);
+        assertEquals(59, fields);
         assertFalse(groups.getJSONObject("focus").getBoolean("show_expired_focus_icon"));
         for (String excluded : new String[]{"island_app_cache", "hook_settings_ready", "settings_generation",
                 "island_separator", "expand_island_on_click", "notification_icon_hide_mode", "island_custom_rules",
@@ -662,6 +676,7 @@ public class SettingsBackupCodecTest {
                 .mediaBriefDisplay(true).mediaBriefFields(Arrays.asList(
                         MediaBriefFields.PLAY_STATE, MediaBriefFields.TITLE, MediaBriefFields.APP_NAME))
                 .interceptElementAnimation(false)
+                .classicNotificationGlass(true)
                 .build();
     }
 
@@ -701,7 +716,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 61, count);
+        assertEquals("current user snapshot field count", 62, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {
