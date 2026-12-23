@@ -1224,11 +1224,28 @@ final class HyperOS4FocusController {
         };
     }
 
+    static boolean canKeepMarquee(FocusMarqueeProgress progress, HookSettings settings,
+            String key, long postTime, String renderedText, String text) {
+        return progress != null && settings.marqueeUpdateOptimization
+                && progress.matches(key, postTime) && java.util.Objects.equals(renderedText, text);
+    }
+
     void onVisibilityPolicyChanged() {
         synchronized (this) {
             renderGeneration++;
             FocusHostView host = focusHost;
-            if (host != null) { host.clearContent(); host.setVisibility(View.GONE); }
+            if (host != null) {
+                // 收起通知栏时原生提示的显示策略可能变化。仍获准显示的同一条正文
+                // 交给正常选取和重绑流程，避免先清空再从头滚动。失去资格则立即隐藏。
+                DisplayItem item = host.renderedItem;
+                if (item != null && canKeepMarquee(host.marqueeProgress, itemFactory.settings(),
+                        item.key, item.postTime, host.renderedText, item.text) && host.hasCurrentBinding()) {
+                    host.cancelContentGesture();
+                } else {
+                    host.clearContent();
+                    host.setVisibility(View.GONE);
+                }
+            }
         }
         itemFactory.dismissFocusBanner("visibility-policy-changed");
         renderBest();
@@ -1250,8 +1267,13 @@ final class HyperOS4FocusController {
         private HookSettings renderedSettings;
         private Configuration renderedConfiguration;
         private boolean currentTarget() {
+            return isShown() && hasCurrentBinding();
+        }
+
+        // 父视图临时隐藏不代表通知失效，点击仍须通过 currentTarget 的可见性校验。
+        private boolean hasCurrentBinding() {
             DisplayItem item = renderedItem;
-            if (item == null || !isAttachedToWindow() || !isShown()
+            if (item == null || !isAttachedToWindow()
                     || item.postTime != notificationStamp(item.notificationEntry)
                     || itemFactory.isExpired(item.notificationEntry)
                     || !currentlyAllowed(item.notificationEntry, item.key)) return false;
@@ -1440,21 +1462,13 @@ final class HyperOS4FocusController {
             if (rawChanged && !FocusRichText.displays(bound, text)) textView.setText(text);
             // 部分更新让当前动画继续，布局变化时才调整范围。整段替换从可见开头重新计时。
             if (next != marqueeProgress) {
-                marqueeLayout.clear();
-                cancelMarquee();
+                resetMarquee();
                 requestLayout();
             }
             marqueeProgress = next;
             if (rawChanged && bannerClicks) setContentDescription("展开焦点通知：" + item.text);
             boolean clickChanged = !java.util.Objects.equals(currentContentIntent, item.contentIntent);
-            if (clickChanged) {
-                longPressGesture.invalidateTarget();
-                cancelPendingInputEvents();
-                setPressed(false);
-                textView.setPressed(false);
-                if (iconView != null) iconView.setPressed(false);
-                bannerGestureCancelled = true;
-            }
+            if (clickChanged) cancelContentGesture();
             currentContentIntent = item.contentIntent;
             updatePlainIcon(item, settings);
             if (clickChanged) {
@@ -1559,6 +1573,15 @@ final class HyperOS4FocusController {
             }
         }
 
+        private void cancelContentGesture() {
+            longPressGesture.invalidateTarget();
+            cancelPendingInputEvents();
+            setPressed(false);
+            if (content instanceof TextView) content.setPressed(false);
+            if (iconView != null) iconView.setPressed(false);
+            bannerGestureCancelled = true;
+        }
+
         void clearContent() {
             clearContent(false);
         }
@@ -1568,14 +1591,8 @@ final class HyperOS4FocusController {
             renderedItem = null;
             renderedSettings = null;
             renderedConfiguration = null;
-            if (!preserveBannerGesture) {
-                longPressGesture.invalidateTarget();
-                cancelPendingInputEvents();
-                setPressed(false);
-                bannerGestureCancelled = true;
-            }
-            marqueeLayout.clear();
-            cancelMarquee();
+            if (!preserveBannerGesture) cancelContentGesture();
+            resetMarquee();
             marqueeProgress = null;
             removeAllViews();
             content = null;
@@ -1609,6 +1626,19 @@ final class HyperOS4FocusController {
             }
         }
 
+        private void pauseMarquee() {
+            // 状态栏短暂收窄或被父层隐藏时保留像素位置和往返方向，旧布局的回调不能再启动。
+            marqueeLayout.clear();
+            saveMarqueePosition();
+            cancelMarquee();
+        }
+
+        private void resetMarquee() {
+            marqueeLayout.clear();
+            cancelMarquee();
+            if (content != null) content.setTranslationX(0f);
+        }
+
         private void cancelMarquee() {
             if (pendingAnimation != null) {
                 removeCallbacks(pendingAnimation);
@@ -1618,7 +1648,6 @@ final class HyperOS4FocusController {
                 animator.cancel();
                 animator = null;
             }
-            if (content != null) content.setTranslationX(0f);
         }
 
         private void startScroll(boolean bounce, View child, long revision) {
@@ -1838,6 +1867,10 @@ final class HyperOS4FocusController {
             super.onVisibilityChanged(changedView, visibility);
             DisplayItem item = renderedItem;
             long generation = renderGeneration;
+            if (marqueeProgress != null) {
+                if (visibility != View.VISIBLE) pauseMarquee();
+                else if (isShown()) requestLayout();
+            }
             if (visibility == View.VISIBLE && item != null) {
                 postOnAnimation(() -> commitDisplayed(this, item, generation));
             }
@@ -1878,10 +1911,10 @@ final class HyperOS4FocusController {
             if (displayed != null) commitDisplayed(this, displayed, renderGeneration);
             View child = content;
             if (child == null) return;
-            if (iconOnly) { marqueeLayout.clear(); cancelMarquee(); return; }
-            if (displayWidthPx <= 0 || getWidth() <= 0) {
-                marqueeLayout.clear();
-                cancelMarquee();
+            if (iconOnly || displayWidthPx <= 0 || getWidth() <= 0
+                    || (marqueeProgress != null && !isShown())) {
+                if (marqueeProgress != null) pauseMarquee();
+                else resetMarquee();
                 return;
             }
             long revision = marqueeLayout.update(child, child.getMeasuredWidth(),
@@ -1898,6 +1931,8 @@ final class HyperOS4FocusController {
             if (marqueeProgress != null) {
                 child.setTranslationX(direction * marqueeProgress.position(distance));
                 delay = marqueeProgress.remainingDelay(SystemClock.uptimeMillis());
+            } else {
+                child.setTranslationX(0f);
             }
             if (BuildConfig.DEBUG) logger.log("DIAG OS4 focus layout key=" + currentItemKey
                     + " revision=" + revision + " naturalContentPx=" + child.getMeasuredWidth()

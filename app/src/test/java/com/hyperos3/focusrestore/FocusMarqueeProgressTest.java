@@ -54,6 +54,52 @@ public class FocusMarqueeProgressTest {
         return FocusMarqueeProgress.bind(old, "key", 10L, text, true, 200, false, false, now);
     }
 
+    @Test public void os4PolicyRefreshKeepsOnlyTheBoundNotificationAndText() {
+        HookSettings enabled = HookSettings.defaults();
+        HookSettings disabled = HookSettings.fromSettings(FocusRestoreSettings.edit()
+                .marqueeUpdateOptimization(false).build());
+        FocusMarqueeProgress progress = bind(null, "长正文", 0);
+        assertTrue(HyperOS4FocusController.canKeepMarquee(progress, enabled,
+                "key", 10, "长正文", new String("长正文")));
+        assertFalse(HyperOS4FocusController.canKeepMarquee(progress, disabled,
+                "key", 10, "长正文", "长正文"));
+        assertFalse(HyperOS4FocusController.canKeepMarquee(null, enabled,
+                "key", 10, "长正文", "长正文"));
+        assertFalse(HyperOS4FocusController.canKeepMarquee(progress, enabled,
+                "other", 10, "长正文", "长正文"));
+        assertFalse(HyperOS4FocusController.canKeepMarquee(progress, enabled,
+                "key", 11, "长正文", "长正文"));
+        assertFalse(HyperOS4FocusController.canKeepMarquee(progress, enabled,
+                "key", 10, "长正文", "新正文"));
+    }
+
+    @Test public void os4TemporaryLossOfViewportKeepsReturnLegAndRejectsOldStart() {
+        FocusMarqueeLayout layout = new FocusMarqueeLayout();
+        Object child = new Object();
+        FocusMarqueeProgress progress = bind(null, "长正文", 0);
+        long before = layout.update(child, 500, 220, 20, 220);
+        progress.save(-150f, 0.75f);
+        layout.clear();
+        layout.clear();
+        assertTrue(HyperOS4FocusController.canKeepMarquee(progress, HookSettings.defaults(),
+                "key", 10, "长正文", "长正文"));
+        long after = layout.update(child, 500, 270, 20, 270);
+        assertFalse(layout.isCurrent(child, before));
+        assertTrue(layout.isCurrent(child, after));
+        assertEquals(150f, progress.position(250), 0f);
+        assertEquals(0.7f, progress.fraction(250), 0.0001f);
+        assertEquals(0L, progress.remainingDelay(1500));
+    }
+
+    @Test public void os4PolicyRefreshDoesNotRestartInitialWait() {
+        FocusMarqueeProgress progress = bind(null, "长正文", 0);
+        assertEquals(200L, progress.remainingDelay(1000));
+        assertTrue(HyperOS4FocusController.canKeepMarquee(progress, HookSettings.defaults(),
+                "key", 10, "长正文", "长正文"));
+        assertEquals(50L, progress.remainingDelay(1150));
+        assertEquals(0L, progress.remainingDelay(1250));
+    }
+
     @Test public void repeatedBindsCannotPostponeFirstStartOrResetMotion() {
         FocusMarqueeProgress first = bind(null, "长文字", 0);
         assertTrue(first.displays(new StringBuilder("长文字")));
