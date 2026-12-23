@@ -6,17 +6,22 @@
  */
 package com.hyperos3.focusrestore;
 
-import android.content.ContentResolver;
 import android.app.Notification;
+import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.PatternMatcher;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
@@ -27,32 +32,66 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-/** 对接同作者签名的 XiaoAiWindowProbe 0.5.0 CaptureProvider 私有诊断协议。 */
+/** 对接同作者签名的 XiaoAiWindowProbe CaptureProvider 私有诊断协议（0.5.0 起，核对至 0.9.0）。 */
 final class SmallIconCapture {
     private static final String TAG = "HyperOS3FocusRestore";
     private static final String PROBE_PACKAGE = "com.hyperos3.xiaoaiwindowprobe";
     private static final Uri URI = Uri.parse("content://com.hyperos3.xiaoaiwindowprobe.capture/small-icons");
-    private static final int MAX_SAMPLES = 24;
+    private static final int MAX_ATTEMPTS = 24;
     private static final int MAX_PNG_BYTES = 300 * 1024;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final Map<String, String> samples = new LinkedHashMap<>();
     private final Context context;
-    private volatile Session active;
-    private String sampleSession;
+    private final Handler handler;
+    private final ContentObserver observer;
+    private final Subscription subscription = new Subscription();
+    private boolean observing;
 
     SmallIconCapture(Context context, Handler handler) {
         this.context = context;
-        worker.execute(() -> {
-            try {
-                if (!trustedProvider()) return;
-                context.getContentResolver().registerContentObserver(URI, false, new ContentObserver(handler) {
-                    @Override public void onChange(boolean selfChange) { worker.execute(SmallIconCapture.this::refresh); }
-                });
-                refresh();
-            } catch (RuntimeException failure) {
-                Log.w(TAG, "DIAG small-icon capture subscription failed", failure);
+        this.handler = handler;
+        observer = new ContentObserver(handler) {
+            @Override public void onChange(boolean selfChange) { restart(false); }
+        };
+        // Debug 下随 SystemUI 进程注册一次。开机未解锁、探针晚安装时可能还找不到 Provider。
+        BroadcastReceiver changes = new BroadcastReceiver() {
+            @Override public void onReceive(Context ignored, Intent intent) { restart(true); }
+        };
+        IntentFilter unlock = new IntentFilter(Intent.ACTION_USER_UNLOCKED);
+        IntentFilter packages = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        packages.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        packages.addDataScheme("package");
+        packages.addDataSchemeSpecificPart(PROBE_PACKAGE, PatternMatcher.PATTERN_LITERAL);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(changes, unlock, null, handler, Context.RECEIVER_NOT_EXPORTED);
+                context.registerReceiver(changes, packages, null, handler, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                context.registerReceiver(changes, unlock, null, handler);
+                context.registerReceiver(changes, packages, null, handler);
             }
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "DIAG small-icon capture event registration failed, trying initial subscription", failure);
+        }
+        restart(false);
+    }
+
+    private void restart(boolean reconnect) {
+        int generation = subscription.restart();
+        worker.execute(() -> {
+            if (!subscription.current(generation)) return;
+            if (reconnect && observing) {
+                try {
+                    context.getContentResolver().unregisterContentObserver(observer);
+                    observing = false;
+                } catch (RuntimeException failure) {
+                    Log.w(TAG, "DIAG small-icon capture unsubscribe failed, keeping observer", failure);
+                }
+            }
+            refresh(generation);
         });
     }
 
@@ -63,33 +102,50 @@ final class SmallIconCapture {
                 && manager.checkSignatures(BuildConfig.APPLICATION_ID, PROBE_PACKAGE) == PackageManager.SIGNATURE_MATCH;
     }
 
-    private void refresh() {
+    private void refresh(int generation) {
+        if (!subscription.current(generation)) return;
+        String stage = "provider";
         try {
             if (!trustedProvider()) {
-                active = null;
+                retry(generation, "provider-missing-or-untrusted", null);
                 return;
             }
-            Bundle status = context.getContentResolver().call(URI, "smallIconStatus", null, null);
-            String session = status == null ? null : status.getString("session");
-            String target = status == null ? null : status.getString("package");
-            Session previous = active;
-            if (session == null || target == null) {
-                active = null;
-            } else if (previous == null || !previous.id.equals(session) || !previous.target.equals(target)) {
-                active = new Session(session, target);
+            ContentResolver resolver = context.getContentResolver();
+            if (!observing) {
+                stage = "subscribe";
+                resolver.registerContentObserver(URI, false, observer);
+                observing = true;
             }
-        } catch (IllegalArgumentException unavailable) {
-            // 旧探针不识别图标协议，原日志抓取仍可使用。
-            active = null;
+            stage = "status";
+            Bundle status = resolver.call(URI, "smallIconStatus", null, null);
+            if (status == null) {
+                retry(generation, "status-unavailable", null);
+                return;
+            }
+            String id = status.getString("session", "");
+            String target = status.getString("package", "");
+            if (subscription.publish(generation, id, target)) {
+                FocusHookDiagnostics.debug("small-icon capture subscribed=true "
+                        + (id.isEmpty() || target.isEmpty() ? "session=idle" : "session=active package=" + target));
+            }
         } catch (RuntimeException failure) {
-            active = null;
-            Log.w(TAG, "DIAG small-icon capture status failed", failure);
+            retry(generation, stage, failure);
         }
+    }
+
+    private void retry(int generation, String stage, RuntimeException failure) {
+        int delay = subscription.nextDelay(generation);
+        if (delay < 0) return;
+        Log.w(TAG, "DIAG small-icon capture stage=" + stage
+                + (delay == 0 ? " waiting-for-event" : " retryMs=" + delay), failure);
+        if (delay > 0) handler.postDelayed(() -> {
+            if (subscription.current(generation)) worker.execute(() -> refresh(generation));
+        }, delay);
     }
 
     Selection forNotification(StatusBarNotification sbn, String packageName, Notification notification,
                               HookSettings settings) {
-        Session session = active;
+        Session session = subscription.active;
         if (session == null || sbn == null || !session.target.equals(packageName)
                 || !packageName.equals(sbn.getPackageName())
                 || !android.os.Process.myUserHandle().equals(sbn.getUser())) return null;
@@ -97,13 +153,7 @@ final class SmallIconCapture {
                 settings.tintIslandIcon, FocusIconStyler.statusBarSizePx(context, settings.focusIconSizeDp));
     }
 
-    synchronized String record(Selection selection, String source, HookSettings settings) {
-        Session current = active;
-        if (current == null || !current.id.equals(selection.session.id)) return null;
-        if (!current.id.equals(sampleSession)) {
-            sampleSession = current.id;
-            samples.clear();
-        }
+    String record(Selection selection, String source, HookSettings settings) {
         Icon icon = selection.icon;
         String identity = icon == null ? "missing" : icon.getType() == Icon.TYPE_RESOURCE
                 ? icon.getResPackage() + ":" + icon.getResId() : Integer.toString(System.identityHashCode(icon));
@@ -111,17 +161,14 @@ final class SmallIconCapture {
                 + "|" + selection.tint + "|" + settings.focusIconPriority + "|" + source
                 + "|" + settings.autoFallbackSmallIcon + "|" + settings.skipUnadaptedColorSmallIcon
                 + "|" + selection.examined + "|" + selection.decision;
-        String existing = samples.get(key);
-        if (existing != null || samples.size() >= MAX_SAMPLES) return existing;
-        String sample = UUID.randomUUID().toString().replace("-", "");
-        samples.put(key, sample);
-        worker.execute(() -> writeSample(selection, sample, source, settings));
-        return sample;
+        return subscription.record(selection.session, key, sample -> worker.execute(() -> {
+            FocusHookDiagnostics.debug("small-icon sample=" + sample + " stage=queued");
+            if (!writeSample(selection, sample, source, settings)) subscription.failed(key, sample);
+        }));
     }
 
-    private void writeSample(Selection selection, String sample, String source, HookSettings settings) {
-        Session current = active;
-        if (current == null || !current.id.equals(selection.session.id)) return;
+    private boolean writeSample(Selection selection, String sample, String source, HookSettings settings) {
+        if (subscription.active != selection.session) return false;
         String shape = "pixels=unavailable sampleStatus=unsupported-icon-type";
         byte[] png = null;
         Bitmap bitmap = null;
@@ -159,7 +206,10 @@ final class SmallIconCapture {
                 + " downgraded=" + (selection.decision.deferred && !"notificationSmallIcon".equals(source))
                 + " priority=" + settings.focusIconPriority + " selected=" + source;
         try {
-            if (!trustedProvider()) return;
+            if (!trustedProvider()) {
+                Log.w(TAG, "DIAG small-icon sample=" + sample + " provider missing or untrusted");
+                return false;
+            }
             ContentResolver resolver = context.getContentResolver();
             Bundle payload = new Bundle();
             payload.putString("session", selection.session.id);
@@ -168,13 +218,69 @@ final class SmallIconCapture {
             payload.putLong("elapsed", selection.elapsed);
             payload.putString("decision", decision);
             if (png != null) payload.putByteArray("png", png);
-            resolver.call(URI, "appendSmallIcon", null, payload);
+            if (subscription.active != selection.session) return false;
+            Bundle result = resolver.call(URI, "appendSmallIcon", null, payload);
+            boolean stored = result != null && result.getBoolean("stored", false);
+            FocusHookDiagnostics.debug("small-icon sample=" + sample + " stage=write png=" + (png != null)
+                    + " stored=" + stored + (result == null ? " result=unavailable" : ""));
+            return stored;
         } catch (RuntimeException failure) {
             Log.w(TAG, "DIAG small-icon sample=" + sample + " write failed", failure);
+            return false;
         }
     }
 
-    private static final class Session {
+    static final class Subscription {
+        private static final int[] DELAYS_MS = {1000, 5000, 20000};
+        private final Map<String, String> samples = new LinkedHashMap<>();
+        private String sampleSession;
+        private int attempts;
+        private int generation, retries;
+        volatile Session active;
+
+        // 会话通知和重连事件立即作废旧选择，迟到的查询结果与延时任务不能恢复旧会话。
+        synchronized int restart() {
+            active = null;
+            retries = 0;
+            return ++generation;
+        }
+
+        synchronized boolean current(int token) { return token == generation; }
+
+        synchronized int nextDelay(int token) {
+            if (!current(token)) return -1;
+            return retries < DELAYS_MS.length ? DELAYS_MS[retries++] : 0;
+        }
+
+        synchronized boolean publish(int token, String id, String target) {
+            if (!current(token)) return false;
+            active = id.isEmpty() || target.isEmpty() ? null : new Session(id, target);
+            if (!id.equals(sampleSession)) {
+                sampleSession = id;
+                samples.clear();
+                attempts = 0;
+            }
+            return true;
+        }
+
+        synchronized String record(Session session, String key, Consumer<String> enqueue) {
+            if (active == null || active != session) return null;
+            String existing = samples.get(key);
+            if (existing != null || attempts >= MAX_ATTEMPTS) return existing;
+            String sample = UUID.randomUUID().toString().replace("-", "");
+            samples.put(key, sample);
+            attempts++;
+            enqueue.accept(sample);
+            return sample;
+        }
+
+        synchronized void failed(String key, String sample) {
+            // 仅释放这次失败的去重键，下一次选图可重试。总尝试数仍受会话上限约束。
+            samples.remove(key, sample);
+        }
+    }
+
+    static final class Session {
         final String id, target;
 
         Session(String id, String target) {

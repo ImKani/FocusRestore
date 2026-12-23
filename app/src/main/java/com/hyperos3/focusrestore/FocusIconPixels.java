@@ -47,7 +47,7 @@ final class FocusIconPixels {
                                                int dominantColorPercent) {
         boolean solidWhenTinted = shape.isSolidBlockAfterTint(adaptive, adaptiveCoverage, adaptiveRadius);
         // 彩色细节可由半透明像素绘制。按可见轮廓检查大色块，白块仍使用完全不透明的判定。
-        if ((tint || skipColor) && (solidWhenTinted || shape.isFilledColorArtwork())
+        if ((tint || skipColor) && (solidWhenTinted || shape.isFilledColorArtwork(adaptive))
                 && shape.chromatic * 10L >= shape.opaque
                 && !analyze(pixels, size, new int[]{0, 0, size, size}, dominantColorPercent).monochrome) {
             return skipColor ? SmallIconDecision.DEFER_COLOR : SmallIconDecision.KEEP_ORIGINAL_COLOR;
@@ -76,11 +76,20 @@ final class FocusIconPixels {
         int nonOpaqueInsideCircle = 0;
         int transparentInsideCircle = 0;
         long nearestNonOpaqueDistanceSquared = Long.MAX_VALUE;
+        long nearestTransparentDistanceSquared = Long.MAX_VALUE;
         boolean square = width > 0 && width == height && (long) width * height == pixels.length;
+        int inset = square ? width / 2 : 0;
         long diameterSquared = (long) width * width;
         for (int index = 0; index < pixels.length; index++) {
             int pixel = pixels[index];
             int alpha = pixel >>> 24;
+            // 手机管家屏幕共享图标四周有淡阴影（168px 图各 6px，最大 alpha 28）。
+            // 仅排除四边共有的近透明窄边，不移动中心、不裁切绘制和导出的原图。
+            if (inset > 0 && alpha >= 32) {
+                int x = index % width;
+                int y = index / width;
+                inset = Math.min(inset, Math.min(Math.min(x, width - 1 - x), Math.min(y, height - 1 - y)));
+            }
             if (alpha >= 128) visible++;
             if (alpha == 255) {
                 opaque++;
@@ -101,21 +110,28 @@ final class FocusIconPixels {
                     if (alpha < 128) transparentInsideCircle++;
                 }
                 nearestNonOpaqueDistanceSquared = Math.min(nearestNonOpaqueDistanceSquared, distanceSquared);
+                if (alpha < 128) {
+                    nearestTransparentDistanceSquared = Math.min(nearestTransparentDistanceSquared, distanceSquared);
+                }
             }
             if (pixel == 0xffffffff) white++;
         }
+        // 大面积留白可能是独立的小符号，不能将其放大为实心块。
+        if (inset * 10 > width) inset = 0;
         return new SmallIconAnalysis(width, height, pixels.length, opaque, visible, white, chromatic,
-                nonOpaqueInsideCircle, transparentInsideCircle, nearestNonOpaqueDistanceSquared);
+                nonOpaqueInsideCircle, transparentInsideCircle, nearestNonOpaqueDistanceSquared,
+                nearestTransparentDistanceSquared, inset);
     }
 
     static final class SmallIconAnalysis {
         final int width, height, total, opaque, visible, white, chromatic;
         final int nonOpaqueInsideCircle, transparentInsideCircle;
-        final long nearestNonOpaqueDistanceSquared;
+        final long nearestNonOpaqueDistanceSquared, nearestTransparentDistanceSquared;
+        final int inset, contentArea;
 
         SmallIconAnalysis(int width, int height, int total, int opaque, int visible, int white,
                           int chromatic, int nonOpaqueInsideCircle, int transparentInsideCircle,
-                          long nearestNonOpaqueDistanceSquared) {
+                          long nearestNonOpaqueDistanceSquared, long nearestTransparentDistanceSquared, int inset) {
             this.width = width;
             this.height = height;
             this.total = total;
@@ -126,15 +142,20 @@ final class FocusIconPixels {
             this.nonOpaqueInsideCircle = nonOpaqueInsideCircle;
             this.transparentInsideCircle = transparentInsideCircle;
             this.nearestNonOpaqueDistanceSquared = nearestNonOpaqueDistanceSquared;
+            this.nearestTransparentDistanceSquared = nearestTransparentDistanceSquared;
+            this.inset = inset;
+            int side = width - 2 * inset;
+            this.contentArea = inset == 0 ? total : side * side;
         }
 
         boolean isPureWhiteSquare() {
             return isSquare() && white == total;
         }
 
-        boolean isFilledColorArtwork() {
-            // 沿用实心图形的覆盖率和内接圆要求，透明孔洞和线条蒙版继续按原路径处理。
-            return isSquare() && visible * 10L >= total * 9L && transparentInsideCircle == 0;
+        boolean isFilledColorArtwork(boolean adaptive) {
+            // 距离使用两倍坐标，内接圆半径的平方恰好等于正方形面积。自适应蒙版仍按整图计算。
+            int area = adaptive ? total : contentArea;
+            return isSquare() && visible * 10L >= area * 9L && nearestTransparentDistanceSquared > area;
         }
 
         boolean isSolidBlockAfterTint(boolean adaptive) {
@@ -151,7 +172,7 @@ final class FocusIconPixels {
                         || nearestNonOpaqueDistanceSquared * 10_000L > total * (long) adaptiveRadius * adaptiveRadius);
             }
             // 实测圆角应用图标的透明度集中在四角，着色后内部颜色全部消失。
-            return opaque * 10L >= total * 9L && nonOpaqueInsideCircle == 0;
+            return opaque * 10L >= contentArea * 9L && nearestNonOpaqueDistanceSquared > contentArea;
         }
 
         private boolean isSquare() {
@@ -161,7 +182,8 @@ final class FocusIconPixels {
         String diagnostic() {
             return "size=" + width + "x" + height + " opaque=" + opaque + "/" + total + " white=" + white
                     + " chromatic=" + chromatic + " nonOpaqueInsideCircle=" + nonOpaqueInsideCircle
-                    + " visible=" + visible + "/" + total + " transparentInsideCircle=" + transparentInsideCircle;
+                    + " visible=" + visible + "/" + total + " transparentInsideCircle=" + transparentInsideCircle
+                    + " edgeInset=" + inset;
         }
     }
 

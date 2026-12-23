@@ -76,6 +76,66 @@ public class FocusIconPixelsTest {
     }
 
     @Test
+    public void faintPaddingDoesNotEraseColorOrChangeTheSample() {
+        int[] pixels = paddedSquare(168, 6, 0x1c000000);
+        int[] original = pixels.clone();
+        FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 168, 168);
+        assertEquals(6, shape.inset);
+        assertEquals(168 * 168, shape.total);
+        assertTrue(shape.transparentInsideCircle > 0);
+        assertTrue(shape.isSolidBlockAfterTint(false));
+        for (boolean skipWhite : new boolean[]{false, true}) {
+            for (boolean skipColor : new boolean[]{false, true}) {
+                assertEquals(skipColor ? FocusIconPixels.SmallIconDecision.DEFER_COLOR
+                                : FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
+                        FocusIconPixels.smallIconDecision(pixels, 168, shape, false, true, skipWhite, skipColor));
+            }
+        }
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                FocusIconPixels.smallIconDecision(pixels, 168, shape, false, false, true, false));
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                FocusIconPixels.smallIconDecision(pixels, 168, shape, true, true, true, true, 100, 100));
+        assertArrayEquals(original, pixels);
+    }
+
+    @Test
+    public void paddedColorArtworkKeepsTranslucentDetailButRejectsHoles() {
+        int[] pixels = paddedSquare(40, 3, 0);
+        pixels[820] = 0x80ffffff;
+        FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 40, 40);
+        assertFalse(shape.isSolidBlockAfterTint(false));
+        assertEquals(FocusIconPixels.SmallIconDecision.KEEP_ORIGINAL_COLOR,
+                FocusIconPixels.smallIconDecision(pixels, 40, shape, false, true, true, false));
+        for (int hole : new int[]{820, 3 * 40 + 20}) {
+            pixels[hole] = 0;
+            shape = FocusIconPixels.analyzeSmallIcon(pixels, 40, 40);
+            assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                    FocusIconPixels.smallIconDecision(pixels, 40, shape, false, true, true, true));
+            pixels[hole] = -1;
+        }
+    }
+
+    @Test
+    public void substantialMarginsAndVisibleEdgesAreNotTreatedAsPadding() {
+        for (int[] pixels : new int[][]{paddedSquare(40, 5, 0), paddedSquare(40, 3, 0x20000000)}) {
+            FocusIconPixels.SmallIconAnalysis shape = FocusIconPixels.analyzeSmallIcon(pixels, 40, 40);
+            assertEquals(0, shape.inset);
+            assertEquals(FocusIconPixels.SmallIconDecision.KEEP,
+                    FocusIconPixels.smallIconDecision(pixels, 40, shape, false, true, true, true));
+        }
+    }
+
+    private static int[] paddedSquare(int size, int padding, int edge) {
+        int[] pixels = new int[size * size];
+        Arrays.fill(pixels, edge);
+        for (int y = padding; y < size - padding; y++) {
+            Arrays.fill(pixels, y * size + padding, y * size + size / 2, 0xff009977);
+            Arrays.fill(pixels, y * size + size / 2, (y + 1) * size - padding, 0xffffffff);
+        }
+        return pixels;
+    }
+
+    @Test
     public void adaptiveMaskAllowsOuterAntialiasingButRejectsCirclesAndInteriorHoles() {
         int size = 100;
         int[] pixels = new int[size * size];
