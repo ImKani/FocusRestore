@@ -19,11 +19,11 @@ android {
     }
 
     defaultConfig {
-        applicationId 'com.hyperos3.focusrestore'
+        applicationId 'io.github.imkani.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 445
-        versionName '0.70.0'
+        versionCode 449
+        versionName '0.73.1'
     }
 
     packaging {

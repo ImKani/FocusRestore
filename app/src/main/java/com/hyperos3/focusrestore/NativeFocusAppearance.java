@@ -121,22 +121,37 @@ final class NativeFocusAppearance {
         return live.getResources().getConfiguration().uiMode;
     }
 
-    static int transitionColor(View template, Context context) {
-        Drawable background = template.getBackground();
-        Drawable drawable = background == null ? null : background.getCurrent();
+    static int fillColor(View template, Drawable drawable) {
         if (drawable instanceof ColorDrawable) {
-            int color = ((ColorDrawable) drawable).getColor();
-            if (Color.alpha(color) > 0) return color;
+            return ((ColorDrawable) drawable).getColor();
         } else if (drawable instanceof GradientDrawable) {
             ColorStateList fill = ((GradientDrawable) drawable).getColor();
             if (fill != null) {
-                int color = fill.getColorForState(template.getDrawableState(), fill.getDefaultColor());
-                if (Color.alpha(color) > 0) return color;
+                return fill.getColorForState(template.getDrawableState(), fill.getDefaultColor());
             }
         }
+        return 0;
+    }
+
+    static int transitionColor(View template, Context context) {
+        Drawable background = template.getBackground();
+        int color = fillColor(template, background == null ? null : background.getCurrent());
+        if (Color.alpha(color) > 0) return color;
         return context.getResources().getColor((systemUiMode(context) & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES
                 ? android.R.color.background_dark : android.R.color.background_light, null);
+    }
+
+    static int themeColor(Context context) {
+        // 与普通正文共用日夜判断，配置未指定时也走深色。资源不可用时仍能继续动画。
+        try {
+            int id = isSystemDark(context, false) ? android.R.color.background_dark : android.R.color.background_light;
+            int color = context.getResources().getColor(id, null);
+            if (Color.alpha(color) > 0) return color;
+        } catch (RuntimeException error) {
+            android.util.Log.w("HyperOS3FocusRestore", "banner theme color unavailable; use dark", error);
+        }
+        return Color.BLACK;
     }
 
     static NativeFocusAppearance read(View row, Context sysuiContext,

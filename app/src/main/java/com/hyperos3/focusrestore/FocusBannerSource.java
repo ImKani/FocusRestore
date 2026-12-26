@@ -33,6 +33,9 @@ interface FocusBannerSource {
     /** The independent, unattached root view this source owns. */
     View view();
 
+    /** 在完成布局和材质准备后按实际可见背景取色，透明值交由宿主回退。 */
+    default int backdropColor() { return BannerBackdrop.read(view()); }
+
     /** 可应用材质的模块自建外壳；封面背景等来源默认不参与。 */
     default View materialTarget() { return null; }
 

@@ -32,7 +32,7 @@ import java.util.concurrent.Semaphore;
 
 /** 独立只读入口。Binder 只交换固定大小的头信息及管道描述符。 */
 public final class IslandRuleProvider extends ContentProvider {
-    static final String AUTHORITY = "com.hyperos3.focusrestore.islandrules";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".islandrules";
     static final Uri HEAD = Uri.parse("content://" + AUTHORITY + "/head");
     static final String READ_HEAD = "read_head";
     private static final String TAG = "FocusRestoreRules";

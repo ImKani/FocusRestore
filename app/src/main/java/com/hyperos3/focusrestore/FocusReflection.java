@@ -4,6 +4,7 @@
  */
 package com.hyperos3.focusrestore;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -12,11 +13,15 @@ import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Reflection for optional private SystemUI APIs and module-owned object state. */
 final class FocusReflection {
     private static final WeakIdentityMap<Map<String, Object>> ADDITIONAL_FIELDS =
             new WeakIdentityMap<>();
+    // 只复用查找成功的无参实例方法。Method 也须弱引用，否则会经声明类留住插件加载器。
+    private static final Map<Class<?>, Map<String, WeakReference<Method>>> NO_ARG_METHODS =
+            new WeakHashMap<>();
 
     private FocusReflection() { }
 
@@ -111,7 +116,26 @@ final class FocusReflection {
 
     static Object callMethod(Object receiver, String name, Object... args) {
         if (receiver == null) throw new IllegalArgumentException("missing receiver for " + name);
-        return invoke(resolveMethod(receiver.getClass(), name, false, args), receiver, args);
+        Class<?> owner = receiver.getClass();
+        Method method = args.length == 0 ? noArgMethod(owner, name, args)
+                : resolveMethod(owner, name, false, args);
+        return invoke(method, receiver, args);
+    }
+
+    private static Method noArgMethod(Class<?> owner, String name, Object[] args) {
+        synchronized (NO_ARG_METHODS) {
+            Map<String, WeakReference<Method>> methods = NO_ARG_METHODS.get(owner);
+            WeakReference<Method> ref = methods == null ? null : methods.get(name);
+            Method cached = ref == null ? null : ref.get();
+            if (cached != null) return cached;
+        }
+        // 不在锁内查找或执行宿主方法。重名类、父类方法和接口默认方法沿用原有选择顺序。
+        Method resolved = resolveMethod(owner, name, false, args);
+        synchronized (NO_ARG_METHODS) {
+            NO_ARG_METHODS.computeIfAbsent(owner, ignored -> new HashMap<>())
+                    .put(name, new WeakReference<>(resolved));
+        }
+        return resolved;
     }
 
     static Object callStaticMethod(Class<?> owner, String name, Object... args) {

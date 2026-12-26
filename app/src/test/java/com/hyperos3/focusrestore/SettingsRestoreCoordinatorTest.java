@@ -43,6 +43,7 @@ public class SettingsRestoreCoordinatorTest {
         assertEquals(FINISHED, outcome.phase);
         assertEquals(SETTINGS_SAVED, outcome.completion);
         assertSame(COMMITTED, outcome.rules);
+        assertTrue(PackageMigrationNotice.completeArchive(outcome));
         assertEquals(SAVE_GENERATION, outcome.settings.generation);
         assertEquals(0L, coordinator.takeAuthorizationRevision(token, SAVE_GENERATION, SAVE_GENERATION, false));
         assertEquals(RULE_REVISION, takeAuthorization(coordinator, token));
@@ -60,6 +61,7 @@ public class SettingsRestoreCoordinatorTest {
         SettingsRestoreCoordinator.Outcome outcome = finishSave(coordinator, token, true, true);
         assertEquals(SETTINGS_SAVED, outcome.completion);
         assertNull(outcome.rules);
+        assertFalse(PackageMigrationNotice.completeArchive(outcome));
         assertEquals(0L, takeAuthorization(coordinator, token));
     }
 
@@ -235,6 +237,7 @@ public class SettingsRestoreCoordinatorTest {
                     new SettingsRestoreCoordinator.RuleCommit(true, RULE_REVISION, expected, warning));
             SettingsRestoreCoordinator.Outcome outcome = finishSave(coordinator, token, true, true);
             assertEquals(SETTINGS_SAVED, outcome.completion);
+            assertEquals(expected != 0L, PackageMigrationNotice.completeArchive(outcome));
             assertTrue(outcome.rules.changed);
             assertEquals(RULE_REVISION, outcome.rules.revision);
             assertEquals(warning, outcome.rules.warning);
@@ -249,6 +252,7 @@ public class SettingsRestoreCoordinatorTest {
             SettingsRestoreCoordinator.Token token = stageSave(coordinator, COMMITTED);
             SettingsRestoreCoordinator.Outcome outcome = finishSave(coordinator, token, ceSaved, !ceSaved);
             assertEquals(SETTINGS_SAVE_INCOMPLETE, outcome.completion);
+            assertFalse(PackageMigrationNotice.completeArchive(outcome));
             assertTrue(outcome.rules.changed);
             assertEquals(ceSaved, outcome.settings.credentialSaved);
             assertEquals(!ceSaved, outcome.settings.deviceProtectedSaved);
@@ -268,6 +272,7 @@ public class SettingsRestoreCoordinatorTest {
                 new SettingsRestoreCoordinator.SettingsWrite(SAVE_GENERATION, true, false, false),
                 SAVE_GENERATION + 1L, SAVE_GENERATION);
         assertEquals(SETTINGS_SUPERSEDED, outcome.completion);
+        assertFalse(PackageMigrationNotice.completeArchive(outcome));
         assertTrue(outcome.settings.credentialSaved);
         assertFalse(outcome.settings.deviceProtectedSaved);
         assertEquals(0L, takeAuthorization(coordinator, token));

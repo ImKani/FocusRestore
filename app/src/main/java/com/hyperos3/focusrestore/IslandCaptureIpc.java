@@ -14,7 +14,7 @@ import java.util.List;
 
 /** 固定版本的本地 Binder 合同。最近记录与规则保存使用各自的操作及票据。 */
 final class IslandCaptureIpc {
-    static final String DESCRIPTOR = "com.hyperos3.focusrestore.capture.v1";
+    static final String DESCRIPTOR = BuildConfig.APPLICATION_ID + ".capture.v1";
     static final int STATUS = IBinder.FIRST_CALL_TRANSACTION;
     static final int STATUS_WITH_BACKGROUND = 1;
     static final int START = STATUS + 1;

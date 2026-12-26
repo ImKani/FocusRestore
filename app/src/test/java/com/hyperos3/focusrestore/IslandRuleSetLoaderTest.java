@@ -27,6 +27,17 @@ import static org.junit.Assert.*;
 public class IslandRuleSetLoaderTest {
     private final IslandRuleSetLoader loader = new IslandRuleSetLoader();
 
+    @Test public void onlyLoadedAndEnabledRulesNeedNotificationJobs() throws Exception {
+        assertFalse(IslandRuleTextCoordinator.hasActiveRules(null));
+        assertFalse(IslandRuleTextCoordinator.hasActiveRules(IslandRuleSetLoader.unloaded(1)));
+        assertFalse(IslandRuleTextCoordinator.hasActiveRules(loader.load(2, Collections.emptyList())));
+        for (boolean enabled : new boolean[]{false, true}) {
+            IslandRuleSetLoader.Snapshot snapshot = loader.load(3,
+                    Collections.singletonList(source("travel", enabled, 1, valid())));
+            assertEquals(enabled, IslandRuleTextCoordinator.hasActiveRules(snapshot));
+        }
+    }
+
     private static byte[] valid() throws IOException {
         return Files.readAllBytes(Paths.get("app/src/test/resources/island-rules", "rule-travel.valid.json"));
     }

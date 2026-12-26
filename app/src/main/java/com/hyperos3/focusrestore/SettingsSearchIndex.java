@@ -17,6 +17,8 @@ import java.util.Locale;
 final class SettingsSearchIndex {
     static final String DESKTOP_ICON_SECTION = "桌面图标";
     static final String BACKUP_SECTION = "备份和恢复";
+    static final Entry IMPORT_BACKUP = new Entry("import", "导入配置压缩包", 2, BACKUP_SECTION,
+            "配置文件 ZIP 规则 迁移 旧版", false);
 
     static final class Entry {
         final String id;
@@ -110,7 +112,7 @@ final class SettingsSearchIndex {
         add(entries, "classicNotificationGlass", "恢复经典控制中心通知玻璃材质（OS4）", 1,
                 "滚动与兼容", "OS4 HyperOS4 经典控制中心 通知栏 通知卡片 玻璃 模糊");
         add(entries, "export", "导出配置压缩包", 2, BACKUP_SECTION, "配置文件 保存 ZIP JSON 规则");
-        add(entries, "import", "导入配置压缩包", 2, BACKUP_SECTION, "配置文件 ZIP 规则");
+        entries.add(IMPORT_BACKUP);
         add(entries, "showDesktopIcon", "显示桌面图标", 2, DESKTOP_ICON_SECTION, "启动器 launcher 桌面入口 隐藏");
         add(entries, "legacyLogo", "使用旧版 Logo", 2, DESKTOP_ICON_SECTION, "旧图标 旧版图标 徽标");
         entries.add(new Entry("debugProperty", "覆盖 feature.island.debug", 1, "内部兼容开关", "Debug 超级岛 属性", true));

@@ -268,7 +268,7 @@ final class FocusIconResolver {
      */
     private void logFocusIconResolution(Bundle pictures, String islandParam, String packageName,
                                         boolean dark) {
-        if (!diagnostics.firstDiagnosis("focusIcon|" + dark)) return;
+        if (!BuildConfig.DEBUG || !diagnostics.firstDiagnosis("focusIcon|" + dark)) return;
         String tickerReference = IslandPayloadParser.findTickerPictureReference(islandParam, dark);
         String islandReference = IslandPayloadParser.findPictureReference(islandParam, dark);
         StringBuilder keys = new StringBuilder();

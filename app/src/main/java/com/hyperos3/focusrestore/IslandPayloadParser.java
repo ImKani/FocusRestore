@@ -83,12 +83,23 @@ final class IslandPayloadParser {
     }
 
     static ParsedText parse(String payload, String generalSeparator, String sideSeparator) {
+        return parseForDisplay(payload, generalSeparator, sideSeparator, false);
+    }
+
+    static ParsedText parseForDisplay(String payload, String generalSeparator, String sideSeparator,
+                                      boolean preferCompact) {
         if (!InputLimits.isPayloadAllowed(payload) || payload.trim().length() == 0) return null;
         String general = separator(generalSeparator);
         String side = separator(sideSeparator);
         try {
             JSONObject root = new JSONObject(payload);
             JSONObject v2 = container(root);
+
+            // 紧凑模式没有可用文字时，沿用同一份 JSON 走完整提取，不跨通知保存解析结果。
+            if (preferCompact) {
+                ParsedText compact = compactText(v2, side);
+                if (compact != null) return compact;
+            }
 
             // Legacy protocol-1 fields. They are only a last resort: payloads such as the MIUI
             // travel assistant use protocol=1 *and* ship a complete param_island block, so an
@@ -336,11 +347,16 @@ final class IslandPayloadParser {
     static ParsedText parseCompact(String payload, String sideSeparator) {
         if (!InputLimits.isPayloadAllowed(payload) || payload.trim().length() == 0) return null;
         try {
-            JSONObject root = new JSONObject(payload);
-            JSONObject v2 = container(root);
+            return compactText(container(new JSONObject(payload)), separator(sideSeparator));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static ParsedText compactText(JSONObject v2, String side) {
+        try {
             JSONObject island = v2.optJSONObject("param_island");
             if (island == null) return null;
-            String side = separator(sideSeparator);
             JSONObject big = island.optJSONObject("bigIslandArea");
             String left = islandSideText(big == null ? null : big.optJSONObject("imageTextInfoLeft"),
                     side);

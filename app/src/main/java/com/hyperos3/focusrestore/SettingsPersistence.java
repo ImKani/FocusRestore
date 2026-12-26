@@ -8,31 +8,17 @@
 package com.hyperos3.focusrestore;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
-import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.BooleanSupplier;
 
-/** 持有双存储、迁移、保存代次和串行写入生命周期。 */
+/** 持有双存储、保存代次和串行写入生命周期。 */
 final class SettingsPersistence {
     private Boolean publishedCaptureEnabled;
     private static final String TAG = "HyperOS3FocusRestore";
@@ -43,22 +29,13 @@ final class SettingsPersistence {
     }
 
     private final Activity activity;
-    private final SettingsUi ui;
-    private final BooleanSupplier resumed;
     private final Completion completion;
-    private boolean closed;
 
-    SettingsPersistence(Activity activity, SettingsUi ui, BooleanSupplier resumed, Completion completion) {
+    SettingsPersistence(Activity activity, Completion completion) {
         this.activity = activity;
-        this.ui = ui;
-        this.resumed = resumed;
         this.completion = completion;
         preferences = activity.getSharedPreferences(FocusRestoreSettings.PREFS_NAME, Context.MODE_PRIVATE);
         hookPreferences = FocusRestoreSettings.hookPreferences(activity);
-    }
-
-    void initialize() {
-        if (!prepareLegacySettingsMigration()) reconcileSettingsStores();
     }
 
     FocusRestoreSettings load() {
@@ -103,12 +80,7 @@ final class SettingsPersistence {
         }
     }
 
-    void dismissMigration() {
-        if (legacyMigrationDialog != null) legacyMigrationDialog.dismiss();
-    }
-
     void close() {
-        closed = true;
         // 已确认的设置提交继续排空；文件 IO 的取消不撤销已经接受的设置保存。
         saveExecutor.shutdown();
     }
@@ -133,8 +105,6 @@ final class SettingsPersistence {
     }
 
     private static final Object STORE_WRITE_LOCK = new Object();
-    private FocusRestoreSettings legacyMigration;
-    private Dialog legacyMigrationDialog;
     private static long lastAllocatedGeneration;
     private final SharedPreferences preferences;
     private final SharedPreferences hookPreferences;
@@ -153,134 +123,7 @@ final class SettingsPersistence {
     private Future<?> saveFuture;
     private int detectedSystemVersion = -1;
 
-    private boolean prepareLegacySettingsMigration() {
-        if (!userUnlocked()) return false;
-        synchronized (STORE_WRITE_LOCK) {
-            try {
-                legacyMigration = LegacySettingsMigration.read(activity);
-                if (legacyMigration == null) return false;
-                if (LegacySettingsMigration.conflicts(legacyMigration, preferences)
-                        || LegacySettingsMigration.conflicts(legacyMigration, hookPreferences)) {
-                    if (BuildConfig.DEBUG) android.util.Log.i(TAG, "DIAG settings migration result=confirmation-required");
-                    return false;
-                }
-                if (!applyLegacySettingsLocked()) legacyMigration = null;
-                return true;
-            } catch (java.io.IOException | RuntimeException failure) {
-                android.util.Log.w(TAG, "settings migration read failed", failure);
-                return false;
-            }
-        }
-    }
-
-    void confirmLegacySettingsMigration() {
-        if (closed || activity.isFinishing() || !resumed.getAsBoolean()
-                || legacyMigration == null || legacyMigrationDialog != null) return;
-        final FocusRestoreSettings incoming = legacyMigration;
-        final long expectedGeneration = settingsGeneration;
-        final long expectedPersisted = persistedGeneration();
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(createLegacyMigrationDialogView(dialog, incoming, expectedGeneration, expectedPersisted));
-        legacyMigrationDialog = dialog;
-        dialog.setOnDismissListener(ignored -> {
-            if (legacyMigrationDialog == dialog) legacyMigrationDialog = null;
-        });
-        Window window = dialog.getWindow();
-        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        dialog.show();
-        if (window != null) {
-            window.setLayout((int) (activity.getResources().getDisplayMetrics().widthPixels * 0.86f),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
-        }
-    }
-
-    private View createLegacyMigrationDialogView(Dialog dialog, FocusRestoreSettings incoming,
-            long expectedGeneration, long expectedPersisted) {
-        LinearLayout panel = new LinearLayout(activity);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(ui.roundedBg(ui.COLOR_SURFACE_HIGH, 12));
-        panel.setForceDarkAllowed(false);
-        panel.setPadding(ui.dp(20), ui.dp(18), ui.dp(16), ui.dp(16));
-
-        TextView title = ui.text("迁移 FocusRestore 旧版设置", 18, ui.COLOR_TEXT_PRIMARY);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        panel.addView(title, ui.matchWrap(ui.dp(8)));
-        TextView message = ui.text("恢复旧设置会替换当前设置，已保存的规则会保留。永久忽略会保留当前设置并丢弃这份旧版快照。",
-                14, ui.COLOR_TEXT_SECONDARY);
-        message.setLineSpacing(0f, 1.15f);
-        panel.addView(message, ui.matchWrap(ui.dp(12)));
-
-        LinearLayout actions = new LinearLayout(activity);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        Button ignore = ui.actionButton("永久忽略", Color.TRANSPARENT, IslandRuleEditorUi.dangerColor());
-        ignore.setPaddingRelative(ui.dp(4), 0, ui.dp(4), 0);
-        ignore.setOnClickListener(view -> {
-            dialog.dismiss();
-            synchronized (STORE_WRITE_LOCK) {
-                if (legacyMigration == incoming) removeLegacySnapshot();
-            }
-        });
-        actions.addView(ignore, new LinearLayout.LayoutParams(-2, -2));
-        actions.addView(new View(activity), new LinearLayout.LayoutParams(0, 0, 1f));
-        Button later = ui.actionButton("稍后处理", Color.TRANSPARENT, ui.COLOR_TEXT_SECONDARY);
-        later.setPaddingRelative(ui.dp(4), 0, ui.dp(4), 0);
-        later.setOnClickListener(view -> dialog.dismiss());
-        actions.addView(later, new LinearLayout.LayoutParams(-2, -2));
-        Button restore = ui.actionButton("恢复旧设置", ui.COLOR_PRIMARY, Color.WHITE);
-        restore.setPaddingRelative(ui.dp(8), 0, ui.dp(8), 0);
-        restore.setOnClickListener(view -> {
-            dialog.dismiss();
-            boolean applied;
-            synchronized (STORE_WRITE_LOCK) {
-                // 对话框打开期间，已排队的 UI 保存或恢复也可能推进代次。
-                if (legacyMigration != incoming || settingsGeneration != expectedGeneration
-                        || persistedGeneration() != expectedPersisted) {
-                    ui.showFeedback("设置已有变化，请重新确认迁移");
-                    activity.getWindow().getDecorView().post(this::confirmLegacySettingsMigration);
-                    return;
-                }
-                applied = applyLegacySettingsLocked();
-            }
-            if (applied) activity.recreate();
-            else ui.showFeedback("旧设置保存未完成，下次打开时可重试");
-        });
-        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(-2, -2);
-        restoreParams.setMarginStart(ui.dp(8));
-        actions.addView(restore, restoreParams);
-        panel.addView(actions, ui.matchWrap(0));
-
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(panel);
-        return scroll;
-    }
-
-    private boolean applyLegacySettingsLocked() {
-        long generation = nextSettingsGenerationLocked();
-        boolean credentialSaved = saveSnapshotToStore(legacyMigration, preferences, generation, "credential");
-        boolean deviceSaved = saveSnapshotToStore(legacyMigration, hookPreferences, generation, "deviceProtected");
-        if (BuildConfig.DEBUG || !credentialSaved || !deviceSaved) {
-            android.util.Log.i(TAG, "DIAG settings migration stage=save generation=" + generation
-                    + " credential=" + credentialSaved + " deviceProtected=" + deviceSaved);
-        }
-        if (!credentialSaved || !deviceSaved) return false;
-        settingsGeneration = generation;
-        publishCaptureConfiguration(legacyMigration);
-        removeLegacySnapshot();
-        return true;
-    }
-
-    private void removeLegacySnapshot() {
-        try {
-            LegacySettingsMigration.discard(activity);
-            legacyMigration = null;
-        } catch (java.io.IOException | RuntimeException failure) {
-            android.util.Log.w(TAG, "settings migration snapshot cleanup failed", failure);
-            ui.showFeedback("迁移文件清理失败，下次打开时可重试");
-        }
-    }
-
-    private void reconcileSettingsStores() {
+    void initialize() {
         synchronized (STORE_WRITE_LOCK) {
             long credentialGeneration = FocusRestoreSettings.generation(preferences);
             long hookGeneration = FocusRestoreSettings.generation(hookPreferences);

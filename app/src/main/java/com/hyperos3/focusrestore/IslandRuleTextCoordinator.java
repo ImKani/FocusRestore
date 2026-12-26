@@ -112,26 +112,23 @@ final class IslandRuleTextCoordinator {
 
     IslandText extractIslandContent(FocusData data) {
         if (data == null || TextUtils.isEmpty(data.islandParam)) return null;
-        IslandPayloadParser.ParsedText parsed = settings.current().islandTextMode
-                == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT
-                ? IslandPayloadParser.parseCompact(data.islandParam, settings.current().sideSeparator)
-                : null;
+        HookSettings current = settings.current();
+        IslandPayloadParser.ParsedText parsed = IslandPayloadParser.parseForDisplay(data.islandParam,
+                current.generalSeparator, current.sideSeparator,
+                current.islandTextMode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT);
         if (parsed == null) {
-            parsed = IslandPayloadParser.parse(
-                    data.islandParam, settings.current().generalSeparator, settings.current().sideSeparator);
-        }
-        if (parsed == null) {
+            if (!VERBOSE_LOG) return null;
             debug("island parse failed package=" + data.packageName + " mode="
-                    + (settings.current().islandTextMode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT
+                    + (current.islandTextMode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT
                     ? "compact-then-full" : "full")
                     + " " + IslandPayloadParser.describeStructure(data.islandParam));
             debug("island payload package=" + data.packageName + " "
                     + boundedPayload(data.islandParam));
             return null;
         }
-        debug("island parse ok package=" + data.packageName + " source=" + parsed.source
+        if (VERBOSE_LOG) debug("island parse ok package=" + data.packageName + " source=" + parsed.source
                 + " textLength=" + parsed.text.length() + " text=" + preview(parsed.text));
-        if (diagnostics.firstDiagnosis("payload:" + data.packageName)) {
+        if (VERBOSE_LOG && diagnostics.firstDiagnosis("payload:" + data.packageName)) {
             debug("island payload package=" + data.packageName + " "
                     + boundedPayload(data.islandParam));
         }
@@ -221,13 +218,18 @@ final class IslandRuleTextCoordinator {
         }
     }
 
+    static boolean hasActiveRules(IslandRuleSetLoader.Snapshot snapshot) {
+        return snapshot != null && snapshot.loaded && !snapshot.orderedActiveEntries.isEmpty();
+    }
+
     void scheduleIslandRuleText(final Object owner, final FocusData data, final boolean os4,
             final String expectedDigest) {
         if (!fullIslandRulesEnabled() || owner == null || data == null || data.sbn == null || TextUtils.isEmpty(data.key)
                 || TextUtils.isEmpty(data.packageName) || TextUtils.isEmpty(data.islandParam)
                 || islandRuleSnapshots == null || islandRuleTextEngine == null) return;
         final IslandRuleSetLoader.Snapshot snapshot = islandRuleSnapshots.current();
-        if (snapshot == null || !snapshot.loaded) return;
+        // 新快照发布时会清理上代请求并重查当前通知。空规则集无需为每条通知启动任务和超时监视。
+        if (!hasActiveRules(snapshot)) return;
         final String digest = expectedDigest == null ? islandPayloadDigest(data.islandParam) : expectedDigest;
         if (!os4) {
             RuleTextCacheEntry cached = islandRuleTextCache.get(data.key);

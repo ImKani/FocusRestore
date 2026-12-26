@@ -11,12 +11,15 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -78,11 +81,15 @@ final class SettingsPackagePicker {
     private java.util.Map<String, Integer> dialogVisibleOrderSnapshot;
     private static final String APP_CACHE_SEPARATOR = "\u001e";
     private final Map<String, String> appLabels = new java.util.HashMap<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Button refreshButton;
+    private Thread refreshWorker;
+    private final Runnable timeout = () -> finishRefresh(null, "获取应用列表超时，请重试");
 
     Dialog showPackagePicker(String title, Set<String> selected,
                                      Consumer<Set<String>> onDone) {
         if (modal.isShowing()) return null;
-        dialogAllApps = readCachedApps();
+        dialogAllApps = AppListPermission.missing(activity) ? new ArrayList<>() : readCachedApps();
         dialogSelectedPackages = new HashSet<>(selected);
         dialogAppsLoaded = !dialogAllApps.isEmpty();
 
@@ -213,6 +220,7 @@ final class SettingsPackagePicker {
         criteria.addView(sortControl, sortControlParams);
         options.addView(criteria, ui.matchWrap(ui.dp(4)));
         Button refresh = textIconButton(R.drawable.ic_rule_refresh, "刷新", this::loadDialogApps);
+        refreshButton = refresh;
         dialogSelectAllButton = textIconButton(R.drawable.ic_rule_select_all, "全选", this::toggleVisibleDialogSelection);
         dialogInvertButton = textIconButton(R.drawable.ic_rule_invert, "反选", this::invertVisibleDialogApps);
         LinearLayout actions = new LinearLayout(activity);
@@ -243,7 +251,9 @@ final class SettingsPackagePicker {
         });
         root.addView(dialogListView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        dialogEmptyView = ui.text("尚未加载应用，请点击“刷新”", 14, ui.COLOR_TEXT_SECONDARY);
+        dialogEmptyView = ui.text(AppListPermission.missing(activity)
+                ? "未开启应用列表权限。点“刷新”前往应用信息，授权后再刷新。"
+                : "尚未加载应用，请点击“刷新”", 14, ui.COLOR_TEXT_SECONDARY);
         dialogEmptyView.setGravity(Gravity.CENTER);
         root.addView(dialogEmptyView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -268,6 +278,9 @@ final class SettingsPackagePicker {
     }
 
     private void clearDialogState() {
+        cancelRefresh();
+        refreshButton = null;
+        appLabels.clear();
         dialogAllApps = new ArrayList<>();
         dialogVisibleApps = new ArrayList<>();
         dialogSelectedPackages = null;
@@ -288,18 +301,55 @@ final class SettingsPackagePicker {
     }
 
     private void loadDialogApps() {
-        dialogVisibleOrderSnapshot = null;
-        List<ApplicationInfo> refreshed = new ArrayList<>(activity.getPackageManager().getInstalledApplications(0));
-        activity.getSharedPreferences(FocusRestoreSettings.PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(FocusRestoreSettings.KEY_ISLAND_APP_CACHE, encodeAppCache(refreshed))
-                .apply();
-        dialogAllApps = refreshed;
-        appLabels.clear();
-        for (ApplicationInfo app : refreshed) {
-            if (app != null && app.packageName != null) {
-                appLabels.put(app.packageName, String.valueOf(app.loadLabel(activity.getPackageManager())));
-            }
+        if (refreshWorker != null || refreshButton == null) return;
+        if (AppListPermission.missing(activity)) {
+            AppListPermission.openSettings(activity, ui);
+            return;
         }
+        refreshButton.setEnabled(false);
+        if (dialogVisibleApps.isEmpty()) dialogEmptyView.setText("正在加载应用…");
+        PackageManager manager = activity.getApplicationContext().getPackageManager();
+        refreshWorker = new Thread(() -> {
+            Thread owner = Thread.currentThread();
+            try {
+                AppList result = new AppList(manager);
+                if (!owner.isInterrupted()) main.post(() -> {
+                    if (owner == refreshWorker) finishRefresh(result, null);
+                });
+            } catch (RuntimeException failure) {
+                android.util.Log.w("HyperOS3FocusRestore", "application list refresh failed", failure);
+                main.post(() -> {
+                    if (owner == refreshWorker) finishRefresh(null, "应用列表读取失败，请检查权限后重试");
+                });
+            }
+        }, "FocusRestore-app-list");
+        main.postDelayed(timeout, 15000L);
+        refreshWorker.start();
+    }
+
+    private void cancelRefresh() {
+        main.removeCallbacks(timeout);
+        if (refreshWorker != null) refreshWorker.interrupt();
+        refreshWorker = null;
+    }
+
+    private void finishRefresh(AppList result, String failure) {
+        cancelRefresh();
+        if (refreshButton == null || activity.isDestroyed() || activity.isFinishing()) return;
+        refreshButton.setEnabled(true);
+        // 弹窗关闭、超时、权限被收回时，都不允许旧任务覆盖现有名单或本机缓存。
+        if (result == null || AppListPermission.missing(activity)) {
+            String message = failure != null ? failure : "请开启应用列表权限后刷新";
+            if (dialogVisibleApps.isEmpty()) dialogEmptyView.setText(message);
+            ui.showFeedback(message);
+            return;
+        }
+        activity.getSharedPreferences(FocusRestoreSettings.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(FocusRestoreSettings.KEY_ISLAND_APP_CACHE, result.encoded).apply();
+        dialogVisibleOrderSnapshot = null;
+        dialogAllApps = result.apps;
+        appLabels.clear();
+        appLabels.putAll(result.labels);
         dialogAppsLoaded = true;
         filterDialogApps(false);
     }
@@ -327,18 +377,27 @@ final class SettingsPackagePicker {
         return result;
     }
 
-    private String encodeAppCache(List<ApplicationInfo> apps) {
-        StringBuilder result = new StringBuilder();
-        for (ApplicationInfo app : apps) {
-            if (app == null || app.packageName == null) continue;
-            String label = String.valueOf(app.loadLabel(activity.getPackageManager()))
-                    .replace(APP_CACHE_SEPARATOR, " ").replace('\n', ' ').replace('\r', ' ');
-            if (result.length() > 0) result.append('\n');
-            result.append(app.packageName).append(APP_CACHE_SEPARATOR)
-                    .append(label).append(APP_CACHE_SEPARATOR).append(app.flags)
-                    .append(APP_CACHE_SEPARATOR).append(app.enabled);
+    private static final class AppList {
+        final List<ApplicationInfo> apps = new ArrayList<>();
+        final Map<String, String> labels = new java.util.HashMap<>();
+        final String encoded;
+
+        AppList(PackageManager manager) {
+            StringBuilder result = new StringBuilder();
+            for (ApplicationInfo app : manager.getInstalledApplications(0)) {
+                if (Thread.currentThread().isInterrupted()) break;
+                if (app == null || app.packageName == null) continue;
+                String label = String.valueOf(app.loadLabel(manager));
+                apps.add(app);
+                labels.put(app.packageName, label);
+                if (result.length() > 0) result.append('\n');
+                result.append(app.packageName).append(APP_CACHE_SEPARATOR)
+                        .append(label.replace(APP_CACHE_SEPARATOR, " ").replace('\n', ' ').replace('\r', ' '))
+                        .append(APP_CACHE_SEPARATOR).append(app.flags)
+                        .append(APP_CACHE_SEPARATOR).append(app.enabled);
+            }
+            encoded = result.toString();
         }
-        return result.toString();
     }
 
     private void filterDialogApps() {

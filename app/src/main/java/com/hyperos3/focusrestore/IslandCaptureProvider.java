@@ -18,7 +18,7 @@ import android.os.UserManager;
 
 /** App 只接收通过身份检查的捕获控制通道。 */
 public final class IslandCaptureProvider extends ContentProvider {
-    static final String AUTHORITY = "com.hyperos3.focusrestore.islandcapture";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".islandcapture";
     static final Uri URI = Uri.parse("content://" + AUTHORITY + "/bridge");
     static final String ATTACH = "attach_capture_v1";
     private static final Binder OWNER = new Binder();

@@ -224,7 +224,7 @@ final class SettingsNavigation {
         return nav;
     }
 
-    private void navigateToSetting(SettingsSearchIndex.Entry entry) {
+    void navigateToSetting(SettingsSearchIndex.Entry entry) {
         ScrollView scroll = pageScroll;
         View target = searchTargets.get(entry.id);
         if (entry.page == currentPage && pageFirstDraw == null && !sectionAnimating && scroll != null

@@ -50,7 +50,8 @@ final class SettingsHomePage {
         this.changed = changed;
     }
 
-    void resume() {
+    void resume(boolean blocked) {
+        if (loadedStatusText != null) loadedStatusText.setVisibility(blocked ? View.GONE : View.VISIBLE);
         activity.getContentResolver().registerContentObserver(RuntimeStatus.URI, false, loadedStatusObserver);
         refreshLoadedStatus();
     }
@@ -113,7 +114,8 @@ final class SettingsHomePage {
     };
 
     private void refreshLoadedStatus() {
-        if (!resumed.getAsBoolean() || destroyed.getAsBoolean() || loadedStatusText == null) return;
+        if (!resumed.getAsBoolean() || destroyed.getAsBoolean() || loadedStatusText == null
+                || loadedStatusText.getVisibility() != View.VISIBLE) return;
         if (loadedStatusPending) { loadedStatusDirty = true; return; }
         loadedStatusPending = true;
         final TextView target = loadedStatusText;
@@ -207,7 +209,7 @@ final class SettingsHomePage {
     private TextView os3ModeButton;
     private TextView os4ModeButton;
 
-    void build(LinearLayout root, int forceCount, int timeoutCount) {
+    void build(LinearLayout root, int forceCount, int timeoutCount, boolean blocked) {
         root.addView(ui.sectionHeader("系统界面版本"), ui.matchWrap(ui.dp(8)));
         LinearLayout modePanel = ui.panel();
         modeGroup = new LinearLayout(activity);
@@ -222,6 +224,7 @@ final class SettingsHomePage {
         modePanel.addView(ui.text("切换后重启系统界面或设备生效", 13, ui.COLOR_TEXT_SECONDARY),
                 ui.matchWrap(0));
         loadedStatusText = ui.text("正在读取当前加载状态…", 13, ui.COLOR_TEXT_SECONDARY);
+        loadedStatusText.setVisibility(blocked ? View.GONE : View.VISIBLE);
         modePanel.addView(loadedStatusText, ui.matchWrap(ui.dp(8)));
         root.addView(modePanel, ui.matchWrap(ui.dp(12)));
         refreshLoadedStatus();

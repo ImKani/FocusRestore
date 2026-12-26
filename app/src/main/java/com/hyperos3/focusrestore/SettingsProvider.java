@@ -20,7 +20,7 @@ import android.util.Log;
 
 public final class SettingsProvider extends ContentProvider {
     private static final String TAG = "HyperOS3FocusRestore";
-    static final String AUTHORITY = "com.hyperos3.focusrestore.settings";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".settings";
     static final Uri URI = Uri.parse("content://" + AUTHORITY + "/config");
     static final Uri CAPTURE_CONFIGURATION_URI = URI.buildUpon().appendPath("capture").build();
     static final String[] COLUMNS = SettingsContract.COLUMNS;
@@ -67,6 +67,15 @@ public final class SettingsProvider extends ContentProvider {
 
     @Override public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
         if (getContext() == null) return null;
+        if (OldPackage.CHECK.equals(method)) {
+            // 仅返回启动互斥结果，不读取设置，也不沿用普通查询的身份不明放行逻辑。
+            if (!SYSTEM_UI.equals(getCallingPackage())) return null;
+            OldPackage state = OldPackage.inspect(getContext().getPackageManager());
+            if (state == OldPackage.UNKNOWN) return null;
+            android.os.Bundle result = new android.os.Bundle();
+            result.putBoolean(OldPackage.CHECK, state == OldPackage.ABSENT);
+            return result;
+        }
         if (RuntimeStatus.GET.equals(method)) {
             if (!isTrustedCaller()) return null;
             android.os.Bundle status = runtimeStatus.read();

@@ -25,6 +25,30 @@ public class FocusReflectionTest {
     }
 
     private static final class ImplementsDefault implements DefaultMethod { }
+    private static final class Counter {
+        int count;
+        private int value() { return ++count; }
+        private int value(int n) { return n; }
+        private static int other() { return 9; }
+    }
+
+    @Test public void repeatedLookupKeepsLiveInstanceOverloadsAndClassIdentity() {
+        Counter first = new Counter();
+        Counter second = new Counter();
+        for (int i = 1; i <= 30; i++) {
+            assertEquals(i, FocusReflection.callMethod(first, "value"));
+            assertEquals("interface", FocusReflection.callMethod(new ImplementsDefault(), "value"));
+            assertEquals(100, FocusReflection.callMethod(first, "value", 100));
+        }
+        assertEquals(1, FocusReflection.callMethod(second, "value"));
+        assertEquals(9, FocusReflection.callStaticMethod(Counter.class, "other"));
+        try {
+            FocusReflection.callMethod(first, "other");
+            fail("a static method was invoked as an instance member");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("other"));
+        }
+    }
     private static class Parent {
         Parent(String value) { }
     }

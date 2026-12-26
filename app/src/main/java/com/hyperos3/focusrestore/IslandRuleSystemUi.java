@@ -37,7 +37,7 @@ import java.util.concurrent.Semaphore;
 final class IslandRuleSystemUi {
     interface SnapshotListener { void onSnapshot(IslandRuleSetLoader.Snapshot snapshot); }
 
-    private static final String APP = "com.hyperos3.focusrestore";
+    private static final String APP = BuildConfig.APPLICATION_ID;
     // 作者发布证书，来源为工作区签名合同。拒绝未知或不一致的安装包。
     private static final String AUTHOR_CERT = "ab5d2f5fc4ccca5360966a99a61c356e6446cab8562f69a466c58a1da95c5afd";
     private static final long RECONCILE_MS = 15_000;

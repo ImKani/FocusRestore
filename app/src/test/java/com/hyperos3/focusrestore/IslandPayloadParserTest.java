@@ -16,6 +16,25 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class IslandPayloadParserTest {
+    @Test public void singlePassMatchesCompactAndFullFallbackSources() {
+        for (String payload : new String[]{TRAVEL_PAYLOAD, FLIGHT_PAYLOAD_LEFT_ONLY,
+                FLIGHT_PAYLOAD_RIGHT_SIDE, null, "", "{", "{}", "{\"title\":\"旧格式\"}",
+                "{\"param_v3\":{\"param_island\":{},\"baseInfo\":{\"title\":\"标题\",\"content\":\"消息\"}}}"}) {
+            for (boolean compact : new boolean[]{true, false}) {
+                IslandPayloadParser.ParsedText expected = compact
+                        ? IslandPayloadParser.parseCompact(payload, "/") : null;
+                if (expected == null) expected = IslandPayloadParser.parse(payload, " · ", "/");
+                IslandPayloadParser.ParsedText actual = IslandPayloadParser.parseForDisplay(payload, " · ", "/", compact);
+                if (expected == null) assertNull(actual);
+                else {
+                    assertNotNull(actual);
+                    assertEquals(expected.text, actual.text);
+                    assertEquals(expected.source, actual.source);
+                }
+            }
+        }
+    }
+
     /**
      * Verbatim {@code miui.focus.param.custom} value of the field sample
      * {@code 0|com.miui.personalassistant|0|火车_sdk#...|10138} captured with

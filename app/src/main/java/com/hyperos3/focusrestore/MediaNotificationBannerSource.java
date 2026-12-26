@@ -46,7 +46,6 @@ import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
@@ -94,6 +93,9 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     private ImageView artView;
     private ImageView badgeView;
     private ImageView backdropView;
+    private MediaCoverColors coverColors;
+    private long currentSecond;
+    private long totalSecond;
     private Handler handler;
     private Context systemContext;
     private final Runnable ticker = new Runnable() {
@@ -226,7 +228,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         if (mediaData == null) throw new IllegalStateException("media session data unavailable");
 
         Context packageContext = packageContextFor(systemUiContext, sbn);
-        boolean night = (packageContext.getResources().getConfiguration().uiMode
+        boolean night = (systemUiContext.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int margin = dp(packageContext, 16);
 
@@ -245,6 +247,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         root.setClipToOutline(true);
         root.setOutlineProvider(roundedOutline(packageContext, 28));
         Bitmap artworkBitmap = toBitmap(artwork, systemUiContext);
+        MediaCoverColors colors = MediaCoverColors.forBackdrop(artworkBitmap != null, night);
         ImageView backdrop = null;
         if (artworkBitmap != null) {
             // Native media header background: the album artwork, blurred full-bleed.
@@ -258,7 +261,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             root.addView(backdrop, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             View scrim = new View(packageContext);
-            scrim.setBackgroundColor(night ? 0xB3000000 : 0x80FFFFFF);
+            scrim.setBackgroundColor(colors.scrim);
             root.addView(scrim, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
@@ -316,9 +319,9 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         }
         topRow.addView(coverHost, new LinearLayout.LayoutParams(artworkSize, artworkSize));
 
-        int primary = systemColor(systemUiContext, "media_primary_text",
+        int primary = colors != null ? colors.primary : systemColor(systemUiContext, "media_primary_text",
                 night ? Color.WHITE : Color.BLACK);
-        int secondary = systemColor(systemUiContext, "media_secondary_text",
+        int secondary = colors != null ? colors.secondary : systemColor(systemUiContext, "media_secondary_text",
                 night ? 0xB3FFFFFF : 0x80000000);
         LinearLayout textColumn = new LinearLayout(packageContext);
         textColumn.setOrientation(LinearLayout.VERTICAL);
@@ -372,7 +375,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             } catch (Throwable ignored) {
                 // keep fallback tint
             }
-            seamlessIcon.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+            seamlessIcon.setImageTintList(ColorStateList.valueOf(colors != null ? colors.primary : tint));
             int iconSize = dp(packageContext, 28);
             LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
                     iconSize, iconSize);
@@ -404,7 +407,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         column.addView(actionRow, actionRowParams);
 
         // Progress row: current time + seek bar + total time, like the native media header.
-        int timeColor = systemColor(systemUiContext,
+        int timeColor = colors != null ? colors.secondary : systemColor(systemUiContext,
                 night ? "media_duration_time_font_dark_color" : "media_duration_time_font_color",
                 night ? 0x99FFFFFF : 0x66000000);
         LinearLayout progressRow = new LinearLayout(packageContext);
@@ -434,6 +437,12 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         if (progressDrawable != null) seek.setProgressDrawable(progressDrawable);
         Drawable thumb = systemDrawable(systemUiContext, "media_notification_seek_thumb");
         if (thumb != null) seek.setThumb(thumb);
+        if (colors != null) {
+            ColorStateList active = ColorStateList.valueOf(colors.primary);
+            seek.setProgressTintList(active);
+            seek.setThumbTintList(active);
+            seek.setProgressBackgroundTintList(ColorStateList.valueOf(colors.track));
+        }
         LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
                 0, dp(packageContext, 38), 1f);
         seekParams.leftMargin = dp(packageContext, 8);
@@ -487,6 +496,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         source.mediaController = mediaController;
         source.handler = new Handler(Looper.getMainLooper());
         source.actionRow = actionRow;
+        source.coverColors = colors;
         source.bindActionRow(initialActions);
         source.titleView = songView;
         source.artistView = artistView;
@@ -498,7 +508,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser && source.currentTime != null) {
-                    source.currentTime.setText(formatTime(progress));
+                    source.setCurrentTime(progress);
                 }
             }
 
@@ -638,7 +648,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 Object description = field(action, "contentDescription");
                 button.setTag(action);
                 button.setImageDrawable(normalizeIcon(icon, boxPx,
-                        isAppProvidedIcon(icon, context)));
+                        isAppProvidedIcon(icon, context), coverColors));
+                if (coverColors != null) button.setAlpha(runnable != null ? 1f : 0.59f);
                 button.setContentDescription(icon != null && description instanceof CharSequence
                         ? (CharSequence) description : null);
                 button.setOnClickListener(runnable == null ? null
@@ -671,14 +682,25 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
      * button. Transport icons are drawn at the full box; app-provided compact glyphs are drawn into
      * an inset rect, leaving transparent margins so their visual weight matches.
      */
-    private static Drawable normalizeIcon(Drawable icon, int sizePx, boolean appProvided) {
+    private static Drawable normalizeIcon(Drawable icon, int sizePx, boolean appProvided,
+                                          MediaCoverColors colors) {
         if (icon == null || sizePx <= 0) return icon;
         try {
-            Drawable copy = icon.getConstantState() == null
-                    ? icon.mutate()
-                    : icon.getConstantState().newDrawable().mutate();
+            Drawable.ConstantState state = icon.getConstantState();
+            Drawable copy = state == null ? icon : state.newDrawable().mutate();
+            // 动作图标可能和系统媒体面板共用。只修改副本，无副本时在图标自身的小图层着色。
+            android.graphics.Paint overlay = null;
+            if (colors != null && icon.getOpacity() != android.graphics.PixelFormat.OPAQUE) {
+                android.graphics.ColorFilter filter = new android.graphics.PorterDuffColorFilter(
+                        colors.primary, android.graphics.PorterDuff.Mode.SRC_IN);
+                if (copy != icon) copy.setColorFilter(filter);
+                else {
+                    overlay = new android.graphics.Paint();
+                    overlay.setColorFilter(filter);
+                }
+            }
             return new FixedSizeDrawable(copy, sizePx,
-                    appProvided ? CUSTOM_ICON_VISIBLE_RATIO : 1f);
+                    appProvided ? CUSTOM_ICON_VISIBLE_RATIO : 1f, overlay);
         } catch (Throwable throwable) {
             android.util.Log.i("HyperOS3FocusRestore",
                     "media action icon normalize failed: " + throwable);
@@ -701,10 +723,12 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         private final Drawable inner;
         private final int sizePx;
         private final float visibleRatio;
+        private final android.graphics.Paint overlay;
 
-        FixedSizeDrawable(Drawable inner, int sizePx, float visibleRatio) {
+        FixedSizeDrawable(Drawable inner, int sizePx, float visibleRatio, android.graphics.Paint overlay) {
             this.inner = inner;
             this.sizePx = sizePx;
+            this.overlay = overlay;
             this.visibleRatio = visibleRatio <= 0f || visibleRatio > 1f ? 1f : visibleRatio;
         }
 
@@ -712,15 +736,29 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             android.graphics.Rect bounds = getBounds();
             int insetX = Math.round(bounds.width() * (1f - visibleRatio) / 2f);
             int insetY = Math.round(bounds.height() * (1f - visibleRatio) / 2f);
-            inner.setBounds(bounds.left + insetX, bounds.top + insetY,
-                    bounds.right - insetX, bounds.bottom - insetY);
-            inner.draw(canvas);
+            android.graphics.Rect original = inner.getBounds();
+            int left = original.left, top = original.top, right = original.right, bottom = original.bottom;
+            int layer = overlay == null ? -1 : canvas.saveLayer(
+                    bounds.left, bounds.top, bounds.right, bounds.bottom, overlay);
+            try {
+                inner.setBounds(bounds.left + insetX, bounds.top + insetY,
+                        bounds.right - insetX, bounds.bottom - insetY);
+                inner.draw(canvas);
+            } finally {
+                if (layer >= 0) {
+                    canvas.restoreToCount(layer);
+                    inner.setBounds(left, top, right, bottom);
+                }
+            }
         }
 
-        @Override public void setAlpha(int alpha) { inner.setAlpha(alpha); }
+        @Override public void setAlpha(int alpha) {
+            if (overlay == null) inner.setAlpha(alpha);
+            else overlay.setAlpha(alpha);
+        }
 
         @Override public void setColorFilter(android.graphics.ColorFilter colorFilter) {
-            inner.setColorFilter(colorFilter);
+            if (overlay == null) inner.setColorFilter(colorFilter);
         }
 
         @Override public int getOpacity() { return inner.getOpacity(); }
@@ -816,8 +854,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
         CharSequence song = (CharSequence) field(latest, "song");
         CharSequence artist = (CharSequence) field(latest, "artist");
-        if (titleView != null) titleView.setText(song);
-        if (artistView != null) artistView.setText(artist);
+        updateLabel(titleView, song);
+        updateLabel(artistView, artist);
 
         Icon artworkIcon = (Icon) field(latest, "artwork");
         if (artworkIcon == null) artworkIcon = (Icon) field(latest, "appIcon");
@@ -922,8 +960,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 // player's real position catches up (buffering video, slow seek).
                 seekBar.setProgress((int) Math.min(pendingSeekTargetMs,
                         Math.max(0, seekBar.getMax())));
-                currentTime.setText(formatTime(pendingSeekTargetMs));
-                totalTime.setText(formatTime(duration > 0 ? duration : 0L));
+                setCurrentTime(pendingSeekTargetMs);
+                setTotalTime(duration);
                 showLoadingThumb();
                 return;
             }
@@ -937,8 +975,29 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         }
         int progress = position >= 0 ? (int) Math.min(position, seekBar.getMax()) : 0;
         seekBar.setProgress(progress);
-        currentTime.setText(formatTime(position >= 0 ? position : 0L));
-        totalTime.setText(formatTime(duration > 0 ? duration : 0L));
+        setCurrentTime(position);
+        setTotalTime(duration);
+    }
+
+    private static void updateLabel(TextView label, CharSequence value) {
+        // 带样式的同文文本仍可能改变颜色或跨度，只对普通字符串去重。
+        if (label != null && (!(value instanceof String) || !value.equals(label.getText()))) {
+            label.setText(value);
+        }
+    }
+
+    private void setCurrentTime(long millis) {
+        long seconds = Math.max(0L, millis / 1000L);
+        if (seconds == currentSecond) return;
+        currentSecond = seconds;
+        currentTime.setText(formatTime(millis));
+    }
+
+    private void setTotalTime(long millis) {
+        long seconds = Math.max(0L, millis / 1000L);
+        if (seconds == totalSecond) return;
+        totalSecond = seconds;
+        totalTime.setText(formatTime(millis));
     }
 
     private void showLoadingThumb() {
@@ -1039,9 +1098,10 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         }
     }
 
-    private static String formatTime(long millis) {
+    static String formatTime(long millis) {
         long totalSeconds = Math.max(0L, millis / 1000L);
-        return String.format(Locale.US, "%d:%02d", totalSeconds / 60, totalSeconds % 60);
+        long seconds = totalSeconds % 60;
+        return (totalSeconds / 60) + (seconds < 10 ? ":0" : ":") + seconds;
     }
 
     /** Resolves a SystemUI drawable resource by name; returns null when the ROM lacks it. */
@@ -1105,6 +1165,11 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     }
 
     @Override public View view() { return root; }
+    @Override public int backdropColor() {
+        // 原位切歌会替换 backdropView 的图片。收起时直接读最新图片，不让进度刷新触发采样。
+        return backdropView != null && coverColors != null
+                ? BannerBackdrop.media(backdropView, coverColors.scrim) : BannerBackdrop.read(root);
+    }
     @Override public Context context() { return context; }
     @Override public int widthPx() { return widthPx; }
     @Override public int minHeightPx() { return 0; }

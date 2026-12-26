@@ -66,6 +66,7 @@ final class SettingsAboutPage {
         TextView about = ui.text("FocusRestore\n\n用于 HyperOS 3/4 的实验性 LSPosed 模块，尝试恢复 HyperOS 2 的焦点通知状态栏显示路径。\n\n本模块通过 LSPosed Hook 介入系统界面，存在 ROM 版本差异、系统崩溃、状态栏显示异常、功能失效、数据丢失或其他不可控风险。使用前请自行备份，并自行承担使用风险。\n\n作者：ImKani", 15, ui.COLOR_TEXT_PRIMARY);
         aboutPanel.addView(about, ui.matchWrap(ui.dp(8)));
         aboutPanel.addView(ui.text("当前版本：v" + BuildConfig.VERSION_NAME, 14, ui.COLOR_TEXT_SECONDARY), ui.matchWrap(0));
+        ui.addSettingSummary(aboutPanel, "包名  " + BuildConfig.APPLICATION_ID);
         root.addView(aboutPanel, ui.matchWrap(ui.dp(12)));
 
         LinearLayout launcherPanel = ui.panel();

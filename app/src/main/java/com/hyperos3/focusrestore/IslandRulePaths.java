@@ -52,71 +52,71 @@ public final class IslandRulePaths {
         List<Entry> entries = new ArrayList<>();
         // 基线 2b1d30d0ca507b14fd143a6ecaf3da14de1ce1a8；自由文本记录读取方法/调用起点，
         // 结构字段由 structuralSourceLine 精确记录实际叶读取行。
-        add(entries, "baseInfo", 99,
+        add(entries, "baseInfo", 110,
                 "/baseInfo/title",
                 "/baseInfo/subTitle",
                 "/baseInfo/specialTitle",
                 "/baseInfo/extraTitle",
                 "/baseInfo/content",
                 "/baseInfo/subContent");
-        add(entries, "highlightInfo", 104,
+        add(entries, "highlightInfo", 116,
                 "/highlightInfo/title",
                 "/highlightInfo/content",
                 "/highlightInfo/subContent");
-        add(entries, "highlightInfoV3", 109,
+        add(entries, "highlightInfoV3", 121,
                 "/highlightInfoV3/primaryText",
                 "/highlightInfoV3/secondaryText",
                 "/highlightInfoV3/highLightText",
                 "/highlightInfoV3/label");
-        add(entries, "chatInfo", 114,
+        add(entries, "chatInfo", 126,
                 "/chatInfo/title",
                 "/chatInfo/content");
-        add(entries, "iconTextInfo", 118,
+        add(entries, "iconTextInfo", 130,
                 "/iconTextInfo/title",
                 "/iconTextInfo/content",
                 "/iconTextInfo/subContent");
-        add(entries, "animTextInfo", 124,
+        add(entries, "animTextInfo", 136,
                 "/animTextInfo/title",
                 "/animTextInfo/content");
-        add(entries, "coverInfo", 128,
+        add(entries, "coverInfo", 140,
                 "/coverInfo/title",
                 "/coverInfo/content",
                 "/coverInfo/subContent");
-        add(entries, "hintInfo", 134,
+        add(entries, "hintInfo", 145,
                 "/hintInfo/title",
                 "/hintInfo/subTitle",
                 "/hintInfo/content",
                 "/hintInfo/subContent");
-        add(entries, "stepInfo", 147,
+        add(entries, "stepInfo", 158,
                 "/stepInfo/title",
                 "/stepInfo/content",
                 "/stepInfo/subContent",
                 "/stepInfo/step");
-        add(entries, "progressInfo", 396,
+        add(entries, "progressInfo", 412,
                 "/progressInfo/title",
                 "/progressInfo/content",
                 "/progressInfo/label",
                 "/progressInfo/progress");
-        add(entries, "progressInfo", 400,
+        add(entries, "progressInfo", 416,
                 "/progressInfo/progressInfo/title",
                 "/progressInfo/progressInfo/content",
                 "/progressInfo/progressInfo/label",
                 "/progressInfo/progressInfo/progress");
-        add(entries, "multiProgressInfo", 396,
+        add(entries, "multiProgressInfo", 412,
                 "/multiProgressInfo/title",
                 "/multiProgressInfo/content",
                 "/multiProgressInfo/label",
                 "/multiProgressInfo/progress");
-        add(entries, "multiProgressInfo", 400,
+        add(entries, "multiProgressInfo", 416,
                 "/multiProgressInfo/progressInfo/title",
                 "/multiProgressInfo/progressInfo/content",
                 "/multiProgressInfo/progressInfo/label",
                 "/multiProgressInfo/progressInfo/progress");
-        add(entries, "param_island", 412,
+        add(entries, "param_island", 428,
                 "/param_island/title",
                 "/param_island/content",
                 "/param_island/frontTitle");
-        add(entries, "param_island", 416,
+        add(entries, "param_island", 432,
                 "/param_island/bigIslandArea/imageTextInfoLeft/textInfo/frontTitle",
                 "/param_island/bigIslandArea/imageTextInfoLeft/textInfo/title",
                 "/param_island/bigIslandArea/imageTextInfoLeft/textInfo/content",
@@ -125,7 +125,7 @@ public final class IslandRulePaths {
                 "/param_island/bigIslandArea/imageTextInfoLeft/miui.focus.paramtextInfo/title",
                 "/param_island/bigIslandArea/imageTextInfoLeft/miui.focus.paramtextInfo/content",
                 "/param_island/bigIslandArea/imageTextInfoLeft/miui.focus.paramtextInfo/subContent");
-        add(entries, "param_island", 419,
+        add(entries, "param_island", 435,
                 "/param_island/bigIslandArea/imageTextInfoRight/textInfo/frontTitle",
                 "/param_island/bigIslandArea/imageTextInfoRight/textInfo/title",
                 "/param_island/bigIslandArea/imageTextInfoRight/textInfo/content",
@@ -134,7 +134,7 @@ public final class IslandRulePaths {
                 "/param_island/bigIslandArea/imageTextInfoRight/miui.focus.paramtextInfo/title",
                 "/param_island/bigIslandArea/imageTextInfoRight/miui.focus.paramtextInfo/content",
                 "/param_island/bigIslandArea/imageTextInfoRight/miui.focus.paramtextInfo/subContent");
-        add(entries, "param_island", 425,
+        add(entries, "param_island", 441,
                 "/param_island/bigIslandArea/textInfo/frontTitle",
                 "/param_island/bigIslandArea/textInfo/title",
                 "/param_island/bigIslandArea/textInfo/content",
@@ -143,7 +143,7 @@ public final class IslandRulePaths {
                 "/param_island/bigIslandArea/miui.focus.paramtextInfo/title",
                 "/param_island/bigIslandArea/miui.focus.paramtextInfo/content",
                 "/param_island/bigIslandArea/miui.focus.paramtextInfo/subContent");
-        add(entries, "param_island", 428,
+        add(entries, "param_island", 444,
                 "/param_island/bigIslandArea/progressTextInfo/title",
                 "/param_island/bigIslandArea/progressTextInfo/content",
                 "/param_island/bigIslandArea/progressTextInfo/label",
@@ -168,13 +168,13 @@ public final class IslandRulePaths {
                 "/param_island/bigIslandArea/sameWidthDigitInfo/progressInfo/content",
                 "/param_island/bigIslandArea/sameWidthDigitInfo/progressInfo/label",
                 "/param_island/bigIslandArea/sameWidthDigitInfo/progressInfo/progress");
-        add(entries, "param_island", 430,
+        add(entries, "param_island", 446,
                 "/param_island/smallIslandArea/title",
                 "/param_island/smallIslandArea/content",
                 "/param_island/smallIslandArea/subContent");
-        add(entries, "fallback", 167, "/aodTitle");
-        add(entries, "fallback", 176, "/ticker");
-        add(entries, "legacy", 96, "/title", "/desc1", "/desc2");
+        add(entries, "fallback", 178, "/aodTitle");
+        add(entries, "fallback", 187, "/ticker");
+        add(entries, "legacy", 107, "/title", "/desc1", "/desc2");
 
         Map<String, Entry> byPath = new LinkedHashMap<>();
         for (Entry entry : entries) {
@@ -216,8 +216,8 @@ public final class IslandRulePaths {
     private static int structuralSourceLine(String path) {
         switch (path) {
             case "/stepInfo/step":
-                // step 的声明键在 148 行；joinTexts 经 firstText 于 460 行读取叶值。
-                return 460;
+                // step 的声明键在 159 行，joinTexts 经 firstText 于 476 行读取叶值。
+                return 476;
             case "/progressInfo/progress":
             case "/progressInfo/progressInfo/progress":
             case "/multiProgressInfo/progress":
@@ -228,7 +228,7 @@ public final class IslandRulePaths {
             case "/param_island/bigIslandArea/fixedWidthDigitInfo/progressInfo/progress":
             case "/param_island/bigIslandArea/sameWidthDigitInfo/progress":
             case "/param_island/bigIslandArea/sameWidthDigitInfo/progressInfo/progress":
-                return 406;
+                return 422;
             default:
                 return 0;
         }

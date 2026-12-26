@@ -33,6 +33,12 @@ final class NativeBannerMaterial {
     private static volatile WeakReference<Object> state = new WeakReference<>(null);
     private static volatile Class<?> compat;
 
+    // 过渡色只画在模板后方。玻璃和模糊仍由原有背景层合成，不修改其 Drawable 或混色参数。
+    static int transitionTint(int color, boolean hasMaterial) {
+        if (!hasMaterial || (color >>> 24) <= MATERIAL_BACKGROUND_ALPHA) return color;
+        return (MATERIAL_BACKGROUND_ALPHA << 24) | (color & 0xffffff);
+    }
+
     static void install(ClassLoader loader) {
         try {
             compat = FocusReflection.findClass("com.miui.systemui.util.MiBlurCompat", loader);
@@ -181,6 +187,12 @@ final class NativeBannerMaterial {
         boolean hasFailed() { return failed; }
 
         boolean hasMaterial() { return !failed && materialReady && appliedRadius > 0; }
+
+        int themeFill() {
+            // HUN 用透明形状替换主题底图。只能借原卡片的主题色，不能把混色参数当成最终像素。
+            if (!hasMaterial() || appliedRecipe == BannerMaterialRecipe.LEGACY || originalBackground == null) return 0;
+            return NativeFocusAppearance.fillColor(target, originalBackground.getCurrent());
+        }
 
         /** 安装到宿主前预建0×0装饰层，避免在draw遍历中改变子树。 */
         void prepare() {

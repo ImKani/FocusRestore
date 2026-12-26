@@ -51,6 +51,7 @@ final class SettingsBackupUi {
     private final SettingsNavigation navigation;
     private final SettingsPersistence persistence;
     private final SettingsModal modal;
+    private final PackageMigrationNotice migration;
     private final Runnable captureInputs;
     private final Supplier<FocusRestoreSettings> exportSnapshot;
     private final Runnable clearControls;
@@ -61,7 +62,7 @@ final class SettingsBackupUi {
     private final BooleanSupplier resumed;
 
     SettingsBackupUi(Activity activity, SettingsUi ui, SettingsNavigation navigation,
-            SettingsPersistence persistence, SettingsModal modal, Runnable captureInputs,
+            SettingsPersistence persistence, SettingsModal modal, PackageMigrationNotice migration, Runnable captureInputs,
             Supplier<FocusRestoreSettings> exportSnapshot,
             Runnable clearControls, Consumer<FocusRestoreSettings> applySnapshot,
             BooleanSupplier islandEnabled, BooleanSupplier destroyed, BooleanSupplier resumed,
@@ -71,6 +72,7 @@ final class SettingsBackupUi {
         this.navigation = navigation;
         this.persistence = persistence;
         this.modal = modal;
+        this.migration = migration;
         this.captureInputs = captureInputs;
         this.exportSnapshot = exportSnapshot;
         this.clearControls = clearControls;
@@ -374,6 +376,7 @@ final class SettingsBackupUi {
             }
             importCandidate = null;
             importRules = null;
+            migration.resetImport();
             dialog.dismiss();
             if (replacement != null) {
                 startArchiveImport(imported, replacement, token);
@@ -656,6 +659,7 @@ final class SettingsBackupUi {
             SettingsRestoreCoordinator.Outcome outcome = restore.settingsSaveFinished(
                     restoreToken, actual, persistence.generation(), persistence.persistedGeneration());
             if (outcome == null) return true;
+            migration.onImportResult(outcome);
             // 图标跟随通过双存储校验的导入快照，避免读到后续页面草稿。
             boolean launcherSynced = outcome.completion
                     != SettingsRestoreCoordinator.Completion.SETTINGS_SAVED
@@ -666,9 +670,11 @@ final class SettingsBackupUi {
                     message = "导入配置已被更新的设置替代，请检查当前配置。";
                     break;
                 case SETTINGS_SAVED:
-                    message = launcherSynced
-                            ? "配置已导入并保存，请重启系统界面生效。"
-                            : "配置已保存，但桌面图标更新失败；请重新打开设置页重试。";
+                    if (!launcherSynced) message = "配置已保存，但桌面图标更新失败，请重新打开设置页重试。";
+                    else if (!migration.blocked()) message = "配置已导入并保存，请重启系统界面生效。";
+                    else if (outcome.rules == null) message = "仅导入了设置，未导入规则。新版暂不启用。";
+                    else if (migration.canReviewRemoval()) message = "完整备份已导入，请核对设置和规则后卸载旧版。";
+                    else message = "配置已保存，请核对设置和规则。新版暂不启用。";
                     break;
                 default:
                     message = "配置保存失败，可能部分生效。请检查存储状态后重试。";

@@ -23,7 +23,7 @@ import java.util.concurrent.Semaphore;
 
 /** 平台共享 UID 的最小只读投影。UID 归属校验不区分 UID 内的进程。 */
 public final class IslandRuleProjectionProvider extends ContentProvider {
-    static final String AUTHORITY = "com.hyperos3.focusrestore.islandruleprojection";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".islandruleprojection";
     static final Uri URI = Uri.parse("content://" + AUTHORITY);
     static final String READ = "read_projection";
     static final String PAYLOAD = "projection";

@@ -598,7 +598,7 @@ final class OS3PromptBinding {
                 ? FocusRichText.apply(value) : value;
         if (!FocusRichText.displays(text.getText(), display)) text.setText(display);
         text.setVisibility(View.VISIBLE);
-        if (diagnostics.firstDiagnosis("mediaText|" + data.key)) {
+        if (BuildConfig.DEBUG && diagnostics.firstDiagnosis("mediaText|" + data.key)) {
             debug("media text rendered key=" + data.key + " playing="
                     + data.mediaContent.playing);
         }
@@ -850,7 +850,7 @@ final class OS3PromptBinding {
      * layout pass, and the value only changes when the text or the view does.
      */
     private void logPillTextState(Object promptObject, FocusData data) {
-        if (data == null || !diagnostics.firstDiagnosis("pillText|" + data.key)) return;
+        if (!BuildConfig.DEBUG || data == null || !diagnostics.firstDiagnosis("pillText|" + data.key)) return;
         Object content = fieldOrNull(promptObject, "mContentText");
         boolean isTextView = content instanceof TextView;
         CharSequence shown = isTextView ? ((TextView) content).getText() : null;

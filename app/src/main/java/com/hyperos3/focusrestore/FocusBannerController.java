@@ -309,6 +309,14 @@ public final class FocusBannerController {
                 event(key, "show accepted: existing native window; frame confirmation is separate");
                 return true;
             }
+            // 点焦点会先触发旧窗的 OUTSIDE。仅同屏同代的再次展开接续进度，仍按原顺序撤窗和重新校验。
+            BannerReveal resume = null;
+            if (banner != null && banner.closing && banner.revealAnimator != null
+                    && !removalPending && !banner.renderingFailed && displayId == display.getDisplayId()
+                    && currentSbn != null && sbn != null && currentMediaRemoteViews == mediaRemoteViews
+                    && BannerHunEligibility.sameGeneration(currentKey, currentSbn.getPostTime(), key, sbn.getPostTime())) {
+                resume = banner.reveal.copy();
+            }
             if (banner != null) dismissMain("notification-switch");
             if (banner != null) {
                 event(key, "show rejected: previous window removal still pending");
@@ -351,7 +359,7 @@ public final class FocusBannerController {
                 return false;
             }
             try {
-                banner = new BannerFrame(windowContext);
+                banner = new BannerFrame(windowContext, resume);
                 banner.install(prepared);
             } catch (Throwable error) {
                 // A candidate not yet adopted by the host must still release its session.
@@ -933,8 +941,7 @@ public final class FocusBannerController {
         private boolean renderingFailed;
         private boolean openingPending = true;
         private boolean closing;
-        private float revealFraction = 1f;
-        private float contentFraction = 1f;
+        private final BannerReveal reveal;
         private ValueAnimator revealAnimator;
         private int motionInset;
         private boolean touchRegionUnavailable;
@@ -959,7 +966,6 @@ public final class FocusBannerController {
         private final Rect revealBounds = new Rect();
         private final Rect revealOrigin = new Rect();
         private final Paint revealSurface = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int revealSurfaceAlpha;
         private final int[] revealLocation = new int[2];
         private final ViewOutlineProvider revealOutline = new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
@@ -994,6 +1000,8 @@ public final class FocusBannerController {
                             cancelReveal();
                             fail(notificationKey, "banner open animation; showing static frame", error);
                         }
+                    } else {
+                        reveal.finish();
                     }
                 }
                 return true;
@@ -1016,8 +1024,9 @@ public final class FocusBannerController {
             return false;
         }
 
-        BannerFrame(Context context) {
+        BannerFrame(Context context, BannerReveal resume) {
             super(context);
+            reveal = resume == null ? new BannerReveal() : resume;
             notificationKey = currentKey;
             setClipChildren(true);
             setClipToPadding(true);
@@ -1082,27 +1091,28 @@ public final class FocusBannerController {
         // 岛窗口的实机证据见 Knowledge/rom/os4-dynamic-island-banner.md。
         // ROM 的位移和正文分轨；模块在同一个窗口内独立驱动轮廓与内容显隐。
         private void animateReveal(boolean opening, String closeReason) {
-            float startBounds = opening ? 0f : revealFraction;
-            float startContent = opening ? 0f : contentFraction;
-            cancelReveal();
-            locateRevealOrigin();
-            updateRevealSurface();
+            // 反向收起不能先把模板复位或重算起点，否则第一帧会跳到完整横幅。
+            if (revealAnimator == null) locateRevealOrigin();
+            stopRevealAnimator();
+            if (reveal.color == 0) reveal.color = resolveRevealColor();
+            revealSurface.setColor(reveal.color);
+            BannerReveal start = reveal.copy();
             setOutlineProvider(revealOutline);
-            updateReveal(startBounds, startContent);
+            updateReveal();
             setClipToOutline(true);
             ValueAnimator motion = ValueAnimator.ofFloat(0f, 1f);
             revealAnimator = motion;
             motion.setDuration(opening ? OPEN_MOTION_MS : CLOSE_MOTION_MS);
             motion.setInterpolator(null);
             motion.addUpdateListener(animator -> {
+                if (revealAnimator != animator || banner != BannerFrame.this || removalPending) return;
                 float time = animator.getAnimatedFraction();
                 float bounds = (opening ? OPEN_CURVE : CLOSE_CURVE).getInterpolation(time);
                 float contentTime = opening ? Math.max(0f, (time - CONTENT_DELAY) / (1f - CONTENT_DELAY))
                         : Math.min(1f, time * 1.65f);
                 float content = CONTENT_CURVE.getInterpolation(contentTime);
-                float end = opening ? 1f : 0f;
-                updateReveal(startBounds + (end - startBounds) * bounds,
-                        startContent + (end - startContent) * content);
+                reveal.advance(start, opening, bounds, content);
+                updateReveal();
             });
             motion.addListener(new AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(Animator animation) {
@@ -1137,9 +1147,8 @@ public final class FocusBannerController {
             targetRadius = Math.min(dp(getContext(), 24), (cardBottom() - motionInset) / 2f);
         }
 
-        private void updateReveal(float fraction, float content) {
-            revealFraction = fraction;
-            contentFraction = content;
+        private void updateReveal() {
+            float fraction = reveal.bounds;
             revealBounds.set(
                     Math.round(revealOrigin.left * (1f - fraction)),
                     Math.round(revealOrigin.top + (motionInset - revealOrigin.top) * fraction),
@@ -1154,26 +1163,33 @@ public final class FocusBannerController {
 
         private void applyRevealContent() {
             if (render == null) return;
-            render.view().setAlpha(templateAlpha * contentFraction);
-            render.view().setTranslationY(templateTranslationY - dp(getContext(), 8) * (1f - contentFraction));
+            render.view().setAlpha(reveal.templateAlpha(templateAlpha));
+            render.view().setTranslationY(templateTranslationY - dp(getContext(), 8) * (1f - reveal.content));
         }
 
-        private void updateRevealSurface() {
-            int color = NativeFocusAppearance.transitionColor(render.view(), render.context());
-            revealSurface.setColor(color);
-            // 材质继续由模板承载。已应用玻璃或模糊时，动画底色只提供很淡的过渡。
-            revealSurfaceAlpha = material.hasMaterial()
-                    ? Math.min(Color.alpha(color), 51) : Color.alpha(color);
+        private int resolveRevealColor() {
+            int color = 0;
+            try {
+                color = render.backdropColor();
+                if (Color.alpha(color) == 0) color = material.themeFill();
+            } catch (RuntimeException error) {
+                fail(notificationKey, "banner backdrop unavailable; using system theme", error);
+            }
+            if (Color.alpha(color) == 0) color = NativeFocusAppearance.themeColor(getContext());
+            return NativeBannerMaterial.transitionTint(color, material.hasMaterial());
         }
 
-        private void cancelReveal() {
+        private void stopRevealAnimator() {
             ValueAnimator motion = revealAnimator;
             revealAnimator = null;
             if (motion != null) motion.cancel();
+        }
+
+        private void cancelReveal() {
+            stopRevealAnimator();
             setClipToOutline(false);
             setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-            revealFraction = 1f;
-            contentFraction = 1f;
+            reveal.finish();
             applyRevealContent();
             invalidate();
         }
@@ -1233,7 +1249,7 @@ public final class FocusBannerController {
                 addView(render.view(), new FrameLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
                 if (revealAnimator != null) {
-                    updateRevealSurface();
+                    // 同一动效内固定底色，新模板从当前进度接手。完全展开后收起再读取最新背景。
                     applyRevealContent();
                 }
                 if (isAttachedToWindow()) mainHandler().post(attachedCallback);
@@ -1255,6 +1271,10 @@ public final class FocusBannerController {
             if (previous.view().getParent() == this) removeView(previous.view());
             if (previous.view().getParent() != null || previous.view().isAttachedToWindow()) {
                 throw new IllegalStateException("native root still attached; session close deferred");
+            }
+            if (revealAnimator != null) {
+                previous.view().setAlpha(templateAlpha);
+                previous.view().setTranslationY(templateTranslationY);
             }
             render = null;
             renderAttached = false;
@@ -1315,7 +1335,7 @@ public final class FocusBannerController {
                 if (miniWindowExtension > 0f) prepareMiniWindowSurface();
                 if (revealAnimator != null) {
                     locateRevealOrigin();
-                    updateReveal(revealFraction, contentFraction);
+                    updateReveal();
                 }
                 if (material != null) material.refresh();
             } catch (Throwable error) { renderingFailure("layout", error); return; }
@@ -1353,8 +1373,8 @@ public final class FocusBannerController {
             // A background-free FrameLayout can be drawn through dispatchDraw directly.
             if (!canDraw()) return;
             try {
-                if (revealAnimator != null && contentFraction < 1f) {
-                    revealSurface.setAlpha(Math.round(revealSurfaceAlpha * (1f - contentFraction)));
+                if (revealAnimator != null && reveal.content < 1f) {
+                    revealSurface.setAlpha(reveal.surfaceAlpha(templateAlpha));
                     canvas.drawRoundRect(revealBounds.left, revealBounds.top, revealBounds.right,
                             revealBounds.bottom, revealRadius, revealRadius, revealSurface);
                 }
@@ -1422,7 +1442,7 @@ public final class FocusBannerController {
             }
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN && (event.getY() < motionInset || openingPending
-                    || (revealAnimator != null && (contentFraction < 0.5f
+                    || (revealAnimator != null && (reveal.content < 0.5f
                     || !revealBounds.contains((int) event.getX(), (int) event.getY()))))) return true;
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
                 extendDeadline(INTERACTION_MS);

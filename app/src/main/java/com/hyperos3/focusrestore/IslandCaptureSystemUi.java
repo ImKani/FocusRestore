@@ -44,7 +44,7 @@ import java.util.function.Function;
 /** 活动通知回调和捕获进程边界。 */
 final class IslandCaptureSystemUi {
     private static final String TAG = "FocusRestoreCapture";
-    private static final String APP = "com.hyperos3.focusrestore";
+    private static final String APP = BuildConfig.APPLICATION_ID;
     private static final String CERT = "ab5d2f5fc4ccca5360966a99a61c356e6446cab8562f69a466c58a1da95c5afd";
     private static final String[] CAPTURE_COLUMNS = {FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED,
             FocusRestoreSettings.KEY_ISLAND_COMPAT};

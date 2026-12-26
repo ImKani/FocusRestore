@@ -34,6 +34,7 @@ public final class SettingsActivity extends Activity {
     private boolean resumed;
     private boolean savedCaptureEnabled;
     private SettingsBackupUi backup;
+    private PackageMigrationNotice migration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,19 +53,20 @@ public final class SettingsActivity extends Activity {
         SettingsPackagePicker packagePicker = new SettingsPackagePicker(this, ui, modal);
         navigation = new SettingsNavigation(this, ui, isDestroyed, () -> backup.savingImport(),
                 captureInputs, releasePage, this::buildPage, () -> advanced.finishDrags());
+        migration = new PackageMigrationNotice(this, ui, navigation, savedInstanceState);
         ruleImportUi = new IslandRuleImportUi(this);
         LongConsumer authorizeRuleRevision = revision -> ruleImportUi.afterCommit(revision, false);
         rulePackUi = new IslandRulePackUi(this, authorizeRuleRevision);
         rulePackUi.restore(savedInstanceState);
         islandCaptureUi = new IslandCaptureUi(this, ruleImportUi);
         ui.configureSystemBars(getWindow());
-        persistence = new SettingsPersistence(this, ui, isResumed, this::onSettingsWritten);
+        persistence = new SettingsPersistence(this, this::onSettingsWritten);
         persistence.initialize();
         home = new SettingsHomePage(this, ui, persistence, isDestroyed, isResumed,
                 () -> advanced.updateModeSpecificControls(), editChanged);
         advanced = new SettingsAdvancedPage(this, ui, navigation, packagePicker, modal, home::hookMode,
                 ruleImportUi, rulePackUi, islandCaptureUi, isDestroyed, editChanged, save);
-        backup = new SettingsBackupUi(this, ui, navigation, persistence, modal, captureInputs,
+        backup = new SettingsBackupUi(this, ui, navigation, persistence, modal, migration, captureInputs,
                 this::pendingSettings, releasePage, this::applySettingsSnapshot,
                 advanced::conversionEnabled, isDestroyed, isResumed, authorizeRuleRevision);
         about = new SettingsAboutPage(ui, navigation, backup, editChanged);
@@ -86,18 +88,26 @@ public final class SettingsActivity extends Activity {
         super.onResume();
         resumed = true;
         backup.setResumed(true);
-        home.resume();
+        migration.resume();
+        home.resume(migration.blocked());
         backup.confirmSettingsImport();
         ruleImportUi.resume();
         rulePackUi.resume();
         islandCaptureUi.resume();
         backup.maybeRequestArchiveAuthorization();
-        persistence.confirmLegacySettingsMigration();
+        AppListPermission.explainOnce(this, ui, modal);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AppListPermission.REQUEST && !destroyed && !isFinishing()) {
+            AppListPermission.result(ui, permissions, grantResults);
+        }
     }
 
     @Override
     protected void onPause() {
-        persistence.dismissMigration();
         ruleImportUi.pause();
         rulePackUi.pause();
         islandCaptureUi.pause();
@@ -137,8 +147,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void buildPage(int page, LinearLayout content) {
+        migration.bind(content, page);
         if (page == 0) {
-            home.build(content, advanced.forceCount(), advanced.timeoutCount());
+            home.build(content, advanced.forceCount(), advanced.timeoutCount(), migration.blocked());
             home.bindSearch(navigation);
         } else if (page == 1) {
             advanced.build(content);
@@ -171,6 +182,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void clearPageControls() {
+        migration.detach();
         navigation.cancelPendingLayout();
         ui.clearPageActions();
         ruleImportUi.unbind();
@@ -194,6 +206,7 @@ public final class SettingsActivity extends Activity {
         advanced.save(outState);
         about.save(outState);
         persistence.saveState(outState);
+        migration.save(outState);
         backup.saveState(outState);
         super.onSaveInstanceState(outState);
     }
@@ -251,6 +264,7 @@ public final class SettingsActivity extends Activity {
                 boolean launcherSynced = DesktopIconController.sync(this,
                         snapshot.showDesktopIcon, snapshot.useLegacyLogo);
                 if (!launcherSynced) ui.showFeedback("设置已保存，但桌面图标更新失败；请重新打开设置页重试");
+                else if (migration.blocked()) ui.showFeedback("已保存设置，新版暂不启用");
                 else ui.showFeedback(captureChanged ? "常驻捕获设置已保存"
                         : "设置已保存，请重启系统界面生效");
             } else {

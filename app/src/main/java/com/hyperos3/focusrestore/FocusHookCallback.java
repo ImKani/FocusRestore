@@ -57,7 +57,7 @@ abstract class FocusHookCallback implements XposedInterface.Hooker {
         final Member method;
         final Object thisObject;
         final Object[] args;
-        private final Map<String, Object> extras = new HashMap<>();
+        private Map<String, Object> extras;
         private Object result;
         private Throwable throwable;
         private boolean returnEarly;
@@ -83,7 +83,10 @@ abstract class FocusHookCallback implements XposedInterface.Hooker {
             returnEarly = true;
         }
 
-        Object getObjectExtra(String key) { return extras.get(key); }
-        Object setObjectExtra(String key, Object value) { return extras.put(key, value); }
+        Object getObjectExtra(String key) { return extras == null ? null : extras.get(key); }
+        Object setObjectExtra(String key, Object value) {
+            if (extras == null) extras = new HashMap<>();
+            return extras.put(key, value);
+        }
     }
 }

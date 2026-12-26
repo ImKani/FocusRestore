@@ -195,7 +195,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             }
         }
         classLoader = loadedClassLoader;
-        FocusHookDiagnostics.log("entry loaded in " + lpparam.getPackageName() + "/" + processName
+        // 入口还没有 Context。只监听 attach，在宿主初始化前确认旧包不在，再接入功能。
+        hookApplicationAttach();
+    }
+
+    private void installStartupHooks() {
+        FocusHookDiagnostics.log("entry loaded in " + SYSTEM_UI + "/" + Application.getProcessName()
+                + " module=" + BuildConfig.APPLICATION_ID
                 + " version=" + BuildConfig.VERSION_NAME + " code=" + BuildConfig.VERSION_CODE
                 + " debug=" + BuildConfig.DEBUG + " pid=" + android.os.Process.myPid()
                 + " bannerEngine=native-template-v1");
@@ -215,7 +221,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             islandControllerAddHooks = 0;
         });
         NativeBannerMaterial.install(classLoader);
-        hookApplicationAttach();
         if (!com.hyperos3.focusrestore.BuildConfig.DEBUG
                 || settingsCoordinator.current().disableIslandFeatureCache) {
             deviceFocus.hideDisplayCutoutPainting();
@@ -223,7 +228,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             deviceFocus.hookDeviceNotificationConversion();
             if (BuildConfig.DEBUG) deviceFocus.hookStatusBarTreeDump();
         }
-        FocusHookDiagnostics.log("loading in " + lpparam.getPackageName() + "/" + processName
+        FocusHookDiagnostics.log("loading in " + SYSTEM_UI + "/" + Application.getProcessName()
                 + " awaiting persisted hook mode; default=OS"
                 + FocusRestoreSettings.DEFAULT_HOOK_MODE);
     }
@@ -671,8 +676,27 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         try {
             hookInstaller.exact(Application.class, "attach", Context.class,
                     new FocusHookCallback() {
+                        private boolean checked;
+
+                        @Override
+                        protected synchronized void beforeHookedMethod(MethodHookParam param) {
+                            if (checked || !(param.args[0] instanceof Context)) return;
+                            Context context = (Context) param.args[0];
+                            if (!SYSTEM_UI.equals(context.getPackageName())) return;
+                            checked = true;
+                            OldPackage state = OldPackage.forSystemUi(context);
+                            if (state.blocksActivation()) {
+                                FocusHookDiagnostics.log("module inactive oldPackage=" + state
+                                        + " module=" + BuildConfig.APPLICATION_ID);
+                                return;
+                            }
+                            installStartupHooks();
+                            param.setObjectExtra("startupAllowed", true);
+                        }
+
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable() || !Boolean.TRUE.equals(param.getObjectExtra("startupAllowed"))) return;
                             if (param.args[0] instanceof Context) {
                                 Context attachedContext = (Context) param.args[0];
                                 Context applicationContext = attachedContext.getApplicationContext();
@@ -1354,7 +1378,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                                 param.setResult(true);
                                 FocusHookDiagnostics.log("shouldShow forced=true key=" + data.key
                                         + " package=" + data.packageName);
-                            } else if (diagnostics.firstDiagnosis("shouldShowNotForced|" + data.key)) {
+                            } else if (VERBOSE_LOG && diagnostics.firstDiagnosis("shouldShowNotForced|" + data.key)) {
                                 debug("shouldShow not forced key=" + data.key
                                         + " package=" + data.packageName
                                         + " whitelisted=" + whitelisted
@@ -1546,7 +1570,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         if (data == null || !data.hasIslandParam || !settingsCoordinator.current().islandCompat) {
             // Called from several hooks on every layout pass, so a per-outcome one-shot diagnosis
             // replaces what would otherwise flood the debug log.
-            if (diagnostics.firstDiagnosis("shouldConvert|" + (data == null ? "-" : data.key) + "|false")) {
+            if (VERBOSE_LOG && diagnostics.firstDiagnosis("shouldConvert|" + (data == null ? "-" : data.key) + "|false")) {
                 debug("shouldConvert=false reason=" + (data == null ? "no-data"
                         : !data.hasIslandParam ? "no-island-param" : "island-compat-disabled")
                         + " package=" + (data == null ? "-" : data.packageName));
@@ -1558,7 +1582,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         boolean clockTimerFallback = promptBinding.needsClockTimerFallback(data);
         boolean convert = FocusPriorityPolicy.shouldConvertIsland(data.isOriginalFocus,
                 whitelisted, smsVerification, clockTimerFallback);
-        if (diagnostics.firstDiagnosis("shouldConvert|" + data.key + "|" + convert)) {
+        if (VERBOSE_LOG && diagnostics.firstDiagnosis("shouldConvert|" + data.key + "|" + convert)) {
             debug("shouldConvert=" + convert + " package=" + data.packageName
                     + " isOriginalFocus=" + data.isOriginalFocus
                     + " whitelist=" + whitelisted + " smsVerification=" + smsVerification
@@ -1612,7 +1636,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         PendingIntent contentIntent = notification == null ? null : notification.contentIntent;
         boolean constructedDevice = notification != null && notification.extras != null
                 && notification.extras.getBoolean(DeviceNotificationFocusPoster.EXTRA_MODULE_MARKER, false);
-        if (constructedDevice) debug("device stage=os4-candidate key=" + key
+        if (VERBOSE_LOG && constructedDevice) debug("device stage=os4-candidate key=" + key
                 + " isOriginalFocus=" + data.isOriginalFocus + " ticker=" + preview(data.ticker)
                 + " expired=" + expiry.isFocusDisplayExpired(data)
                 + " " + focusExtrasInventory(notification.extras));
@@ -1661,7 +1685,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             } catch (Throwable t) {
                 error("OS4 native showOnStatusBar key=" + key, t);
             }
-            if (constructedDevice) debug("device stage=os4-gate key=" + key
+            if (VERBOSE_LOG && constructedDevice) debug("device stage=os4-gate key=" + key
                     + " showOnStatusBar=" + showOnStatusBar);
             if (!showOnStatusBar) {
                 FocusHookDiagnostics.log("OS4 native Focus rejected by showOnStatusBar key=" + key
@@ -1671,7 +1695,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             SelectedFocusIcon focusIcon = iconResolver.selectFocusIcon(notification, data.islandParam, data.packageName,
                     data.sbn, true);
             SelectedFocusIcon focusIconDark = iconResolver.selectDarkFocusIcon(notification, data.islandParam, focusIcon);
-            if (constructedDevice) debug("device stage=os4-icon key=" + key
+            if (VERBOSE_LOG && constructedDevice) debug("device stage=os4-icon key=" + key
                     + " light=" + (focusIcon == null ? "none" : focusIcon.source)
                     + " dark=" + (focusIconDark == null ? "none" : focusIconDark.source));
             FocusHookDiagnostics.log("OS4 native focus icon key=" + key + " light="
@@ -1803,11 +1827,11 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                         data.mediaContent.token);
                 if (controller != null) {
                     data.mediaContent = data.mediaContent.withPlaybackState(controller);
-                    if (diagnostics.firstDiagnosis("mediaController|" + data.key)) {
+                    if (VERBOSE_LOG && diagnostics.firstDiagnosis("mediaController|" + data.key)) {
                         debug("media playback state read key=" + data.key
                                 + " callback=not-registered; updates follow notification events");
                     }
-                } else if (diagnostics.firstDiagnosis("mediaControllerUnavailable|" + data.key)) {
+                } else if (VERBOSE_LOG && diagnostics.firstDiagnosis("mediaControllerUnavailable|" + data.key)) {
                     debug("media playback state unavailable key=" + data.key
                             + " callback=not-registered");
                 }
@@ -1822,7 +1846,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             data.islandParam = FocusParamKeys.pick(extras::get);
             data.hasIslandParam = !TextUtils.isEmpty(data.islandParam);
             String diagnosisKey = data.sbn == null ? null : data.sbn.getKey();
-            if (diagnostics.firstDiagnosis(diagnosisKey)) {
+            if (VERBOSE_LOG && diagnostics.firstDiagnosis(diagnosisKey)) {
                 debug("focus extras key=" + diagnosisKey + " package=" + data.packageName
                         + " " + FocusParamKeys.describe(extras::get) + " "
                         + focusExtrasInventory(extras));

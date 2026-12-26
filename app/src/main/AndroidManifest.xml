@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
+    <!-- 即使 ROM 限制应用列表，也只需确认同一用户下的旧包。 -->
+    <queries>
+        <package android:name="com.hyperos3.focusrestore" />
+    </queries>
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="FocusRestore" android:description="@string/module_description" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false">
         <activity
             android:name=".SettingsActivity"
@@ -20,7 +24,7 @@
             </intent-filter>
         </activity>
         <activity-alias
-            android:name=".DesktopLauncherModern"
+            android:name="${applicationId}.DesktopLauncherModern"
             android:targetActivity=".SettingsActivity"
             android:enabled="false"
             android:exported="true"
@@ -32,7 +36,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".DesktopLauncherLegacy"
+            android:name="${applicationId}.DesktopLauncherLegacy"
             android:targetActivity=".SettingsActivity"
             android:enabled="false"
             android:exported="true"
@@ -45,26 +49,26 @@
         </activity-alias>
         <provider
             android:name=".SettingsProvider"
-            android:authorities="com.hyperos3.focusrestore.settings"
+            android:authorities="${applicationId}.settings"
             android:directBootAware="true"
             android:exported="true"
             android:grantUriPermissions="false" />
         <provider
             android:name=".IslandRuleProvider"
-            android:authorities="com.hyperos3.focusrestore.islandrules"
+            android:authorities="${applicationId}.islandrules"
             android:directBootAware="false"
             android:exported="true"
             android:grantUriPermissions="false" />
         <!-- call() 内检查平台共享 UID、包归属、签名及 App 独立授权。 -->
         <provider
             android:name=".IslandRuleProjectionProvider"
-            android:authorities="com.hyperos3.focusrestore.islandruleprojection"
+            android:authorities="${applicationId}.islandruleprojection"
             android:directBootAware="false"
             android:exported="true"
             android:grantUriPermissions="false" />
         <provider
             android:name=".IslandCaptureProvider"
-            android:authorities="com.hyperos3.focusrestore.islandcapture"
+            android:authorities="${applicationId}.islandcapture"
             android:directBootAware="false"
             android:exported="true"
             android:grantUriPermissions="false" />

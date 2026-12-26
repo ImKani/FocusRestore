@@ -23,7 +23,7 @@ public final class FocusRestoreSettings {
     /** 每个字段只记录首次类型异常，避免刷新/Provider轮询反复刷日志。 */
     private static final Set<String> DIAGNOSED_PREFERENCE_KEYS = new HashSet<>();
 
-    public static final String PREFS_NAME = "com.hyperos3.focusrestore_preferences";
+    public static final String PREFS_NAME = BuildConfig.APPLICATION_ID + "_preferences";
 
     public static final String KEY_LIMIT_WIDTH = "limit_text_width";
     public static final String KEY_WIDTH_DP = "text_width_dp";
@@ -588,10 +588,6 @@ public final class FocusRestoreSettings {
 
     static boolean hasHookSettings(SharedPreferences preferences) {
         return new PreferenceReader(preferences).ready();
-    }
-
-    static boolean hasUserSettings(SharedPreferences preferences) {
-        return new PreferenceReader(preferences).hasUserSettings();
     }
 
     static long generation(SharedPreferences preferences) {
