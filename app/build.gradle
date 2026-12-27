@@ -8,7 +8,7 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace 'com.hyperos3.focusrestore'
+    namespace 'io.github.imkani.focusrestore'
     compileSdk 35
 
     // 累计 runner 与 Gradle 都以仓库根目录解析规则测试资源。
@@ -22,8 +22,8 @@ android {
         applicationId 'io.github.imkani.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 450
-        versionName '0.73.2'
+        versionCode 451
+        versionName '0.73.3'
     }
 
     packaging {

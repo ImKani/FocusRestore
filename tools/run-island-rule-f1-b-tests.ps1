@@ -26,7 +26,7 @@ $json = Select-CachedJar 'org.json' 'json' '20240303'
 $xposed = Select-CachedJar 'de.robv.android.xposed' 'api' '82'
 $sdk = Join-Path $workspace 'EnvTools\Android\Sdk\platforms\android-35\android.jar'
 $resources = Join-Path $repository 'app\build\intermediates\compile_and_runtime_not_namespaced_r_class_jar\debug\processDebugResources\R.jar'
-$config = Join-Path $repository 'app\build\generated\source\buildConfig\debug\com\hyperos3\focusrestore\BuildConfig.java'
+$config = Join-Path $repository 'app\build\generated\source\buildConfig\debug\io\github\imkani\focusrestore\BuildConfig.java'
 foreach ($required in @($sdk,$resources,$config)) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing existing compiler input $required" }
 }
@@ -41,8 +41,8 @@ if ($PackSaf) { $classes += 'IslandRulePackSafTest' }
 $mainSources = Get-ChildItem -LiteralPath (Join-Path $repository 'app\src\main\java') -Filter '*.java' -File -Recurse | ForEach-Object { $_.FullName }
 $sources = @($mainSources) + @($config)
 if (!$CompileOnly) {
-    $sources += Join-Path $repository 'app\src\test\java\com\hyperos3\focusrestore\IslandRuleDiagnosticHistory.java'
-    $sources += $classes | ForEach-Object { Join-Path $repository "app\src\test\java\com\hyperos3\focusrestore\$_.java" }
+    $sources += Join-Path $repository 'app\src\test\java\io\github\imkani\focusrestore\IslandRuleDiagnosticHistory.java'
+    $sources += $classes | ForEach-Object { Join-Path $repository "app\src\test\java\io\github\imkani\focusrestore\$_.java" }
 }
 $argFile = Join-Path $destination 'sources.txt'
 [IO.File]::WriteAllLines($argFile, [string[]]($sources | ForEach-Object { '"' + ($_ -replace '\\','/') + '"' }), [Text.UTF8Encoding]::new($false))
@@ -60,7 +60,7 @@ if ($javacExit -ne 0) {
 if ($CompileOnly) { exit 0 }
 Push-Location $repository
 try {
-    $names = $classes | ForEach-Object { "com.hyperos3.focusrestore.$_" }
+    $names = $classes | ForEach-Object { "io.github.imkani.focusrestore.$_" }
     Write-Output ('JUnit classes: ' + ($classes -join ', '))
     & "$jdk\bin\java.exe" '-Dfile.encoding=UTF-8' "-Djava.io.tmpdir=$env:TEMP" -cp "$destination;$json;$sdk;$xposed;$resources;$junit;$hamcrest" org.junit.runner.JUnitCore @names
     $result = $LASTEXITCODE

@@ -335,4 +335,4 @@ OS4 媒体焦点跟随系统当前媒体卡片：首次出现或切换媒体时�
 | 焦点到时消失，通知仍在 | 开启「超时后显示普通通知图标」后，系统按普通通知规则决定是否显示状态栏小图标。需要保留焦点时可延长时长、设为不限制，或加入超时豁免名单。 |
 | 导入后原有某些设置被重置 | 导入为覆盖操作，缺少字段会采用兼容默认值；需要时导回事先保存的完整备份。 |
 
-本文根据当前设置界面与配置实现整理；ROM 运行效果仍以实际设备为准。源码核对入口：[设置界面](../app/src/main/java/com/hyperos3/focusrestore/SettingsActivity.java)、[默认值与兼容读取](../app/src/main/java/com/hyperos3/focusrestore/FocusRestoreSettings.java)、[备份格式](../app/src/main/java/com/hyperos3/focusrestore/SettingsBackupCodec.java)。
+本文根据当前设置界面与配置实现整理；ROM 运行效果仍以实际设备为准。源码核对入口：[设置界面](../app/src/main/java/io/github/imkani/focusrestore/SettingsActivity.java)、[默认值与兼容读取](../app/src/main/java/io/github/imkani/focusrestore/FocusRestoreSettings.java)、[备份格式](../app/src/main/java/io/github/imkani/focusrestore/SettingsBackupCodec.java)。

@@ -1,7 +1,7 @@
 {
   "provenance": {
     "kind": "verbatim-real-payload-from-existing-fixture",
-    "sourceFile": "app/src/test/java/com/hyperos3/focusrestore/IslandPayloadParserTest.java",
+    "sourceFile": "app/src/test/java/io/github/imkani/focusrestore/IslandPayloadParserTest.java",
     "sourceLines": "19-34",
     "sourceCommit": "2b1d30d0ca507b14fd143a6ecaf3da14de1ce1a8",
     "sourceField": "miui.focus.param.custom",
