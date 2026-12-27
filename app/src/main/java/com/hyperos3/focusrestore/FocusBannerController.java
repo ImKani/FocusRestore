@@ -429,10 +429,8 @@ public final class FocusBannerController {
             }
             if (banner.closing) return;
             currentSbn = sbn;
-            // Media banners render from the media-session MediaData, which updates far more often
-            // than the notification payload. Rebuilding the whole frame on each update cancels
-            // in-progress gestures (seek drag, button taps); refresh the content in place instead.
-            if (banner.render instanceof MediaNotificationBannerSource) {
+            // 会话数据可原位更新。应用 RemoteViews 换代或来源切换走已有的合并重建和手势取消。
+            if (banner.render instanceof MediaNotificationBannerSource && banner.render.isCurrent(sbn)) {
                 ((MediaNotificationBannerSource) banner.render).refreshContent();
                 return;
             }
@@ -473,6 +471,13 @@ public final class FocusBannerController {
             banner.material.refresh();
             banner.invalidate();
         });
+    }
+
+    void dismissDisabled(boolean independentEnabled, boolean mediaEnabled) {
+        // 两种横幅各自受控，保存无关设置时不能误收仍允许显示的媒体横幅。
+        if (banner != null && !(currentMediaRemoteViews ? mediaEnabled : independentEnabled)) {
+            dismissMain("setting-disabled");
+        }
     }
 
     public void dismiss(String reason) {

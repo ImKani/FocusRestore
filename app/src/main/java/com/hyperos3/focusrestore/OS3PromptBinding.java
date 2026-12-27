@@ -173,12 +173,42 @@ final class OS3PromptBinding {
     private final Map<View, Integer> remoteViewsHiddenPrompts =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    private final Map<View, Map<View, Integer>> remoteViewsHiddenContainers =
-            Collections.synchronizedMap(new WeakHashMap<>());
+    // 只有主线程读写。子视图反向引用父视图，保存强引用会让弱键失效。
+    private final Map<View, HiddenContainers<View>> remoteViewsHiddenContainers = new WeakHashMap<>();
 
-    /** Which notification the containers were hidden for, so a leaked hide can name itself. */
-    private final Map<View, String> remoteViewsHiddenKeys =
-            Collections.synchronizedMap(new WeakHashMap<>());
+    static final class HiddenContainers<T> {
+        final Map<T, Integer> original = new WeakHashMap<>();
+        final String key;
+        final boolean fallback;
+        private WeakReference<T> text;
+        private int textVisibility;
+
+        HiddenContainers(String key, boolean fallback) {
+            this.key = key;
+            this.fallback = fallback;
+        }
+
+        void remember(T target, int current) {
+            // updateRemoteViews、setData 和规则回写可能连续隐藏同一容器。
+            // 模块写入的 GONE 不覆盖先前值，ROM 重新设置的显隐仍优先。
+            if (current != View.GONE || !original.containsKey(target)) original.put(target, current);
+        }
+
+        void rememberText(T target, int current) {
+            if (text == null || text.get() != target || current != View.VISIBLE) {
+                text = new WeakReference<>(target);
+                textVisibility = current;
+            }
+        }
+
+        Integer restoreText(T target, int current) {
+            return text != null && text.get() == target && current == View.VISIBLE ? textVisibility : null;
+        }
+
+        Integer restoreContainer(T target, int current) {
+            return current == View.GONE ? original.get(target) : null;
+        }
+    }
 
     /**
      * 来源：作者授权 OS3 SystemUI 16.03.251211.r / 202501210，MT APK MCP。
@@ -546,7 +576,7 @@ final class OS3PromptBinding {
                             TextView textView = (TextView) content;
                             restoreRemoteViewsPrompt(param.thisObject);
                             hideKnownRemoteViewsContainers(param.thisObject, textView,
-                                    data == null ? null : data.key);
+                                    data == null ? null : data.key, true);
                             if (!FocusRichText.displays(textView.getText(), display)) {
                                 textView.setText(display);
                             }
@@ -624,23 +654,33 @@ final class OS3PromptBinding {
         writtenPromptDescriptions.put(prompt, display);
     }
 
+    private void releaseConvertedText(View prompt) {
+        releasePromptDescription(prompt);
+        stopClockTimer(prompt);
+        synchronized (appliedIslandTexts) { appliedIslandTexts.remove(prompt); }
+        HiddenContainers<View> hidden = remoteViewsHiddenContainers.get(prompt);
+        // 关闭转换只撤回转换本身，应用布局加载失败的文字兜底仍由下次原生绑定接管。
+        if (hidden != null && !hidden.fallback) restoreRemoteViewsPrompt(prompt);
+    }
+
     boolean preferConvertedIslandText(Object promptObject, FocusData data) {
         if (!(promptObject instanceof View)) return false;
         if (data == null || !shouldConvert.test(data)) {
-            releasePromptDescription((View) promptObject);
-            stopClockTimer(promptObject);
-            synchronized (appliedIslandTexts) { appliedIslandTexts.remove(promptObject); }
+            releaseConvertedText((View) promptObject);
             return false;
         }
         Object content = fieldOrNull(promptObject, "mContentText");
-        if (!(content instanceof TextView)) { stopClockTimer(promptObject); return false; }
+        if (!(content instanceof TextView)) {
+            releaseConvertedText((View) promptObject);
+            return false;
+        }
         TextView textView = (TextView) content;
 
         IslandText ruleText = rules.cachedIslandRuleText(data);
         IslandClockTimer timer = clockTimer(data);
         if (timer != null && handler.get() != null && data.sbn != null && ruleText == null) {
             releasePromptDescription((View) promptObject);
-            hideKnownRemoteViewsContainers(promptObject, textView, data.key);
+            hideKnownRemoteViewsContainers(promptObject, textView, data.key, false);
             textView.setVisibility(View.VISIBLE);
             OS3ClockTimerBinding binding = clockTimerBindings.get(promptObject);
             if (binding == null || !binding.matches(data, textView)) {
@@ -668,7 +708,10 @@ final class OS3PromptBinding {
         } else {
             // setData 的 mData 是浅拷贝。这里只消费结果，不能用视图副本替换已登记的写入者。
             IslandText parsed = ruleText != null ? ruleText : rules.extractIslandContent(data);
-            if (parsed == null || TextUtils.isEmpty(parsed.text)) return false;
+            if (parsed == null || TextUtils.isEmpty(parsed.text)) {
+                releaseConvertedText((View) promptObject);
+                return false;
+            }
             text = parsed.text;
             source = parsed.source;
         }
@@ -682,7 +725,7 @@ final class OS3PromptBinding {
         // notification's own RemoteViews each time, so the containers must be hidden again here. The
         // text and marquee only need attention when the converted text or its styling changed,
         // otherwise a marquee-driven layout pass would rewrite the view tree and log on every frame.
-        hideKnownRemoteViewsContainers(promptObject, textView, data.key);
+        hideKnownRemoteViewsContainers(promptObject, textView, data.key, false);
         boolean wrote = false;
         if (!FocusRichText.displays(textView.getText(), display)) {
             textView.setText(display);
@@ -897,48 +940,46 @@ final class OS3PromptBinding {
         synchronized (remoteViewsHiddenPrompts) {
             visibility = remoteViewsHiddenPrompts.remove(prompt);
         }
-        if (visibility != null) prompt.setVisibility(visibility);
-        Map<View, Integer> containers;
-        synchronized (remoteViewsHiddenContainers) {
-            containers = remoteViewsHiddenContainers.remove(prompt);
+        if (visibility != null && prompt.getVisibility() == View.GONE) prompt.setVisibility(visibility);
+        HiddenContainers<View> hidden = remoteViewsHiddenContainers.remove(prompt);
+        if (hidden == null) return visibility != null ? "prompt-visibility" : null;
+        for (View target : hidden.original.keySet()) {
+            Integer saved = hidden.restoreContainer(target, target.getVisibility());
+            if (saved != null && saved != View.GONE) target.setVisibility(saved);
         }
-        String hiddenFor;
-        synchronized (remoteViewsHiddenKeys) {
-            hiddenFor = remoteViewsHiddenKeys.remove(prompt);
+        View text = hidden.text == null ? null : hidden.text.get();
+        if (text != null) {
+            Integer saved = hidden.restoreText(text, text.getVisibility());
+            if (saved != null && saved != View.VISIBLE) text.setVisibility(saved);
         }
-        if (containers != null) {
-            for (Map.Entry<View, Integer> entry : containers.entrySet()) {
-                entry.getKey().setVisibility(entry.getValue());
-            }
-            return "containers=" + containers.size() + " hiddenFor=" + hiddenFor;
-        }
-        return visibility != null ? "prompt-visibility" : null;
+        return "containers=" + hidden.original.size() + " hiddenFor=" + hidden.key;
     }
 
-    private void hideKnownRemoteViewsContainers(Object promptObject, TextView contentText, String key) {
+    private void hideKnownRemoteViewsContainers(Object promptObject, TextView contentText, String key,
+                                                boolean fallback) {
         if (!(promptObject instanceof View)) return;
         View prompt = (View) promptObject;
-        Map<View, Integer> containers = new WeakHashMap<>();
-        int hidden = 0;
+        HiddenContainers<View> hidden = remoteViewsHiddenContainers.get(prompt);
+        if (hidden != null && !TextUtils.equals(key, hidden.key)) {
+            restoreRemoteViewsPrompt(prompt);
+            hidden = null;
+        }
         for (String fieldName : REMOTE_VIEWS_CONTAINER_FIELDS) {
             Object value = fieldOrNull(promptObject, fieldName);
             if (!(value instanceof View)) continue;
             View candidate = (View) value;
-            if (candidate == contentText || isViewAncestor(candidate, contentText)
-                    || containers.containsKey(candidate)) continue;
-            containers.put(candidate, candidate.getVisibility());
-            candidate.setVisibility(View.GONE);
-            hidden++;
-        }
-        if (!containers.isEmpty()) {
-            synchronized (remoteViewsHiddenContainers) {
-                remoteViewsHiddenContainers.put(prompt, containers);
+            if (candidate == contentText || isViewAncestor(candidate, contentText)) continue;
+            if (hidden == null) {
+                hidden = new HiddenContainers<>(key, fallback);
+                remoteViewsHiddenContainers.put(prompt, hidden);
             }
-            synchronized (remoteViewsHiddenKeys) {
-                remoteViewsHiddenKeys.put(prompt, key);
-            }
+            int current = candidate.getVisibility();
+            hidden.remember(candidate, current);
+            if (current != View.GONE) candidate.setVisibility(View.GONE);
         }
-        FocusHookDiagnostics.log("updateRemoteViews textFallback hiddenRemoteContainers=" + hidden);
+        if (hidden != null) hidden.rememberText(contentText, contentText.getVisibility());
+        FocusHookDiagnostics.log("updateRemoteViews textFallback hiddenRemoteContainers="
+                + (hidden == null ? 0 : hidden.original.size()));
     }
 
     private static boolean isViewAncestor(View ancestor, View child) {

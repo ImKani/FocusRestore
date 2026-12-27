@@ -58,15 +58,14 @@ final class HyperOS4FocusController {
         default void onRuleEntryRemoved(Object notificationEntry, String key) { }
         default void onCaptureEntry(Object owner, Object entry, String displayText) { }
         DisplayItem create(Object notificationEntry);
-        boolean isExpired(Object notificationEntry);
         boolean isAllowed(Object notificationEntry);
         default String blockedReason(Object notificationEntry) {
             return isAllowed(notificationEntry) ? null : "entry-policy";
         }
         /** Milliseconds until the display limit is reached, or {@link Long#MAX_VALUE} when unlimited. */
-        long expiryRemainingMillis(Object notificationEntry);
+        long expiryRemainingMillis(DisplayItem item);
         /** Called once when this entry actually starts being displayed; starts the display window. */
-        void onDisplayed(Object notificationEntry);
+        void onDisplayed(DisplayItem item);
         HookSettings settings();
         boolean clickNotificationRow(Object notificationEntry, String key);
         Runnable captureNotificationRowClick(Object notificationEntry, String key);
@@ -79,6 +78,20 @@ final class HyperOS4FocusController {
     interface Logger {
         void log(String message);
         void error(String stage, Throwable throwable);
+    }
+
+    private enum EntryChange { COLLECTION, ACTIVE_POST, REFRESH }
+
+    enum ShortPress {
+        NONE, CONTENT, ROW, BANNER;
+
+        static ShortPress resolve(int kind, HookSettings settings) {
+            // 媒体子项置灰时仍会保存，普通与设备焦点不能据此拦截旧版点击。
+            if (settings.independentFocusBanner || (kind == FocusKind.MEDIA && settings.mediaFocusEnabled
+                    && (settings.mediaFocusNativeBanner || settings.mediaFocusCastDirect))) return BANNER;
+            if (!settings.allowFocusClick) return NONE;
+            return settings.notificationRowClickFallback ? ROW : CONTENT;
+        }
     }
 
     static final class DisplayItem {
@@ -107,6 +120,7 @@ final class HyperOS4FocusController {
         final int kind;
         final String iconCaptureSample;
         long updateSequence;
+        long prioritySequence;
         private long activeEntrySequence;
 
         DisplayItem(Object notificationEntry, String key, String packageName, String text, String source,
@@ -140,11 +154,24 @@ final class HyperOS4FocusController {
             return remoteViews != null || remoteViewsNight != null || !TextUtils.isEmpty(text);
         }
 
-        void recordCollectionUpdate(DisplayItem previous, long sequence) {
+        void recordCollectionUpdate(DisplayItem previous, long sequence, boolean collectionEvent) {
+            boolean continuous = previous != null && previous.notificationEntry == notificationEntry
+                    && previous.key.equals(key);
+            // 重算也要让排队的旧规则失效，但不能按 Map 遍历顺序抢占同级焦点。
             updateSequence = sequence;
-            // 通知集合删除或换 Entry 时重新编号，即使渲染队列合并了中间的隐藏。
-            activeEntrySequence = previous != null && previous.notificationEntry == notificationEntry
-                    && previous.key.equals(key) ? previous.activeEntrySequence : sequence;
+            prioritySequence = continuous && !collectionEvent ? previous.prioritySequence : sequence;
+            activeEntrySequence = continuous ? previous.activeEntrySequence : sequence;
+        }
+
+        static int compareForDisplay(DisplayItem first, DisplayItem second) {
+            return OS4FocusPriorityPolicy.compare(second.priority, second.prioritySequence,
+                    first.priority, first.prioritySequence);
+        }
+
+        boolean canStartRule(DisplayItem current, Object liveSbn, long generation) {
+            // 排队时绑定本次候选。同一 Entry 和相同载荷也可能已经换了通知。
+            return current == this && updateSequence > 0 && ruleNotification != null
+                    && liveSbn == ruleNotification && requestedRuleGeneration == generation;
         }
 
         boolean sharesActiveEntry(DisplayItem previous) {
@@ -394,7 +421,7 @@ final class HyperOS4FocusController {
             Object existing = FocusReflection.callMethod(pipeline, "getAllNotifs");
             if (existing instanceof Collection) {
                 for (Object entry : new ArrayList<>((Collection<?>) existing)) {
-                    updateEntry(entry, "initial", pipeline);
+                    updateEntry(entry, "initial", pipeline, EntryChange.COLLECTION);
                 }
             }
         } catch (Throwable throwable) {
@@ -421,7 +448,7 @@ final class HyperOS4FocusController {
                         || "onEntryBind".equals(name)) && args != null && args.length > 0) {
                     boolean activePost = ("onEntryAdded".equals(name) && args.length == 1)
                             || ("onEntryUpdated".equals(name) && args.length == 2);
-                    updateEntry(args[0], name, owner, activePost);
+                    updateEntry(args[0], name, owner, activePost ? EntryChange.ACTIVE_POST : EntryChange.COLLECTION);
                 } else if (("onEntryRemoved".equals(name) || "onEntryCleanUp".equals(name))
                         && args != null && args.length > 0) {
                     removeEntry(args[0], name, owner);
@@ -433,11 +460,7 @@ final class HyperOS4FocusController {
         }
     }
 
-    private void updateEntry(Object entry, String stage, Object owner) {
-        updateEntry(entry, stage, owner, false);
-    }
-
-    private void updateEntry(Object entry, String stage, Object owner, boolean activePost) {
+    private void updateEntry(Object entry, String stage, Object owner, EntryChange change) {
         if (entry == null || owner != activePipeline) return;
         DisplayItem item = itemFactory.create(entry);
         String key = item == null ? entryKey(entry) : item.key;
@@ -451,7 +474,7 @@ final class HyperOS4FocusController {
                 removedEntry = previous == null ? null : previous.notificationEntry;
             } else {
                 DisplayItem previous = items.get(key);
-                item.recordCollectionUpdate(previous, ++updateSequence);
+                item.recordCollectionUpdate(previous, ++updateSequence, change != EntryChange.REFRESH);
                 if (itemFactory.settings().marqueeUpdateOptimization) item.inheritRuleText(previous);
                 items.put(key, item);
                 logger.log("OS4 candidate " + stage + " key=" + key
@@ -461,7 +484,7 @@ final class HyperOS4FocusController {
                         + " text=" + item.text);
             }
         }
-        if (activePost && owner == activePipeline && item != null && !TextUtils.isEmpty(key) && item.hasContent()) {
+        if (change == EntryChange.ACTIVE_POST && owner == activePipeline && item != null && !TextUtils.isEmpty(key) && item.hasContent()) {
             itemFactory.onCaptureEntry(owner, entry, item.baseText);
         }
         if (removed && !TextUtils.isEmpty(key)) {
@@ -478,7 +501,14 @@ final class HyperOS4FocusController {
             if (owner == null) return;
             for (DisplayItem item : items.values()) entries.add(item.notificationEntry);
         }
-        for (Object entry : entries) updateEntry(entry, stage, owner);
+        for (Object entry : entries) updateEntry(entry, stage, owner, EntryChange.REFRESH);
+    }
+
+    boolean canStartRule(DisplayItem expected, long generation) {
+        synchronized (items) {
+            return expected.canStartRule(items.get(expected.key),
+                    FocusReflection.notificationEntrySbn(expected.notificationEntry), generation);
+        }
     }
 
     long ruleCandidateSequence(String key, Object entry, String payloadDigest) {
@@ -521,6 +551,26 @@ final class HyperOS4FocusController {
         if (changed) renderBest();
     }
 
+    void refreshMediaSettings(String selectedKey) {
+        Object owner = activePipeline;
+        if (owner == null) return;
+        List<DisplayItem> media = new ArrayList<>();
+        synchronized (items) {
+            for (DisplayItem item : items.values()) {
+                if (item.kind == FocusKind.MEDIA) media.add(item);
+            }
+        }
+        boolean seen = false;
+        for (DisplayItem item : media) {
+            if (item.key.equals(selectedKey)) seen = true;
+            // 关闭时也要让存量候选重新经过原生 Focus/岛转换判断，不能直接删除真实通知。
+            updateEntry(item.notificationEntry, "media-settings", owner, EntryChange.REFRESH);
+        }
+        if (!seen && selectedKey != null && itemFactory.settings().mediaFocusEnabled) {
+            refreshMediaEntry(selectedKey);
+        }
+    }
+
     void refreshMediaEntry(String key) {
         if (TextUtils.isEmpty(key)) return;
         // 媒体卡片生命周期独立于通知集合；重算候选，不能伪造 EntryRemoved 清掉真实通知。
@@ -533,7 +583,7 @@ final class HyperOS4FocusController {
                 if (!(existing instanceof Collection)) return;
                 for (Object candidate : new ArrayList<>((Collection<?>) existing)) {
                     if (key.equals(entryKey(candidate))) {
-                        updateEntry(candidate, "media-lifecycle", owner);
+                        updateEntry(candidate, "media-lifecycle", owner, EntryChange.REFRESH);
                         return;
                     }
                 }
@@ -753,14 +803,17 @@ final class HyperOS4FocusController {
         synchronized (items) {
             ArrayList<DisplayItem> eligible = new ArrayList<>();
             for (DisplayItem candidate : items.values()) {
-                boolean expired = itemFactory.isExpired(candidate.notificationEntry);
+                // 不让排队期间被原位换代的 Entry 借用旧正文或旧首显期限。
+                if (candidate.postTime != notificationStamp(candidate.notificationEntry)) continue;
+                long remaining = itemFactory.expiryRemainingMillis(candidate);
+                boolean expired = remaining == 0L;
                 boolean nativeAllowed = nativeChipPolicy.allows(candidate.key);
                 // 保持原来的短路门控；只把实际阻挡阶段写清，不额外调用被前序门控挡住的隐私接口。
                 String blocked = expired ? "not-checked-expired" : !nativeAllowed ? "not-checked-native-chips"
                         : itemFactory.blockedReason(candidate.notificationEntry);
                 if (BuildConfig.DEBUG) {
                     String decision = selectionDiagnostics.changed(candidate.key, candidate.postTime,
-                            itemFactory.expiryRemainingMillis(candidate.notificationEntry), nativeAllowed, blocked);
+                            remaining, nativeAllowed, blocked);
                     if (decision != null) logger.log("DIAG " + decision);
                 }
                 if (expired || !nativeAllowed || blocked != null) continue;
@@ -768,8 +821,7 @@ final class HyperOS4FocusController {
             }
             storedCount = items.size();
             eligibleCount = eligible.size();
-            eligible.sort((first, second) -> -OS4FocusPriorityPolicy.compare(
-                    first.priority, first.updateSequence, second.priority, second.updateSequence));
+            eligible.sort(DisplayItem::compareForDisplay);
             ArrayList<String> keys = new ArrayList<>();
             for (DisplayItem candidate : eligible) keys.add(candidate.key);
             String automatic = keys.isEmpty() ? null : keys.get(0);
@@ -809,7 +861,7 @@ final class HyperOS4FocusController {
                 || host.currentNotificationEntry != item.notificationEntry
                 || notificationStamp(item.notificationEntry) != item.postTime
                 || !currentlyAllowed(item.notificationEntry, item.key)) return;
-        itemFactory.onDisplayed(item.notificationEntry);
+        itemFactory.onDisplayed(item);
     }
 
     void onDisplayLimitChanged() {
@@ -1185,7 +1237,8 @@ final class HyperOS4FocusController {
                     return live != null && live.notificationEntry == entry
                             && entry == host.currentNotificationEntry
                             && TextUtils.equals(key, host.currentItemKey)
-                            && stamp == notificationStamp(entry) && !itemFactory.isExpired(entry)
+                            && stamp == live.postTime && stamp == notificationStamp(entry)
+                            && itemFactory.expiryRemainingMillis(live) != 0L
                             && currentlyAllowed(entry, key);
                 }
             }
@@ -1275,7 +1328,7 @@ final class HyperOS4FocusController {
             DisplayItem item = renderedItem;
             if (item == null || !isAttachedToWindow()
                     || item.postTime != notificationStamp(item.notificationEntry)
-                    || itemFactory.isExpired(item.notificationEntry)
+                    || itemFactory.expiryRemainingMillis(item) == 0L
                     || !currentlyAllowed(item.notificationEntry, item.key)) return false;
             synchronized (items) { return items.get(item.key) == item; }
         }
@@ -1347,10 +1400,8 @@ final class HyperOS4FocusController {
         }
 
         void showContent(View nextContent, DisplayItem item, HookSettings settings) {
-            // 媒体焦点始终可点击：媒体横幅开关或直接展开流转界面都需要接管点击。
-            boolean bannerClickMode = settings.independentFocusBanner
-                    || settings.mediaFocusNativeBanner
-                    || settings.mediaFocusCastDirect;
+            ShortPress press = ShortPress.resolve(item.kind, settings);
+            boolean bannerClickMode = press == ShortPress.BANNER;
             boolean sameBannerTarget = ((bannerClicks && bannerClickMode)
                     || (longPressClicks && settings.longPressNotificationRowClick))
                     && currentNotificationEntry == item.notificationEntry
@@ -1376,14 +1427,13 @@ final class HyperOS4FocusController {
             }
             longPressClicks = settings.longPressNotificationRowClick;
             bannerClicks = bannerClickMode;
-            blockClicks = !settings.allowFocusClick && !bannerClicks;
-            notificationRowClicks = !bannerClicks && settings.allowFocusClick
-                    && settings.notificationRowClickFallback;
+            blockClicks = press == ShortPress.NONE;
+            notificationRowClicks = press == ShortPress.ROW;
             currentItemKey = item.key;
             currentNotificationEntry = item.notificationEntry;
             currentContentIntent = item.contentIntent;
-            setClickable(bannerClicks || settings.allowFocusClick);
-            setFocusable(bannerClicks || settings.allowFocusClick);
+            setClickable(!blockClicks);
+            setFocusable(!blockClicks);
             setContentDescription(bannerClicks ? "展开焦点通知："
                     + (TextUtils.isEmpty(item.text) ? item.packageName : item.text) : null);
             float density = getResources().getDisplayMetrics().density;
@@ -1433,7 +1483,7 @@ final class HyperOS4FocusController {
             params.setMarginStart(contentInsetPx);
             addView(nextContent, params);
             applyTint(nextContent);
-            if (!(nextContent instanceof ViewGroup)) bindClick(nextContent, item, settings);
+            if (!(nextContent instanceof ViewGroup)) bindClick(nextContent, item);
             marqueeDelayMs = Math.max(0L, Math.min(5000L, settings.marqueeDelayMs));
             marqueeBounce = settings.marqueeBounce;
             requestLayout();
@@ -1472,8 +1522,8 @@ final class HyperOS4FocusController {
             currentContentIntent = item.contentIntent;
             updatePlainIcon(item, settings);
             if (clickChanged) {
-                bindClick(textView, item, settings);
-                if (iconView != null) bindClick(iconView, item, settings);
+                bindClick(textView, item);
+                if (iconView != null) bindClick(iconView, item);
             }
             LayoutParams params = (LayoutParams) textView.getLayoutParams();
             if (params.getMarginStart() != contentInsetPx) {
@@ -1505,7 +1555,7 @@ final class HyperOS4FocusController {
                         LayoutParams params = new LayoutParams(size, size, Gravity.CENTER_VERTICAL | Gravity.START);
                         params.setMarginStart(dividerInsetPx);
                         addView(iconView, content == null ? getChildCount() : indexOfChild(content), params);
-                        bindClick(iconView, item, settings);
+                        bindClick(iconView, item);
                     }
                     iconView.setImageDrawable(result.drawable);
                     currentIcon = icon;
@@ -1535,9 +1585,9 @@ final class HyperOS4FocusController {
             currentIslandIcon = false;
         }
 
-        private void bindClick(View target, DisplayItem item, HookSettings settings) {
-            if (settings.independentFocusBanner || !settings.allowFocusClick) return;
-            if (settings.notificationRowClickFallback) {
+        private void bindClick(View target, DisplayItem item) {
+            if (bannerClicks || blockClicks) return;
+            if (notificationRowClicks) {
                 target.setOnClickListener(view -> {
                     if (currentTarget()) itemFactory.clickNotificationRow(currentNotificationEntry, currentItemKey);
                 });

@@ -23,6 +23,7 @@ import android.graphics.drawable.Icon;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Handler;
@@ -32,6 +33,7 @@ import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -46,6 +48,7 @@ import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
@@ -80,11 +83,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     private final View root;
     private final Context context;
     private final StatusBarNotification sbn;
-    private final Object mediaData;
+    private Object mediaData;
+    private final RemoteViews appliedViews;
+    private final long appliedPostTime;
+    private Icon boundArtwork;
+    private Icon boundBadge;
     private final int widthPx;
     private final String source;
-    private MediaController mediaController;
-    private SeekBar seekBar;
+    private MediaSeekBar seekBar;
     private TextView currentTime;
     private TextView totalTime;
     private LinearLayout actionRow;
@@ -109,7 +115,6 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         }
     };
     private boolean tickerRunning;
-    private boolean dragging;
     /** Pending seek target in ms; kept while the player has not reached it yet. */
     private long pendingSeekTargetMs = -1L;
     private long pendingSeekSince;
@@ -138,6 +143,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         this.root = root;
         this.context = context;
         this.sbn = sbn;
+        this.appliedViews = notificationViews(sbn.getNotification());
+        this.appliedPostTime = sbn.getPostTime();
         this.mediaData = mediaData;
         this.widthPx = widthPx;
         this.source = source;
@@ -182,10 +189,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
     static boolean isAvailable(StatusBarNotification sbn) {
         if (sbn == null) return false;
-        Notification notification = sbn.getNotification();
-        boolean remoteViews = notification != null && (notification.headsUpContentView != null
-                || notification.bigContentView != null || notification.contentView != null);
-        return remoteViews || mediaDataFor(sbn.getKey()) != null;
+        return notificationViews(sbn.getNotification()) != null || mediaDataFor(sbn.getKey()) != null;
+    }
+
+    private static RemoteViews notificationViews(Notification notification) {
+        if (notification == null) return null;
+        if (notification.headsUpContentView != null) return notification.headsUpContentView;
+        if (notification.bigContentView != null) return notification.bigContentView;
+        return notification.contentView;
     }
 
     static FocusBannerSource create(Context systemUiContext, StatusBarNotification sbn)
@@ -194,17 +205,10 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             throw new IllegalStateException("no media notification to inflate");
         }
         Notification notification = sbn.getNotification();
-        RemoteViews views = notification.headsUpContentView;
-        String source = "notification.headsUpContentView";
-        if (views == null) {
-            views = notification.bigContentView;
-            source = "notification.bigContentView";
-        }
-        if (views == null) {
-            views = notification.contentView;
-            source = "notification.contentView";
-        }
+        RemoteViews views = notificationViews(notification);
         if (views == null) return createFromMediaData(systemUiContext, sbn);
+        String source = views == notification.headsUpContentView ? "notification.headsUpContentView"
+                : views == notification.bigContentView ? "notification.bigContentView" : "notification.contentView";
 
         Context packageContext = packageContextFor(systemUiContext, sbn);
         View content = views.apply(packageContext, null);
@@ -291,11 +295,9 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         FrameLayout coverHost = new FrameLayout(packageContext);
         ImageView art = new ImageView(packageContext);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (artwork != null) {
-            art.setImageDrawable(artwork);
-            art.setClipToOutline(true);
-            art.setOutlineProvider(roundedOutline(packageContext, 14));
-        }
+        art.setImageDrawable(artwork);
+        art.setClipToOutline(true);
+        art.setOutlineProvider(roundedOutline(packageContext, 14));
         coverHost.addView(art, new FrameLayout.LayoutParams(artworkSize, artworkSize));
         Icon appIcon = (Icon) field(mediaData, "appIcon");
         Drawable appDrawable = null;
@@ -306,17 +308,15 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 appDrawable = null;
             }
         }
-        ImageView badge = null;
-        if (appDrawable != null) {
-            badge = new ImageView(packageContext);
-            badge.setImageDrawable(appDrawable);
-            int badgeSize = dp(packageContext, 16);
-            FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
-                    badgeSize, badgeSize, Gravity.BOTTOM | Gravity.END);
-            int badgeMargin = dp(packageContext, 2);
-            badgeParams.setMargins(0, 0, badgeMargin, badgeMargin);
-            coverHost.addView(badge, badgeParams);
-        }
+        // 首次 MediaData 可能只有 token，保留固定槽位以接收稍后补齐的图标和曲目信息。
+        ImageView badge = new ImageView(packageContext);
+        badge.setImageDrawable(appDrawable);
+        int badgeSize = dp(packageContext, 16);
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                badgeSize, badgeSize, Gravity.BOTTOM | Gravity.END);
+        int badgeMargin = dp(packageContext, 2);
+        badgeParams.setMargins(0, 0, badgeMargin, badgeMargin);
+        coverHost.addView(badge, badgeParams);
         topRow.addView(coverHost, new LinearLayout.LayoutParams(artworkSize, artworkSize));
 
         int primary = colors != null ? colors.primary : systemColor(systemUiContext, "media_primary_text",
@@ -328,37 +328,32 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         textColumn.setGravity(Gravity.CENTER_VERTICAL);
         CharSequence song = (CharSequence) field(mediaData, "song");
         CharSequence artist = (CharSequence) field(mediaData, "artist");
-        TextView songView = null;
-        TextView artistView = null;
-        if (song != null || artist != null) {
-            songView = new TextView(packageContext);
-            songView.setText(song);
-            songView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            songView.setTextColor(primary);
-            songView.setTypeface(miuiFont(packageContext, "mipro-demibold"), Typeface.BOLD);
-            songView.setSingleLine(true);
-            songView.setEllipsize(TextUtils.TruncateAt.END);
-            textColumn.addView(songView, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            artistView = new TextView(packageContext);
-            artistView.setText(artist);
-            artistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            artistView.setTextColor(secondary);
-            artistView.setTypeface(miuiFont(packageContext, "MiSans"), Typeface.BOLD);
-            artistView.setSingleLine(true);
-            artistView.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            artistParams.topMargin = dp(packageContext, 4);
-            textColumn.addView(artistView, artistParams);
-        }
+        TextView songView = new TextView(packageContext);
+        songView.setText(song);
+        songView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        songView.setTextColor(primary);
+        songView.setTypeface(miuiFont(packageContext, "mipro-demibold"), Typeface.BOLD);
+        songView.setSingleLine(true);
+        songView.setEllipsize(TextUtils.TruncateAt.END);
+        textColumn.addView(songView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView artistView = new TextView(packageContext);
+        artistView.setText(artist);
+        artistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        artistView.setTextColor(secondary);
+        artistView.setTypeface(miuiFont(packageContext, "MiSans"), Typeface.BOLD);
+        artistView.setSingleLine(true);
+        artistView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        artistParams.topMargin = dp(packageContext, 4);
+        textColumn.addView(artistView, artistParams);
         LinearLayout.LayoutParams columnParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         columnParams.leftMargin = dp(packageContext, 12);
         topRow.addView(textColumn, columnParams);
 
         Drawable seamless = systemDrawable(systemUiContext, "ic_media_seamless");
-        final Object bannerMediaData = mediaData;
         final String bannerKey = sbn.getKey();
         if (seamless != null) {
             // 原生 listener 用按钮的 Application Context 读取 CTA；应用资源 Context 可没有 Application。
@@ -388,7 +383,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                     if (opener == null) return;
                     try {
                         Object latest = mediaDataFor(bannerKey);
-                        opener.open(bannerKey, latest != null ? latest : bannerMediaData, view);
+                        if (latest != null) opener.open(bannerKey, latest, view);
                     } catch (Throwable ignored) {
                         // the cast picker is best-effort
                     }
@@ -431,7 +426,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         progressRow.addView(current, new LinearLayout.LayoutParams(
                 timeWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        SeekBar seek = new SeekBar(packageContext);
+        MediaSeekBar seek = new MediaSeekBar(packageContext);
         seek.setPadding(0, dp(packageContext, 16), 0, dp(packageContext, 16));
         Drawable progressDrawable = systemDrawable(systemUiContext, "media_notification_progress");
         if (progressDrawable != null) seek.setProgressDrawable(progressDrawable);
@@ -459,18 +454,6 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         progressRow.addView(total, new LinearLayout.LayoutParams(
                 timeWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        MediaController controller = null;
-        Object token = field(mediaData, "token");
-        if (token instanceof android.media.session.MediaSession.Token) {
-            try {
-                controller = new MediaController(systemUiContext,
-                        (android.media.session.MediaSession.Token) token);
-            } catch (Throwable ignored) {
-                controller = null;
-            }
-        }
-        final MediaController mediaController = controller;
-
         int width = NativeFocusAppearance.mediaWidth(systemUiContext);
         Object[] initialActions = actionSlots(mediaData, capture::bindNotificationActions);
         int actionCount = 0;
@@ -481,7 +464,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 + ";compact=" + (compact == null ? -1 : compact.size())
                 + ";semantic=" + (semantic == null ? "none" : "present")
                 + ";boundIcons=" + actionCount
-                + ";token=" + (controller != null);
+                + ";token=" + (field(mediaData, "token") instanceof MediaSession.Token);
         try {
             android.util.Log.i("HyperOS3FocusRestore",
                     "media banner data key=" + sbn.getKey() + diagnostics);
@@ -493,7 +476,6 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         source.seekBar = seek;
         source.currentTime = current;
         source.totalTime = total;
-        source.mediaController = mediaController;
         source.handler = new Handler(Looper.getMainLooper());
         source.actionRow = actionRow;
         source.coverColors = colors;
@@ -504,6 +486,9 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         source.badgeView = badge;
         source.backdropView = backdrop;
         source.systemContext = systemUiContext;
+        source.boundArtwork = artwork != null ? artworkIcon : null;
+        source.boundBadge = appDrawable != null ? appIcon : null;
+        source.bindSession(mediaData);
         source.normalThumb = seek.getThumb();
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -513,14 +498,15 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) {
-                source.dragging = true;
+                seek.session.beginDrag();
                 source.stopTicker();
                 android.util.Log.i("HyperOS3FocusRestore",
                         "media seek drag start progress=" + bar.getProgress());
             }
 
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                source.dragging = false;
+                if (source.closed) return;
+                MediaController mediaController = seek.session.finishDrag();
                 int progress = bar.getProgress();
                 boolean sought = false;
                 try {
@@ -548,6 +534,59 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             }
         });
         return source;
+    }
+
+    private static final class MediaSeekBar extends SeekBar {
+        final SeekSession<MediaSession.Token, MediaController> session = new SeekSession<>();
+
+        MediaSeekBar(Context context) { super(context); }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            // SeekBar 在取消时也会回调 onStopTrackingTouch。先撤销跳转目标，仍由系统完整处理触摸。
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) session.cancelDrag();
+            return super.dispatchTouchEvent(event);
+        }
+    }
+
+    /** 进度与跳转共用相同控制器。即使 A→B→A，已取消的拖动也不能重新生效。 */
+    static final class SeekSession<T, C> {
+        private T token;
+        private C controller;
+        private C dragController;
+
+        boolean bind(T next, java.util.function.Function<T, C> factory) {
+            boolean changed = !Objects.equals(token, next);
+            if (changed) {
+                cancelDrag();
+                token = next;
+                controller = null;
+            }
+            // 首次绑定失败可在下次同会话刷新时重试，不能沿用旧控制器。
+            if (token != null && controller == null) controller = factory.apply(token);
+            return changed;
+        }
+
+        C controller() { return controller; }
+        void beginDrag() { dragController = controller; }
+        boolean dragging() { return dragController != null; }
+        void cancelDrag() { dragController = null; }
+        C finishDrag() {
+            C target = dragController;
+            cancelDrag();
+            return target;
+        }
+
+        void clear() {
+            cancelDrag();
+            token = null;
+            controller = null;
+        }
+    }
+
+    private boolean bindSession(Object data) {
+        Object token = field(data, "token");
+        return seekBar.session.bind(token instanceof MediaSession.Token ? (MediaSession.Token) token : null,
+                next -> MediaFocusContent.controller(systemContext, next));
     }
 
     private static Typeface miuiFont(Context context, String family) {
@@ -852,6 +891,13 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         Object latest = capture == null ? null : capture.get();
         if (latest == null) return;
 
+        mediaData = latest;
+        if (bindSession(latest)) {
+            clearPendingSeek();
+            seekBar.setProgress(0);
+            seekBar.setMax(0);
+            startTicker();
+        }
         CharSequence song = (CharSequence) field(latest, "song");
         CharSequence artist = (CharSequence) field(latest, "artist");
         updateLabel(titleView, song);
@@ -859,40 +905,32 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
         Icon artworkIcon = (Icon) field(latest, "artwork");
         if (artworkIcon == null) artworkIcon = (Icon) field(latest, "appIcon");
-        if (artworkIcon != null) {
-            Drawable artwork = null;
-            try {
-                artwork = artworkIcon.loadDrawable(context);
-            } catch (Throwable ignored) {
-                artwork = null;
-            }
-            if (artView != null && artwork != null) artView.setImageDrawable(artwork);
-            if (backdropView != null && artwork != null) {
-                Bitmap bitmap = toBitmap(artwork, context);
-                if (bitmap != null) backdropView.setImageBitmap(bitmap);
-            }
+        if (artworkIcon != boundArtwork) {
+            Drawable artwork = loadMediaIcon(artworkIcon);
+            artView.setImageDrawable(artwork);
+            if (backdropView != null) backdropView.setImageBitmap(toBitmap(artwork, context));
+            boundArtwork = artwork != null ? artworkIcon : null;
         }
         Icon appIcon = (Icon) field(latest, "appIcon");
-        if (badgeView != null && appIcon != null) {
-            try {
-                badgeView.setImageDrawable(appIcon.loadDrawable(context));
-            } catch (Throwable ignored) {
-                // keep previous badge
-            }
+        if (appIcon != boundBadge) {
+            Drawable badge = loadMediaIcon(appIcon);
+            badgeView.setImageDrawable(badge);
+            boundBadge = badge != null ? appIcon : null;
         }
 
         bindActionRow(actionSlots(latest, capture::bindNotificationActions));
-        Object token = field(latest, "token");
-        if (token instanceof android.media.session.MediaSession.Token && mediaController == null) {
-            try {
-                Context controllerContext = systemContext != null ? systemContext : context;
-                mediaController = new MediaController(controllerContext,
-                        (android.media.session.MediaSession.Token) token);
-            } catch (Throwable ignored) {
-                mediaController = null;
-            }
-        }
         updateProgress();
+    }
+
+    private Drawable loadMediaIcon(Icon icon) {
+        if (icon == null) return null;
+        try {
+            return icon.loadDrawable(context);
+        } catch (Throwable failure) {
+            if (BuildConfig.DEBUG) android.util.Log.w("HyperOS3FocusRestore",
+                    "DIAG media icon unavailable key=" + sbn.getKey(), failure);
+            return null;
+        }
     }
 
     /** Renders a drawable into a bitmap for the blurred backdrop; null when unavailable. */
@@ -928,7 +966,8 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     }
 
     private void updateProgress() {
-        if (seekBar == null || closed || dragging) return;
+        if (seekBar == null || closed || seekBar.session.dragging()) return;
+        MediaController mediaController = seekBar.session.controller();
         long position = -1L;
         long duration = -1L;
         try {
@@ -1181,14 +1220,14 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
     @Override public boolean isCurrent(StatusBarNotification actual) {
         if (closed || actual == null || actual.getNotification() == null) return false;
         if (!sbn.getKey().equals(actual.getKey())) return false;
-        if (mediaData == null) {
-            // RemoteViews path: re-posts replace the content, so require the same generation.
-            return actual.getPostTime() == sbn.getPostTime();
-        }
-        // MediaData path: the media notification keeps re-posting while playing. Treating the
-        // same key as current keeps gestures alive between source refreshes; content updates
-        // are handled by prepareNative rebuilding the source.
-        return true;
+        return sameSource(appliedViews, notificationViews(actual.getNotification()),
+                sbn == actual, appliedPostTime == actual.getPostTime());
+    }
+
+    static boolean sameSource(Object appliedViews, Object nextViews, boolean sameNotification, boolean sameTime) {
+        // 会话横幅允许同 key 重发。RemoteViews 已经 apply 到副本，同毫秒换通知也要重新加载。
+        return appliedViews == null ? nextViews == null
+                : appliedViews == nextViews && sameNotification && sameTime;
     }
     @Override public void close() {
         if (closed) return;
@@ -1196,7 +1235,13 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         stopTicker();
         if (loadingThumb != null) loadingThumb.stop();
         handler = null;
-        mediaController = null;
+        mediaData = null;
+        boundArtwork = null;
+        boundBadge = null;
+        if (seekBar != null) {
+            seekBar.session.clear();
+            seekBar.setOnSeekBarChangeListener(null);
+        }
         if (actionRow != null) {
             for (int slot = 0; slot < actionRow.getChildCount(); slot++) {
                 View button = actionRow.getChildAt(slot);

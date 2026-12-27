@@ -99,6 +99,10 @@ final class OS3BeanBinding {
     private final WeakIdentityMap<WeakReference<Object>> promptCopyWriters = new WeakIdentityMap<>();
 
     private void patchMediaBean(Object bean, FocusData data, String stage) {
+        // 简短字段可能查询应用名。记录和写入使用同一份结果，也避免持有状态锁调用包管理器。
+        HookSettings settings = settingsCoordinator.current();
+        String mediaText = data.mediaContent.assembleText(settings.mediaBriefDisplay,
+                settings.mediaBriefFields, context.get());
         String current = stringValue(fieldOrNull(bean, "content"));
         OriginalBeanState state;
         synchronized (originalBeanStates) {
@@ -115,13 +119,9 @@ final class OS3BeanBinding {
             } else if (!TextUtils.equals(current, state.lastConvertedContent)) {
                 state.originalContent = current;
             }
-            state.lastConvertedContent = data.mediaContent.assembleText(
-                    settingsCoordinator.current().mediaBriefDisplay, settingsCoordinator.current().mediaBriefFields,
-                    context.get());
+            state.lastConvertedContent = mediaText;
         }
         try {
-            String mediaText = data.mediaContent.assembleText(settingsCoordinator.current().mediaBriefDisplay,
-                    settingsCoordinator.current().mediaBriefFields, context.get());
             FocusReflection.setObjectField(bean, "content", mediaText);
             data.content = mediaText;
             data.isFocus = true;

@@ -268,7 +268,8 @@ final class MediaFocusCoordinator {
 
     /** True when the focus carries media content that is currently an active media notification. */
     boolean isMediaFocus(FocusData data) {
-        return data != null && data.mediaContent != null
+        // OS3 的短按直达流转和时钟分类也会读这个判断，停用后不能只看上次登记的 key。
+        return settingsCoordinator.current().mediaFocusEnabled && data != null && data.mediaContent != null
                 && activeMediaNotificationKeys.contains(data.key);
     }
 
@@ -375,6 +376,11 @@ final class MediaFocusCoordinator {
         } catch (Throwable throwable) {
             error("hookOS4MediaFocusSelection", throwable);
         }
+    }
+
+    void refreshOS4MediaSettings() {
+        HyperOS4FocusController controller = currentOs4.get();
+        if (controller != null) controller.refreshMediaSettings(mediaFocusLifecycle.selectedKey());
     }
 
     private void refreshOS4MediaFocus(String key) {

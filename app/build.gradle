@@ -22,8 +22,8 @@ android {
         applicationId 'io.github.imkani.focusrestore'
         minSdk 31
         targetSdk 35
-        versionCode 449
-        versionName '0.73.1'
+        versionCode 450
+        versionName '0.73.2'
     }
 
     packaging {

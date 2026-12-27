@@ -180,6 +180,7 @@ final class HookSettings {
                 && iconDominantColorPercent == other.iconDominantColorPercent && islandRichText == other.islandRichText
                 && marqueeDelayMs == other.marqueeDelayMs && marqueeBounce == other.marqueeBounce
                 && marqueeUpdateOptimization == other.marqueeUpdateOptimization
+                && mediaFocusEnabled == other.mediaFocusEnabled
                 && independentFocusBanner == other.independentFocusBanner
                 && mediaFocusNativeBanner == other.mediaFocusNativeBanner && mediaFocusCastDirect == other.mediaFocusCastDirect
                 && allowFocusClick == other.allowFocusClick && notificationRowClickFallback == other.notificationRowClickFallback

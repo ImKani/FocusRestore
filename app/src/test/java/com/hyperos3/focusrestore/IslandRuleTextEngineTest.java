@@ -248,17 +248,17 @@ public class IslandRuleTextEngineTest {
     @Test public void rotationOfCandidatesKeepsEntryIdentityUntilRemoval() {
         Object entry = new Object();
         HyperOS4FocusController.DisplayItem first = candidate(entry, null, null, -1);
-        first.recordCollectionUpdate(null, 1);
+        first.recordCollectionUpdate(null, 1, true);
         HyperOS4FocusController.DisplayItem update = candidate(entry, null, null, -1);
-        update.recordCollectionUpdate(first, 2);
+        update.recordCollectionUpdate(first, 2, true);
         assertTrue(update.sharesActiveEntry(first));
         assertEquals(2, update.updateSequence);
 
         HyperOS4FocusController.DisplayItem afterRemoval = candidate(entry, null, null, -1);
-        afterRemoval.recordCollectionUpdate(null, 3);
+        afterRemoval.recordCollectionUpdate(null, 3, true);
         assertFalse(afterRemoval.sharesActiveEntry(update));
         HyperOS4FocusController.DisplayItem replacedEntry = candidate(new Object(), null, null, -1);
-        replacedEntry.recordCollectionUpdate(afterRemoval, 4);
+        replacedEntry.recordCollectionUpdate(afterRemoval, 4, true);
         assertFalse(replacedEntry.sharesActiveEntry(afterRemoval));
     }
 

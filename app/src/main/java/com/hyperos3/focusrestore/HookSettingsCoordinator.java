@@ -63,6 +63,8 @@ final class HookSettingsCoordinator {
     private volatile long appliedSettingsGeneration;
 
     static final class Change {
+        final boolean mediaContentChanged;
+        final boolean hostChanged;
         final boolean swipeChanged;
         final boolean appearanceChanged;
         final boolean marqueeOptimizationChanged;
@@ -75,14 +77,18 @@ final class HookSettingsCoordinator {
         final boolean expiredIconSettingChanged;
 
         Change(HookSettings previous, HookSettings next) {
+            mediaContentChanged = previous.mediaFocusEnabled != next.mediaFocusEnabled
+                    || (next.mediaFocusEnabled && (previous.mediaBriefDisplay != next.mediaBriefDisplay
+                    || !previous.mediaBriefFields.equals(next.mediaBriefFields)));
+            hostChanged = !previous.sameHostSettings(next);
             swipeChanged = previous.focusSwipeEnabled != next.focusSwipeEnabled;
             appearanceChanged = !sameFocusAppearance(previous, next);
             marqueeOptimizationChanged = previous.marqueeUpdateOptimization != next.marqueeUpdateOptimization;
             iconSelectionChanged = !sameFocusIconSelection(previous, next);
             islandConversionChanged = previous.islandCompat != next.islandCompat
                     || previous.islandTextMode != next.islandTextMode
-                    || !TextUtils.equals(previous.generalSeparator, next.generalSeparator)
-                    || !TextUtils.equals(previous.sideSeparator, next.sideSeparator)
+                    || !java.util.Objects.equals(previous.generalSeparator, next.generalSeparator)
+                    || !java.util.Objects.equals(previous.sideSeparator, next.sideSeparator)
                     || !previous.islandForcePackages.equals(next.islandForcePackages);
             richTextChanged = previous.islandRichText != next.islandRichText;
             advancedMaterialChanged = previous.advancedMaterialEnabled != next.advancedMaterialEnabled;

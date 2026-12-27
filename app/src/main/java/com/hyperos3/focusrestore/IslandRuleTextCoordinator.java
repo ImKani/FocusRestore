@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.function.Function;
@@ -110,12 +111,52 @@ final class IslandRuleTextCoordinator {
         }
     }
 
+    // OS4 同一条通知可能连续收到 Bind 和 Updated。只弱持有最近一次纯文本解析，
+    // 不缓存候选、优先级、规则结果或显示资格，回收后直接走原解析路径。
+    private volatile WeakReference<DisplayParse> lastDisplayParse;
+
+    static final class DisplayParse {
+        private final Object notification;
+        private final String payload;
+        private final String general;
+        private final String side;
+        private final int mode;
+        final IslandPayloadParser.ParsedText parsed;
+
+        DisplayParse(Object notification, String payload, HookSettings settings) {
+            this.notification = notification;
+            this.payload = payload;
+            general = settings.generalSeparator;
+            side = settings.sideSeparator;
+            mode = settings.islandTextMode;
+            parsed = IslandPayloadParser.parseForDisplay(payload, general, side,
+                    mode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT);
+        }
+
+        boolean matches(Object sbn, String raw, HookSettings settings) {
+            return sbn != null && sbn == notification && payload.equals(raw)
+                    && mode == settings.islandTextMode && general.equals(settings.generalSeparator)
+                    && side.equals(settings.sideSeparator);
+        }
+    }
+
+    private IslandPayloadParser.ParsedText parseForDisplay(FocusData data, HookSettings current) {
+        if (os4.get() == null || data.sbn == null) {
+            return IslandPayloadParser.parseForDisplay(data.islandParam, current.generalSeparator,
+                    current.sideSeparator, current.islandTextMode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT);
+        }
+        WeakReference<DisplayParse> last = lastDisplayParse;
+        DisplayParse previous = last == null ? null : last.get();
+        if (previous != null && previous.matches(data.sbn, data.islandParam, current)) return previous.parsed;
+        DisplayParse next = new DisplayParse(data.sbn, data.islandParam, current);
+        lastDisplayParse = next.parsed == null ? null : new WeakReference<>(next);
+        return next.parsed;
+    }
+
     IslandText extractIslandContent(FocusData data) {
         if (data == null || TextUtils.isEmpty(data.islandParam)) return null;
         HookSettings current = settings.current();
-        IslandPayloadParser.ParsedText parsed = IslandPayloadParser.parseForDisplay(data.islandParam,
-                current.generalSeparator, current.sideSeparator,
-                current.islandTextMode == FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT);
+        IslandPayloadParser.ParsedText parsed = parseForDisplay(data, current);
         if (parsed == null) {
             if (!VERBOSE_LOG) return null;
             debug("island parse failed package=" + data.packageName + " mode="
@@ -136,6 +177,7 @@ final class IslandRuleTextCoordinator {
     }
 
     void clearIslandRuleOverrides() {
+        lastDisplayParse = null;
         synchronized (islandRuleRequests) {
             for (RuleRequestState request : islandRuleRequests.values()) cancelIslandRuleRequest(request);
             islandRuleRequests.clear();
@@ -209,7 +251,7 @@ final class IslandRuleTextCoordinator {
             if (snapshot != null && snapshot.loaded) debugOS3RuleSkip(data.key, snapshot.generation, "no-active-sbn");
             return;
         }
-        scheduleIslandRuleText(bean, data, false, null);
+        scheduleIslandRuleText(bean, data, null);
     }
 
     private void debugOS3RuleSkip(String key, long generation, String reason) {
@@ -222,24 +264,27 @@ final class IslandRuleTextCoordinator {
         return snapshot != null && snapshot.loaded && !snapshot.orderedActiveEntries.isEmpty();
     }
 
-    void scheduleIslandRuleText(final Object owner, final FocusData data, final boolean os4,
-            final String expectedDigest) {
+    void scheduleIslandRuleText(final Object owner, final FocusData data,
+            final HyperOS4FocusController.DisplayItem candidate) {
+        final boolean os4 = candidate != null;
         if (!fullIslandRulesEnabled() || owner == null || data == null || data.sbn == null || TextUtils.isEmpty(data.key)
                 || TextUtils.isEmpty(data.packageName) || TextUtils.isEmpty(data.islandParam)
                 || islandRuleSnapshots == null || islandRuleTextEngine == null) return;
         final IslandRuleSetLoader.Snapshot snapshot = islandRuleSnapshots.current();
         // 新快照发布时会清理上代请求并重查当前通知。空规则集无需为每条通知启动任务和超时监视。
         if (!hasActiveRules(snapshot)) return;
-        final String digest = expectedDigest == null ? islandPayloadDigest(data.islandParam) : expectedDigest;
+        if (os4) {
+            HyperOS4FocusController controller = this.os4.get();
+            if (controller == null || !controller.canStartRule(candidate, snapshot.generation)) return;
+        }
+        final String digest = os4 ? candidate.rulePayloadDigest : islandPayloadDigest(data.islandParam);
         if (!os4) {
             RuleTextCacheEntry cached = islandRuleTextCache.get(data.key);
             if (cached != null && cached.matches(data.sbn, FocusReflection.notificationEntrySbn(entryIndex.find(data.key)), snapshot, digest)) return;
         }
         final Object notificationToken = os4 ? owner : data.sbn;
-        final long notificationGeneration = os4 && this.os4.get() != null
-                ? this.os4.get().ruleCandidateSequence(data.key, owner, digest) : nextRuleGeneration(data.key,
-                        notificationToken, digest, snapshot);
-        if (notificationGeneration < 0L) return;
+        final long notificationGeneration = os4 ? candidate.updateSequence
+                : nextRuleGeneration(data.key, notificationToken, digest, snapshot);
         final RuleRequestState state = new RuleRequestState(data.key, owner, notificationToken,
                 notificationGeneration, data.sbn, data.packageName, digest, snapshot, os4);
         RuleRequestState prior;
@@ -265,6 +310,8 @@ final class IslandRuleTextCoordinator {
                         result -> finishIslandRuleText(state, owner, result)));
         if (submitted != IslandRuleTextEngine.Submission.ACCEPTED
                 && submitted != IslandRuleTextEngine.Submission.DEDUPLICATED) {
+            // 入队被拒时没有完成回调。只撤回自己的占位，允许下一次真实绑定重新提交。
+            islandRuleRequests.remove(state.key, state);
             debug("rule body request=" + submitted + " mode=" + (os4 ? "OS4" : "OS3")
                     + " key=" + data.key + " snapshot=" + snapshot.generation);
         }
@@ -307,6 +354,10 @@ final class IslandRuleTextCoordinator {
 
     private void finishIslandRuleText(RuleRequestState state, Object owner, IslandRuleTextEngine.Result result) {
         if (result == null) return;
+        if (result.reason == IslandRuleTextEngine.Reason.DEADLINE
+                || result.reason == IslandRuleTextEngine.Reason.ENGINE_FAILURE) {
+            islandRuleRequests.remove(state.key, state);
+        }
         if (result.outcome != IslandRuleTextEngine.Outcome.SUCCESS || TextUtils.isEmpty(result.customText)) {
             debugRuleResult(state, result, result.reason.name());
             return;
@@ -434,7 +485,8 @@ final class IslandRuleTextCoordinator {
         }
 
         boolean sameAs(RuleRequestState other) {
-            return other != null && owner == other.owner && beanSource == other.beanSource && identityToken == other.identityToken
+            return other != null && owner == other.owner && beanSource == other.beanSource && sbn == other.sbn
+                    && identityToken == other.identityToken
                     && notificationGeneration == other.notificationGeneration && os4 == other.os4
                     && snapshot == other.snapshot && key.equals(other.key)
                     && payloadDigest.equals(other.payloadDigest);

@@ -25,9 +25,9 @@ final class MediaFocusContent {
     private static final String TAG = "HyperOS3FocusRestore";
     /** 会话数很少；上限只用于防止异常情况下无界增长。 */
     private static final int MAX_CONTROLLERS = 16;
-    private static final Map<String, MediaController> CONTROLLERS =
-            new LinkedHashMap<String, MediaController>(8, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<String, MediaController> eldest) {
+    private static final Map<MediaSession.Token, MediaController> CONTROLLERS =
+            new LinkedHashMap<MediaSession.Token, MediaController>(8, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<MediaSession.Token, MediaController> eldest) {
                     return size() > MAX_CONTROLLERS;
                 }
             };
@@ -135,18 +135,18 @@ final class MediaFocusContent {
      */
     static MediaController controller(Context context, MediaSession.Token token) {
         if (context == null || token == null) return null;
-        String tokenKey = String.valueOf(System.identityHashCode(token));
+        // 同一会话可由不同的 Token 实例传入，使用 Token 自身的相等语义，避免哈希碰撞串用播放器。
         synchronized (CONTROLLERS) {
-            MediaController cached = CONTROLLERS.get(tokenKey);
+            MediaController cached = CONTROLLERS.get(token);
             if (cached != null) return cached;
             MediaController created;
             try {
                 created = new MediaController(context, token);
             } catch (Throwable failure) {
-                android.util.Log.w(TAG, "media controller unavailable token=" + tokenKey, failure);
+                android.util.Log.w(TAG, "media controller unavailable", failure);
                 return null;
             }
-            CONTROLLERS.put(tokenKey, created);
+            CONTROLLERS.put(token, created);
             return created;
         }
     }

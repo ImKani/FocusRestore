@@ -45,11 +45,10 @@ public class MediaControllerBudgetTest {
             total += count;
             sites.add(name + "=" + count);
         }
-        // MediaFocusContent holds the cached factory; MediaNotificationBannerSource owns its
-        // controllers per banner instance. Any other site is a new per-event construction.
+        // 状态栏和媒体横幅共用按会话限量的工厂，任何其他构造点都会逃过容量限制。
         assertEquals("unexpected MediaController construction sites: " + sites,
-                "[MediaFocusContent.java=1, MediaNotificationBannerSource.java=2]", sites.toString());
-        assertEquals("unexpected MediaController construction count", 3, total);
+                "[MediaFocusContent.java=1]", sites.toString());
+        assertEquals("unexpected MediaController construction count", 1, total);
     }
 
     @Test
@@ -70,8 +69,10 @@ public class MediaControllerBudgetTest {
         String source = read(sourceFile("MediaFocusContent.java")).replace("\r\n", "\n");
         assertTrue(source.contains("MAX_CONTROLLERS"));
         assertTrue(source.contains("removeEldestEntry"));
-        assertTrue(source.contains("System.identityHashCode(token)"));
-        assertTrue(source.contains("CONTROLLERS.get(tokenKey)"));
+        assertTrue(source.contains("Map<MediaSession.Token, MediaController>"));
+        assertTrue(source.contains("CONTROLLERS.get(token)"));
+        assertTrue(source.contains("CONTROLLERS.put(token, created)"));
+        assertFalse(source.contains("System.identityHashCode(token)"));
         // The hidden-API fact behind the rewrite stays documented next to the code it explains.
         assertTrue(source.contains("MediaController#release()"));
     }

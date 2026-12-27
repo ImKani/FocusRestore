@@ -347,10 +347,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         }
     }
 
-    private long remainingDisplayMillis(Object entry) {
-        return expiry.remainingDisplayMillis(inspectExpanded(FocusReflection.notificationEntrySbn(entry)));
-    }
-
     private void installModeCommonHooks() {
         if (modeCommonHooksInstalled) return;
         try {
@@ -573,11 +569,6 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                         return createOS4DisplayItem(notificationEntry);
                     }
 
-                    @Override
-                    public boolean isExpired(Object notificationEntry) {
-                        return remainingDisplayMillis(notificationEntry) == 0L;
-                    }
-
                     @Override public boolean isAllowed(Object notificationEntry) {
                         return entryAllowed(notificationEntry);
                     }
@@ -588,13 +579,13 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     }
 
                     @Override
-                    public long expiryRemainingMillis(Object notificationEntry) {
-                        return remainingDisplayMillis(notificationEntry);
+                    public long expiryRemainingMillis(HyperOS4FocusController.DisplayItem item) {
+                        return expiry.remainingDisplayMillis(item.key, item.postTime, item.packageName);
                     }
 
                     @Override
-                    public void onDisplayed(Object notificationEntry) {
-                        expiry.markFocusDisplayed(inspectExpanded(FocusReflection.notificationEntrySbn(notificationEntry)));
+                    public void onDisplayed(HyperOS4FocusController.DisplayItem item) {
+                        expiry.markFocusDisplayed(item.key, item.postTime, item.packageName);
                     }
 
                     @Override
@@ -1124,6 +1115,15 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 }
             });
         }
+        if ((change.mediaContentChanged || change.hostChanged) && modeHooksInstalled && mainHandler != null
+                && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4) {
+            // 暂停的媒体可能不再重发通知。执行时读取当前 top 和设置，不能重放排队时的旧选择。
+            if (!mainHandler.post(() -> {
+                if (os4Controller == null) return;
+                if (change.mediaContentChanged) media.refreshOS4MediaSettings();
+                if (change.hostChanged) os4Controller.onAppearanceSettingChanged();
+            })) error("OS4 settings refresh", new IllegalStateException("main handler rejected settings refresh"));
+        }
         if (change.advancedMaterialChanged && mainHandler != null) {
             // 设置读取在后台；刷新时使用最新门控，不捕获旧配置，后续无关更新也不丢清理。
             if (!mainHandler.post(() -> {
@@ -1180,51 +1180,49 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                 }
             });
         }
-        if (change.marqueeOptimizationChanged && modeHooksInstalled && mainHandler != null) {
+        if (change.marqueeOptimizationChanged && modeHooksInstalled && mainHandler != null
+                && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3) {
             mainHandler.post(() -> {
                 if (settingsCoordinator.current().marqueeUpdateOptimization != next.marqueeUpdateOptimization) return;
-                if (os4Controller != null) {
-                    os4Controller.onAppearanceSettingChanged();
-                } else {
-                    marquee.cancelCurrentMarquee();
-                    marquee.clearVisibilityResume();
-                    Object controller = os3PromptControllerRef.get();
-                    Object view = fieldOrNull(controller, "mView");
-                    if (view instanceof View && ((View) view).isShown()
-                            && booleanFieldOr(controller, "mIsFocusedNotifPromptShowing", false)
-                            && !promptBinding.hasClockTimer(view)) {
-                        marquee.scheduleNativeMarquee(view, beans.inspectBean(fieldOrNull(view, "mData")));
-                    }
+                marquee.cancelCurrentMarquee();
+                marquee.clearVisibilityResume();
+                Object controller = os3PromptControllerRef.get();
+                Object view = fieldOrNull(controller, "mView");
+                if (view instanceof View && ((View) view).isShown()
+                        && booleanFieldOr(controller, "mIsFocusedNotifPromptShowing", false)
+                        && !promptBinding.hasClockTimer(view)) {
+                    marquee.scheduleNativeMarquee(view, beans.inspectBean(fieldOrNull(view, "mData")));
                 }
             });
         }
-        if (change.appearanceChanged && modeHooksInstalled && mainHandler != null) {
+        if (change.appearanceChanged && modeHooksInstalled && mainHandler != null
+                && installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3) {
             mainHandler.post(() -> {
                 // 后台读取结果可能已被下一代设置替代；不让旧尺寸覆盖新设置。
                 if (!HookSettingsCoordinator.sameFocusAppearance(settingsCoordinator.current(), next)) return;
-                if (installedHookMode == FocusRestoreSettings.HOOK_MODE_OS4) {
-                    if (os4Controller != null) os4Controller.onAppearanceSettingChanged();
-                } else {
-                    for (View prompt : promptBinding.promptViewsSnapshot()) {
-                        if (!prompt.isAttachedToWindow()) continue;
-                        promptBinding.applyOS3IconSize(prompt);
-                        promptBinding.applyOS3DividerAppearance(prompt);
-                        Object bean = fieldOrNull(prompt, "mData");
-                        // 隐藏的已挂载焦点可能只通过visibility恢复，也需同步位图；不改变显隐状态。
-                        if (bean == null) continue;
-                        try {
-                            beans.patchBean(bean, "appearance setting refresh");
-                            FocusReflection.callMethod(prompt, "setIconDrawable",
-                                    booleanFieldOr(prompt, "mIsLight", true));
-                            if (prompt.isShown()) promptLayout.applyTextWidth(prompt);
-                        } catch (Throwable failure) { error("OS3 appearance refresh", failure); }
-                    }
+                for (View prompt : promptBinding.promptViewsSnapshot()) {
+                    if (!prompt.isAttachedToWindow()) continue;
+                    promptBinding.applyOS3IconSize(prompt);
+                    promptBinding.applyOS3DividerAppearance(prompt);
+                    Object bean = fieldOrNull(prompt, "mData");
+                    // 隐藏的已挂载焦点可能只通过visibility恢复，也需同步位图；不改变显隐状态。
+                    if (bean == null) continue;
+                    try {
+                        beans.patchBean(bean, "appearance setting refresh");
+                        FocusReflection.callMethod(prompt, "setIconDrawable",
+                                booleanFieldOr(prompt, "mIsLight", true));
+                        if (prompt.isShown()) promptLayout.applyTextWidth(prompt);
+                    } catch (Throwable failure) { error("OS3 appearance refresh", failure); }
                 }
             });
         }
-        if (!next.independentFocusBanner) {
-            FocusBannerController controller = actions.currentBanner();
-            if (controller != null) controller.dismiss("setting-disabled");
+        if (change.hostChanged && mainHandler != null) {
+            if (!mainHandler.post(() -> {
+                FocusBannerController controller = actions.currentBanner();
+                if (controller == null) return;
+                HookSettings current = settingsCoordinator.current();
+                controller.dismissDisabled(current.independentFocusBanner, current.mediaFocusEnabled);
+            })) error("banner settings", new IllegalStateException("main handler rejected banner settings"));
         }
     }
 
@@ -1626,13 +1624,8 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         String key = stringValue(FocusReflection.notificationEntryKeyValue(entry));
         if (TextUtils.isEmpty(key)) return null;
 
-        Notification notification = null;
-        try {
-            Object value = FocusReflection.callMethod(expanded, "getNotification");
-            if (value instanceof Notification) notification = (Notification) value;
-        } catch (Throwable t) {
-            error("OS4 getNotification key=" + key, t);
-        }
+        // 图标、点击和正文取自同一次读取，避免重复反射拿到另一代通知。
+        Notification notification = data.notification;
         PendingIntent contentIntent = notification == null ? null : notification.contentIntent;
         boolean constructedDevice = notification != null && notification.extras != null
                 && notification.extras.getBoolean(DeviceNotificationFocusPoster.EXTRA_MODULE_MARKER, false);
@@ -1777,14 +1770,17 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
 
     private HyperOS4FocusController.DisplayItem bindOS4RuleCandidate(
             HyperOS4FocusController.DisplayItem item, Object entry, FocusData data) {
-        if (!rules.fullIslandRulesEnabled() || item == null || data == null || data.sbn == null || !shouldConvert(data)) return item;
-        item.rulePayloadDigest = IslandRuleTextCoordinator.islandPayloadDigest(data.islandParam);
+        // 两个调用点均已确认允许转换，不重复解析短信、计时器与白名单条件。
+        if (!rules.fullIslandRulesEnabled() || data.sbn == null) return item;
         IslandRuleSetLoader.Snapshot snapshot = rules.currentSnapshot();
-        if (snapshot != null && snapshot.loaded) {
-            item.ruleNotification = data.sbn;
-            item.requestedRuleGeneration = snapshot.generation;
+        // 空快照切换时会重算现有候选，无须在通知主线程做摘要和空任务。
+        if (!IslandRuleTextCoordinator.hasActiveRules(snapshot)) return item;
+        item.rulePayloadDigest = IslandRuleTextCoordinator.islandPayloadDigest(data.islandParam);
+        item.ruleNotification = data.sbn;
+        item.requestedRuleGeneration = snapshot.generation;
+        if (!mainHandler.post(() -> rules.scheduleIslandRuleText(entry, data, item))) {
+            error("OS4 rule scheduling", new IllegalStateException("main handler rejected rule request"));
         }
-        mainHandler.post(() -> rules.scheduleIslandRuleText(entry, data, true, item.rulePayloadDigest));
         return item;
     }
 

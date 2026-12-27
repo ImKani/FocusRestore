@@ -89,6 +89,12 @@ final class FocusExpiryCoordinator {
         return focusDisplayWindows.remaining(data.key, displayGeneration(data), limit);
     }
 
+    // OS4 候选已保存通知身份。到期查询只读首显账本，不重解析正文或查询媒体会话。
+    long remainingDisplayMillis(String key, long generation, String packageName) {
+        long limit = displayLimitMillis(settingsSource.get(), packageName);
+        return limit == Long.MAX_VALUE ? limit : focusDisplayWindows.remaining(key, generation, limit);
+    }
+
     /**
      * Whether this app's focus display ignores the configured maximum time. Exempting an app is
      * separate from the focus whitelist: the whitelist decides whether island content becomes a focus
@@ -116,7 +122,16 @@ final class FocusExpiryCoordinator {
 
     void markFocusDisplayed(FocusData data) {
         if (data == null || displayLimitMillis(settingsSource.get(), data.packageName) == Long.MAX_VALUE) return;
-        if (focusDisplayWindows.displayed(data.key, displayGeneration(data), data.packageName)) {
+        recordDisplayed(data.key, displayGeneration(data), data.packageName);
+    }
+
+    void markFocusDisplayed(String key, long generation, String packageName) {
+        if (displayLimitMillis(settingsSource.get(), packageName) == Long.MAX_VALUE) return;
+        recordDisplayed(key, generation, packageName);
+    }
+
+    private void recordDisplayed(String key, long generation, String packageName) {
+        if (focusDisplayWindows.displayed(key, generation, packageName)) {
             scheduleFocusExpiryCheck();
         }
     }
