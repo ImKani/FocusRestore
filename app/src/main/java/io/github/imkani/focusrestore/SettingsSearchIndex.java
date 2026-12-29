@@ -130,18 +130,19 @@ final class SettingsSearchIndex {
         List<Entry> matches = new ArrayList<>();
         for (Entry entry : ENTRIES) {
             if (entry.debugOnly && !includeDebug) continue;
-            boolean matchesAll = true;
-            for (String token : tokens) {
-                if (!entry.searchable.contains(token)) { matchesAll = false; break; }
-            }
-            if (matchesAll) matches.add(entry);
+            if (matchesAll(entry.searchable, tokens)) matches.add(entry);
         }
         // 稳定排序保留同分项的原页面顺序；精确标题优先于别名命中。
         if (!normalized.isEmpty()) matches.sort(Comparator.comparingInt(entry -> entry.rank(normalized)));
         return Collections.unmodifiableList(matches);
     }
 
-    private static String normalize(String text) {
+    static boolean matchesAll(String searchable, String[] tokens) {
+        for (String token : tokens) if (!searchable.contains(token)) return false;
+        return true;
+    }
+
+    static String normalize(String text) {
         return text == null ? "" : Normalizer.normalize(text, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Z}]+", " ").trim();
     }

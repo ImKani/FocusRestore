@@ -48,7 +48,6 @@ import android.widget.TextView;
 import java.text.Collator;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 
 /** App 内规则管理，打开列表时的修订贯穿确认和原子写入。 */
@@ -61,6 +60,7 @@ final class IslandRuleManagerUi {
         final String summary;
         final IslandRuleProjection.Row capture;
         final IslandNotificationType notificationType;
+        private final String searchable;
         final List<String> orderedPaths;
         Row(IslandRuleRepository.Entry entry, String appName, IslandRule rule, IslandRuleProjection.Row capture,
                 long blobModifiedAt) {
@@ -70,6 +70,8 @@ final class IslandRuleManagerUi {
             this.blobModifiedAt = blobModifiedAt;
             this.capture = capture;
             notificationType = rule.notificationType;
+            // 只在当前列表快照中匹配可见标签，不读取示例或把规则写入设置搜索目录。
+            searchable = SettingsSearchIndex.normalize(appName + " " + packageName + " " + typeLabel(this));
             Map<String, String> paths = new HashMap<>();
             for (ExtractSpec extract : rule.extract) paths.put(extract.id, extract.path);
             List<String> ordered = new ArrayList<>();
@@ -232,7 +234,7 @@ final class IslandRuleManagerUi {
     }
 
     enum DisplayOrder {
-        SAVED("最近保存"), APP("应用名"), STATE("启停状态");
+        SAVED("最近保存"), APP("应用名"), STATE("启停状态"), PRIORITY("优先级");
         final String label;
         DisplayOrder(String label) { this.label = label; }
     }
@@ -278,19 +280,21 @@ final class IslandRuleManagerUi {
 
     static List<Row> visibleRows(List<Row> source, String query, StatusFilter filter, DisplayOrder sort,
             boolean descending) {
-        String needle = query.trim().toLowerCase(Locale.ROOT);
+        String normalized = SettingsSearchIndex.normalize(query);
+        String[] tokens = normalized.isEmpty() ? new String[0] : normalized.split(" ");
         List<Row> rows = new ArrayList<>();
         for (Row row : source) {
             if ((filter == StatusFilter.ENABLED && !row.entry.enabled)
                     || (filter == StatusFilter.DISABLED && row.entry.enabled)) continue;
-            if (needle.isEmpty() || row.appName.toLowerCase(Locale.ROOT).contains(needle)
-                    || row.packageName.toLowerCase(Locale.ROOT).contains(needle)) rows.add(row);
+            if (SettingsSearchIndex.matchesAll(row.searchable, tokens)) rows.add(row);
         }
         Comparator<Row> compare;
         if (sort == DisplayOrder.SAVED) {
             compare = Comparator.comparingLong((Row row) -> row.blobModifiedAt);
         } else if (sort == DisplayOrder.STATE) {
             compare = Comparator.comparing((Row row) -> row.entry.enabled);
+        } else if (sort == DisplayOrder.PRIORITY) {
+            compare = Comparator.comparingInt(row -> row.entry.priority);
         } else {
             Collator collator = Collator.getInstance();
             compare = (left, right) -> collator.compare(left.appName, right.appName);
@@ -350,7 +354,7 @@ final class IslandRuleManagerUi {
             search.setSingleLine(true);
             search.setTextColor(activity.ui().COLOR_TEXT_PRIMARY);
             search.setHintTextColor(activity.ui().COLOR_TEXT_SECONDARY);
-            search.setHint("搜索应用名称或包名");
+            search.setHint("搜索应用名、包名或通知类型");
             search.setTextSize(14);
             search.setPaddingRelative(activity.ui().dp(14), 0, activity.ui().dp(14), 0);
             search.setMinHeight(activity.ui().dp(50));
@@ -539,7 +543,10 @@ final class IslandRuleManagerUi {
         }
 
         void sortMenu() {
-            showMenu(sortButton, DisplayOrder.values(), item -> item.label, sort.ordinal(), item -> sort = item);
+            showMenu(sortButton, DisplayOrder.values(), item -> item.label, sort.ordinal(), item -> {
+                if (item == DisplayOrder.PRIORITY && sort != item) descending = true;
+                sort = item;
+            });
         }
 
         <T> void showMenu(Button anchor, T[] values, java.util.function.Function<T, String> label,
@@ -621,6 +628,7 @@ final class IslandRuleManagerUi {
         final TextView title = ui.heading("", 16);
         final TextView pkg = ui.secondary("", 12);
         final TextView metadata = ui.secondary("", 12);
+        final TextView priority = ui.secondary("", 12);
         final ImageView pencil = ui.glyph(R.drawable.ic_rule_edit, 48, 20, activity.ui().COLOR_TEXT_SECONDARY);
         String boundId;
 
@@ -667,6 +675,7 @@ final class IslandRuleManagerUi {
             LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
             metaParams.topMargin = activity.ui().dp(2);
             labels.addView(metadata, metaParams);
+            labels.addView(priority, new LinearLayout.LayoutParams(-1, -2));
             editArea.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
             pencil.setFocusable(true);
@@ -700,7 +709,13 @@ final class IslandRuleManagerUi {
                         stateStart + state.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             metadata.setText(detail);
+            boolean showPriority = list.sort == DisplayOrder.PRIORITY;
+            String priorityText = showPriority
+                    ? "优先级 " + row.entry.priority + "  ·  声明序号 " + (row.entry.order + 1) : "";
+            priority.setText(priorityText);
+            priority.setVisibility(showPriority ? View.VISIBLE : View.GONE);
             String label = "规则 · " + row.appName + " · " + row.packageName + " · " + typeLabel(row);
+            if (showPriority) label += " · " + priorityText;
             String selectAction = chosen ? "取消选择" : "选择";
             choice.setContentDescription(selectAction + label);
             choice.setChecked(chosen);
