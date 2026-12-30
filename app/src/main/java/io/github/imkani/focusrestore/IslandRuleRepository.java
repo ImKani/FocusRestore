@@ -1086,6 +1086,44 @@ final class IslandRuleRepository {
         return publishEntryChanges(entries);
     }
 
+    synchronized long reorderGroup(long baseline, IslandRuleOrderDraft.Plan plan) throws IOException {
+        if (plan == null || plan.ids.size() < 2 || plan.ids.size() > MAX_ACTIVE
+                || plan.priorities.size() != plan.ids.size()
+                || !plan.priorities.keySet().equals(new HashSet<>(plan.ids))) throw new Failure(Code.VALIDATION);
+        Set<String> targets = checkedTargets(baseline, plan.priorities.keySet());
+        Entry first = replacedEntry(current, plan.ids.get(0));
+        IslandRule rule = new IslandRuleCodec().decode(readBlob(first)).rule;
+        if (rule == null) throw new Failure(Code.CORRUPT_REPOSITORY);
+        if (!first.enabled || rule.notificationType == null) throw new Failure(Code.VALIDATION);
+
+        // 筛选只影响入口。保存时按当前仓库重新核对整组，拒绝漏项、跨类型和停用项。
+        Map<String, Entry> group = new HashMap<>();
+        for (Entry entry : current.entries) {
+            if (entry.enabled && (entry == first || sameType(entry, rule))) group.put(entry.id, entry);
+        }
+        if (!group.keySet().equals(targets)) throw new Failure(Code.VALIDATION);
+
+        List<Entry> entries = new ArrayList<>(current.entries);
+        boolean changed = false;
+        int lastPriority = Integer.MAX_VALUE;
+        long lastOrder = -1;
+        for (String id : plan.ids) {
+            Entry item = group.get(id);
+            int priority = plan.priorities.get(id);
+            // 保留原声明序号，确保同分时实际执行顺序仍与预览一致。
+            if (priority > lastPriority || priority == lastPriority && item.order <= lastOrder) {
+                throw new Failure(Code.VALIDATION);
+            }
+            lastPriority = priority;
+            lastOrder = item.order;
+            if (priority == item.priority) continue;
+            entries.set((int) item.order, new Entry(id, increment(item.revision), item.enabled, priority,
+                    item.order, item.sha256, item.byteCount, item.blob, item.forced, item.skipped, item.sample));
+            changed = true;
+        }
+        return changed ? publishEntryChanges(entries) : baseline;
+    }
+
     private Set<String> checkedTargets(long baseline, Set<String> ids) throws IOException {
         requireBaseline(baseline);
         verifyCurrentManifest();

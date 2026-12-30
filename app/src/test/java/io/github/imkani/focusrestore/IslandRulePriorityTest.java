@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.List;
 
 import io.github.imkani.focusrestore.IslandRuleManagerUi.Row;
+import io.github.imkani.focusrestore.IslandRuleOrderDraft.Move;
 import io.github.imkani.focusrestore.IslandRulePriority.Action;
 import io.github.imkani.focusrestore.IslandRuleRepository.Entry;
 import io.github.imkani.focusrestore.IslandRuleRepository.Pending;
@@ -276,6 +277,224 @@ public class IslandRulePriorityTest {
         }
     }
 
+    @Test public void onlyVisibleTypesOpenCompleteActiveGroupsRegardlessOfListOrder() throws Exception {
+        Entry a = add(1);
+        Entry b = add(PKG, TYPE, CONTENT, 2, true);
+        add(PKG, TYPE, TITLE, 10, false);
+        add(PKG, null, TITLE, 5, true);
+        add("com.test.other", TYPE, TITLE, 8, true);
+        add(PKG, IslandNotificationType.create("1", "train", "travel", Collections.singletonList(TITLE)),
+                TITLE, 3, true);
+        IslandNotificationType other = IslandNotificationType.create("1", "train", "arrived", TYPE.paths);
+        Entry c = add(PKG, other, TITLE, 6, true);
+        add(PKG, other, CONTENT, 6, true);
+        List<Row> all = rows();
+        List<List<Row>> groups = IslandRuleMatchOrderUi.groups(all, Collections.singletonList(all.get(0)));
+        assertEquals(1, groups.size());
+        assertEquals(2, groups.get(0).size());
+        assertEquals(b.id, groups.get(0).get(0).entry.id);
+        assertEquals(a.id, groups.get(0).get(1).entry.id);
+        assertTrue(IslandRuleMatchOrderUi.groups(all, all.subList(2, 6)).isEmpty());
+        Collections.reverse(all);
+        groups = IslandRuleMatchOrderUi.groups(all, all);
+        assertEquals(2, groups.size());
+        assertEquals(c.id, groups.get(0).get(0).entry.id);
+        assertEquals(b.id, groups.get(1).get(0).entry.id);
+    }
+
+    @Test public void movingASingleRowUsesOnlyTheGapAndCanUndoOrReset() throws Exception {
+        Entry a = add(100);
+        Entry b = add(0);
+        Entry c = add(-5);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(Arrays.asList(b, c, a));
+        IslandRuleOrderDraft.Plan initial = draft.plan();
+        assertEquals(Arrays.asList(a.id, b.id, c.id), initial.ids);
+        assertFalse(draft.move(Collections.singleton(c.id), 2));
+        assertFalse(draft.move(Collections.singleton(c.id), 3));
+        assertFalse(draft.move(Collections.singleton(c.id), -1));
+        assertFalse(draft.move(Arrays.asList(c.id, c.id), 0));
+        assertFalse(draft.move(Collections.singleton("missing"), Move.TOP));
+        assertFalse(draft.dirty());
+        assertFalse(draft.canUndo());
+        assertTrue(draft.move(Collections.singleton(c.id), 1));
+        assertEquals(Arrays.asList(a.id, c.id, b.id), draft.plan().ids);
+        assertEquals(Integer.valueOf(50), draft.plan().priorities.get(c.id));
+        assertEquals(Integer.valueOf(100), draft.plan().priorities.get(a.id));
+        assertEquals(Integer.valueOf(0), draft.plan().priorities.get(b.id));
+        assertFalse(draft.plan().renumbered);
+        assertEquals(Integer.valueOf(-5), initial.priorities.get(c.id));
+        assertThrows(UnsupportedOperationException.class, () -> draft.plan().priorities.clear());
+        assertThrows(UnsupportedOperationException.class, () -> draft.plan().ids.clear());
+        assertTrue(draft.undo());
+        assertSame(initial, draft.plan());
+        assertFalse(draft.undo());
+        assertTrue(draft.normalize());
+        assertFalse(draft.normalize());
+        assertTrue(draft.restore());
+        assertFalse(draft.dirty());
+    }
+
+    @Test public void checkedRowsMoveAsAStableBlockInBothDirections() throws Exception {
+        Entry a = add(500);
+        Entry b = add(400);
+        Entry c = add(300);
+        Entry d = add(200);
+        Entry e = add(100);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(entries());
+        List<String> pair = Arrays.asList(d.id, b.id);
+        assertTrue(draft.move(pair, Move.TOP));
+        assertEquals(Arrays.asList(b.id, d.id, a.id, c.id, e.id), draft.plan().ids);
+        assertFalse(draft.move(pair, Move.UP));
+        assertTrue(draft.move(pair, Move.DOWN));
+        assertEquals(Arrays.asList(a.id, b.id, d.id, c.id, e.id), draft.plan().ids);
+        assertTrue(draft.move(pair, Move.BOTTOM));
+        assertEquals(Arrays.asList(a.id, c.id, e.id, b.id, d.id), draft.plan().ids);
+        assertFalse(draft.move(pair, Move.DOWN));
+        assertTrue(draft.move(pair, Move.UP));
+        assertEquals(Arrays.asList(a.id, c.id, b.id, d.id, e.id), draft.plan().ids);
+        assertFalse(draft.plan().renumbered);
+        assertFalse(draft.move(draft.plan().ids, 0));
+    }
+
+    @Test public void denseGapsAndOverflowRebalanceOnlyWhenNecessary() throws Exception {
+        Entry high = add(Integer.MAX_VALUE);
+        Entry low = add(Integer.MIN_VALUE);
+        Entry a = add(1);
+        Entry b = add(0);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(Arrays.asList(high, low, a));
+        assertTrue(draft.move(Collections.singleton(low.id), 1));
+        assertFalse(draft.plan().renumbered);
+        assertTrue(draft.move(Collections.singleton(low.id), Move.TOP));
+        assertTrue(draft.plan().renumbered);
+        assertEquals(Integer.valueOf(200), draft.plan().priorities.get(low.id));
+        assertEquals(Integer.valueOf(100), draft.plan().priorities.get(high.id));
+        assertEquals(Integer.valueOf(0), draft.plan().priorities.get(a.id));
+        draft.restore();
+        assertTrue(draft.move(Collections.singleton(high.id), Move.BOTTOM));
+        assertTrue(draft.plan().renumbered);
+        draft = new IslandRuleOrderDraft(Arrays.asList(a, b, low));
+        assertTrue(draft.move(Collections.singleton(low.id), 1));
+        assertTrue(draft.plan().renumbered);
+        assertEquals(Arrays.asList(a.id, low.id, b.id), draft.plan().ids);
+        draft = new IslandRuleOrderDraft(Arrays.asList(high, a, b, low));
+        assertTrue(draft.move(Arrays.asList(a.id, b.id), Move.BOTTOM));
+        assertTrue(draft.plan().renumbered);
+    }
+
+    @Test public void everyBlockAndGapAgreesWithRuntimePriorityAndDeclarationOrder() throws Exception {
+        for (int value : new int[]{Integer.MAX_VALUE, 1, 1, 0, Integer.MIN_VALUE}) add(value);
+        List<Entry> group = entries();
+        for (int mask = 1; mask < (1 << group.size()); mask++) {
+            List<String> moving = new ArrayList<>();
+            List<String> remaining = new ArrayList<>();
+            for (int i = 0; i < group.size(); i++) {
+                ((mask & (1 << i)) != 0 ? moving : remaining).add(group.get(i).id);
+            }
+            for (int gap = 0; gap <= remaining.size(); gap++) {
+                IslandRuleOrderDraft draft = new IslandRuleOrderDraft(group);
+                List<String> expected = new ArrayList<>(remaining);
+                expected.addAll(gap, moving);
+                assertEquals(!expected.equals(draft.plan().ids), draft.move(moving, gap));
+                assertEquals(expected, draft.plan().ids);
+                List<Entry> actual = new ArrayList<>(group);
+                actual.sort(java.util.Comparator.comparingInt((Entry e) -> draft.plan().priorities.get(e.id))
+                        .reversed().thenComparingLong(e -> e.order));
+                for (int i = 0; i < actual.size(); i++) assertEquals(expected.get(i), actual.get(i).id);
+            }
+        }
+    }
+
+    @Test public void groupSaveRejectsIncompleteMixedAndStaleDrafts() throws Exception {
+        Entry a = add(6);
+        Entry b = add(5);
+        Entry c = add(4);
+        Entry other = add("com.test.other", TYPE, TITLE, 2, true);
+        Entry disabled = add(PKG, TYPE, TITLE, 1, false);
+        Entry legacy = add(PKG, null, TITLE, 10, true);
+        Entry different = add(PKG, IslandNotificationType.create("1", "train", "travel",
+                Collections.singletonList(TITLE)), TITLE, 3, true);
+        long baseline = repository.revision();
+        for (List<Entry> group : Arrays.asList(Collections.singletonList(a), Arrays.asList(a, b),
+                Arrays.asList(a, b, c, other), Arrays.asList(a, b, c, legacy), Arrays.asList(a, b, c, disabled),
+                Arrays.asList(a, b, c, different))) {
+            IslandRuleOrderDraft draft = new IslandRuleOrderDraft(group);
+            draft.normalize();
+            IslandRuleRepository.Failure error = assertThrows(IslandRuleRepository.Failure.class,
+                    () -> repository.reorderGroup(baseline, draft.plan()));
+            assertEquals(IslandRuleRepository.Code.VALIDATION, error.code);
+        }
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(Arrays.asList(a, b, c));
+        assertEquals(baseline, repository.reorderGroup(baseline, draft.plan()));
+        draft.normalize();
+        repository.delete(baseline, other.id);
+        IslandRuleRepository.Failure stale = assertThrows(IslandRuleRepository.Failure.class,
+                () -> repository.reorderGroup(baseline, draft.plan()));
+        assertEquals(IslandRuleRepository.Code.BASELINE_CHANGED, stale.code);
+        assertEquals(6, entries().get(0).priority);
+    }
+
+    @Test public void failingManifestSwitchLeavesAllPreviousPrioritiesIntact() throws Exception {
+        add(4);
+        add(4);
+        add(4);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(entries());
+        draft.normalize();
+        IslandRuleRepository failing = new IslandRuleRepository(path, ignored -> {},
+                (staged, destination) -> { throw new IOException("manifest move failed"); });
+        assertThrows(IOException.class, () -> failing.reorderGroup(3, draft.plan()));
+        repository = new IslandRuleRepository(path, ignored -> {});
+        assertEquals(3, repository.revision());
+        for (Entry item : entries()) assertEquals(4, item.priority);
+    }
+
+    @Test public void groupSavePublishesOneRevisionAndKeepsBodiesSamplesAndDeclarationSlots() throws Exception {
+        IslandRuleSample sample = IslandRuleSample.capture(Collections.singletonList(
+                IslandCapturePreview.Field.create(IslandRulePaths.find(TITLE),
+                        IslandCapturePreview.Type.STRING, "示例", null)));
+        Entry a;
+        try (Pending pending = repository.prepare(new ByteArrayInputStream(rule(PKG, TYPE, TITLE)),
+                null, true, 0, ENV, sample)) {
+            repository.commit(pending, false, ENV);
+            a = pending.entry;
+        }
+        Entry other = add("com.test.other", TYPE, TITLE, 10, true);
+        Entry b = add(0);
+        Entry disabled = add(PKG, TYPE, CONTENT, -5, false);
+        Entry c = add(0);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(Arrays.asList(c, a, b));
+        assertTrue(draft.move(Collections.singleton(c.id), 1));
+        assertTrue(draft.plan().renumbered);
+        try (ReadView pinned = repository.openRead()) {
+            assertEquals(6, repository.reorderGroup(pinned.revision, draft.plan()));
+            assertEquals(0, pinned.entries.get(0).priority);
+        }
+        repository = new IslandRuleRepository(path, ignored -> {});
+        try (ReadView view = repository.openRead()) {
+            assertEquals(6, view.revision);
+            for (Entry old : Arrays.asList(a, b, c, other, disabled)) {
+                Entry item = view.entries.get((int) old.order);
+                assertEquals(old.id, item.id);
+                assertEquals(old.enabled, item.enabled);
+                assertEquals(old.blob, item.blob);
+                assertEquals(old.sha256, item.sha256);
+                assertEquals(old == a || old == c ? 2 : 1, item.revision);
+                assertEquals(old == a ? 200 : old == c ? 100 : old.priority, item.priority);
+            }
+            assertArrayEquals(sample.encode(true), view.readSample(view.entries.get(0)).encode(true));
+        }
+    }
+
+    @Test public void groupPreviewMatchesProjectedAndFullExecutionAfterPackRestore() throws Exception {
+        add(70);
+        add(70);
+        Entry content = add(PKG, TYPE, CONTENT, 70, true);
+        IslandRuleOrderDraft draft = new IslandRuleOrderDraft(entries());
+        assertTrue(draft.move(Collections.singleton(content.id), Move.TOP));
+        assertEquals(content.id, draft.plan().ids.get(0));
+        repository.reorderGroup(repository.revision(), draft.plan());
+        assertContentWinsAfterRestore();
+    }
+
     @Test public void previewFullBatchProjectionAndRestoredPackSelectSameBody() throws Exception {
         Entry a = add(70);
         Entry b = add(70);
@@ -285,6 +504,10 @@ public class IslandRulePriorityTest {
         assertSame(a, preview.get(1).entry);
         assertSame(b, preview.get(2).entry);
         save(null, rule(PKG, TYPE, CONTENT), move);
+        assertContentWinsAfterRestore();
+    }
+
+    private void assertContentWinsAfterRestore() throws Exception {
         IslandRuleRepository restored = new IslandRuleRepository(folder.newFolder().toPath(), ignored -> {});
         try (IslandRuleRepository.PendingReplacement replacement = restored.prepareReplaceAll(
                 new ByteArrayInputStream(repository.exportPack()), ENV)) {

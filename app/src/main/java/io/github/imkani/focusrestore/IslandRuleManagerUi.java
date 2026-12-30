@@ -219,6 +219,7 @@ final class IslandRuleManagerUi {
             }
             next.scrolling().addView(card, ui.spaced(0));
         }
+        if (list != null) next.action("匹配顺序", false, list::openMatchOrder);
         if (reviewGrant != null) {
             next.action("读取授权", false, () -> { dismissPage(); reviewGrant.run(); });
         }
@@ -536,6 +537,12 @@ final class IslandRuleManagerUi {
             open();
         }
 
+        void openMatchOrder() {
+            if (window != page) return;
+            returnState = new ListState(this);
+            chooseGroup(listing.baseline, IslandRuleMatchOrderUi.groups(listing.rows, visible));
+        }
+
         void openEditor(Row row) {
             if (window != page) return;
             returnState = new ListState(this);
@@ -752,6 +759,73 @@ final class IslandRuleManagerUi {
         peers.sort(Comparator.comparingInt((Row row) -> row.entry.priority).reversed()
                 .thenComparingLong(row -> row.entry.order));
         return peers;
+    }
+
+    private void chooseGroup(long baseline, List<List<Row>> groups) {
+        if (groups.size() == 1) {
+            editOrder(baseline, groups.get(0), this::open);
+            return;
+        }
+        IslandRuleEditorUi.Page next = ui.new Page("调整匹配顺序");
+        LinearLayout content = next.scrolling();
+        content.addView(ui.secondary(groups.isEmpty()
+                ? "当前结果没有可调整的分组。请检查筛选条件，同一应用、同一通知类型至少需要两条已启用规则。"
+                : "选择要调整的通知类型。每组包含该应用这类通知的全部启用规则。", 14), ui.spaced(12));
+        for (List<Row> group : groups) {
+            Row first = group.get(0);
+            content.addView(ui.button(first.appName + " · " + group.size() + " 条", false, () -> {
+                if (window == next) editOrder(baseline, group, () -> chooseGroup(baseline, groups));
+            }), ui.spaced(4));
+            content.addView(ui.secondary(IslandRuleMatchOrderUi.description(first), 13), ui.spaced(16));
+        }
+        next.onBack(this::open);
+        next.action("返回列表", true, this::open);
+        show(next, false);
+    }
+
+    private void editOrder(long baseline, List<Row> group, Runnable back) {
+        IslandRuleEditorUi.Page editor = ui.new Page("调整匹配顺序");
+        new IslandRuleMatchOrderUi(activity, ui, editor, group, back,
+                plan -> saveOrder(baseline, plan, editor));
+        show(editor, false);
+    }
+
+    private void saveOrder(long baseline, IslandRuleOrderDraft.Plan plan, IslandRuleEditorUi.Page editor) {
+        if (window != editor || editor.isBusy() || worker.isShutdown()) return;
+        long generation = ++page;
+        editor.notice(null);
+        editor.setBusy(true);
+        worker.execute(() -> {
+            try {
+                long saved = IslandRuleImportUi.repository(app).reorderGroup(baseline, plan);
+                if (saved == baseline) {
+                    main.post(() -> { if (current(generation) && window == editor) open(); });
+                    return;
+                }
+                main.post(() -> { if (current(generation) && window == editor) closeWindow(); });
+                committed(generation, saved, false);
+            } catch (IOException | RuntimeException failure) {
+                String message = report(generation, failure);
+                main.post(() -> {
+                    if (!current(generation) || window != editor) return;
+                    editor.setBusy(false);
+                    // 清单已变化或已发布但后续步骤失败时，不再允许从旧草稿重复保存。
+                    if (failure instanceof IslandRuleRepository.Failure) {
+                        IslandRuleRepository.Code code = ((IslandRuleRepository.Failure) failure).code;
+                        if (code == IslandRuleRepository.Code.BASELINE_CHANGED
+                                || code == IslandRuleRepository.Code.COMMITTED_CLEANUP_FAILED
+                                || code == IslandRuleRepository.Code.DURABILITY_UNCERTAIN) {
+                            editor.clear();
+                            editor.scrolling().addView(ui.secondary(message, 14));
+                            editor.onBack(this::open);
+                            editor.action("返回列表", true, this::open);
+                            return;
+                        }
+                    }
+                    editor.notice(message);
+                });
+            }
+        });
     }
 
     private void edit(Listing listing, Row row) {
