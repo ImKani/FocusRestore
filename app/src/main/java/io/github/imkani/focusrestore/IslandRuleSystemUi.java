@@ -47,6 +47,7 @@ final class IslandRuleSystemUi {
     private final IslandRulePublisher publisher = new IslandRulePublisher(SystemClock::elapsedRealtime);
     private final ExecutorService workers = Executors.newFixedThreadPool(2);
     private final ExecutorService reporting = Executors.newSingleThreadExecutor();
+    final IslandRuleSampleReporter samples;
     private final Semaphore slots = new Semaphore(2);
     private final Binder statusToken = new Binder();
     private final Runnable reconcile = this::refresh;
@@ -61,6 +62,7 @@ final class IslandRuleSystemUi {
     IslandRuleSystemUi(Context context, Handler main) {
         this.context = context;
         this.main = main;
+        samples = new IslandRuleSampleReporter(context, reporting, publisher);
         snapshotDispatch = new IslandRulePublisher.SnapshotDispatch(publisher,
                 new IslandRulePublisher.SnapshotDispatch.Timer() {
                     @Override public void schedule(Runnable callback, long delayMillis) {
@@ -218,15 +220,15 @@ final class IslandRuleSystemUi {
         IslandRuleImportValidator.Environment environment = verifyProjectionSource();
         observeProjection();
         attempt.phase = "RULE_PROJECTION_READ";
-        byte[] first = readProjection();
+        ProjectionRead first = readProjection();
         if (first == null) {
             attempt.phase = "RULE_PROJECTION_NO_PAYLOAD";
             throw new IOException(attempt.phase);
         }
         attempt.phase = "RULE_PROJECTION_DECODE";
-        List<IslandRuleProjection.Row> rows = IslandRuleProjection.decode(first);
-        String session = IslandRuleRepository.digest(first);
-        IslandRulePublisher.Head target = new IslandRulePublisher.Head(session, 1L);
+        List<IslandRuleProjection.Row> rows = IslandRuleProjection.decode(first.payload);
+        String session = IslandRuleRepository.digest(first.payload);
+        IslandRulePublisher.Head target = new IslandRulePublisher.Head(session, 1L, first.token);
         if (!publisher.target(attempt.task, target)) throw new IOException("RULE_PROJECTION_STALE");
         attempt.phase = "RULE_PROJECTION_REJECTED";
         List<IslandRuleSetLoader.Source> sources = new ArrayList<>();
@@ -248,19 +250,28 @@ final class IslandRuleSystemUi {
         }
         IslandRuleSetLoader.Snapshot candidate = publisher.load(attempt.task, 1L, sources);
         attempt.phase = "RULE_PROJECTION_FINAL_CHECK";
-        byte[] confirmedBytes = readProjection();
-        if (confirmedBytes == null || !Arrays.equals(first, confirmedBytes)
+        ProjectionRead second = readProjection();
+        if (second == null || !Arrays.equals(first.payload, second.payload)
                 || !environment.sameAs(verifyProjectionSource())) {
             throw new IOException("RULE_PROJECTION_CHANGED");
         }
         IslandRulePublisher.Head confirmed = new IslandRulePublisher.Head(
-                IslandRuleRepository.digest(confirmedBytes), 1L);
+                IslandRuleRepository.digest(second.payload), 1L, second.token);
         if (!publisher.finish(attempt.task, confirmed, candidate)) throw new IOException("RULE_PUBLISH_REJECTED");
         Log.d(TAG, "rule projection loaded rows=" + rows.size()
-                + " digest=" + IslandRuleRepository.digest(first));
+                + " digest=" + session);
     }
 
-    private byte[] readProjection() throws IOException, android.os.RemoteException {
+    private static final class ProjectionRead {
+        final byte[] payload;
+        final String token;
+        ProjectionRead(byte[] payload, String token) {
+            this.payload = payload;
+            this.token = token;
+        }
+    }
+
+    private ProjectionRead readProjection() throws IOException, android.os.RemoteException {
         try (ContentProviderClient provider = context.getContentResolver()
                 .acquireUnstableContentProviderClient(IslandRuleProjectionProvider.URI)) {
             if (provider == null) throw new IOException("RULE_PROJECTION_PROVIDER_UNAVAILABLE");
@@ -268,7 +279,7 @@ final class IslandRuleSystemUi {
             byte[] payload = value == null ? null : value.getByteArray(IslandRuleProjectionProvider.PAYLOAD);
             if (payload == null) return null;
             if (payload.length > 128 * 1024) throw new IOException("RULE_PROJECTION_TOO_LARGE");
-            return payload.clone();
+            return new ProjectionRead(payload.clone(), value.getString(IslandRuleProjectionProvider.SAMPLE_TOKEN));
         }
     }
 

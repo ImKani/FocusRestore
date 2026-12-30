@@ -26,6 +26,13 @@ import static org.junit.Assert.*;
 
 /** Runtime codec tests; Android document UI and lifecycle still require device verification. */
 public class SettingsBackupCodecTest {
+    @Test public void ruleSampleConsentStaysOnThisDevice() throws Exception {
+        byte[] encoded = SettingsBackupCodec.encode(FocusRestoreSettings.edit().ruleSampleMode(2).build());
+        assertFalse(utf8(encoded).contains("rule_sample_mode"));
+        assertEquals(0, SettingsBackupCodec.decode(encoded).ruleSampleMode);
+        rejectGroups("{\"island\":{\"rule_sample_mode\":2}}");
+    }
+
     @Test public void backupDoesNotTransferBackgroundCaptureConsent() throws Exception {
         FocusRestoreSettings enabled = FocusRestoreSettings.edit().islandCaptureEnabled(true).build();
         byte[] encoded = SettingsBackupCodec.encode(enabled);
@@ -716,7 +723,7 @@ public class SettingsBackupCodecTest {
             assertEquals(field.getName(), field.get(expected), field.get(actual));
             count++;
         }
-        assertEquals("current user snapshot field count", 62, count);
+        assertEquals("current user snapshot field count", 63, count);
     }
 
     private static FocusRestoreSettings legacyDefaults() {

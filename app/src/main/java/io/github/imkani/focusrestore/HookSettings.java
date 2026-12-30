@@ -69,6 +69,7 @@ final class HookSettings {
     final int touchWidthDp;
     final int touchWidthLandscapeDp;
     final int islandTextMode;
+    final int ruleSampleMode;
     final float focusMaxDisplaySeconds;
     final boolean showExpiredFocusIcon;
     final String generalSeparator;
@@ -93,7 +94,7 @@ final class HookSettings {
                          boolean notificationRowClickFallback, boolean independentFocusBanner,
                           boolean longPressNotificationRowClick, float longPressSeconds, boolean focusSwipeEnabled, boolean adaptiveFocusWidth,
                          boolean customTouchWidth, int touchWidthDp, int touchWidthLandscapeDp,
-                         int islandTextMode, float focusMaxDisplaySeconds, boolean showExpiredFocusIcon,
+                         int islandTextMode, int ruleSampleMode, float focusMaxDisplaySeconds, boolean showExpiredFocusIcon,
                          String generalSeparator,
                          String sideSeparator, Set<String> forcePackages,
                          Set<String> timeoutExemptPackages,
@@ -147,6 +148,7 @@ final class HookSettings {
         this.customTouchWidth = customTouchWidth;
         this.touchWidthDp = FocusRestoreSettings.normalizePortraitWidthDp(touchWidthDp);
         this.touchWidthLandscapeDp = FocusRestoreSettings.normalizeLandscapeWidthDp(touchWidthLandscapeDp);
+        this.ruleSampleMode = FocusRestoreSettings.normalizeRuleSampleMode(ruleSampleMode);
         this.islandTextMode = FocusRestoreSettings.normalizeIslandTextMode(islandTextMode);
         this.focusMaxDisplaySeconds =
                 FocusRestoreSettings.normalizeMaxDisplaySeconds(focusMaxDisplaySeconds);
@@ -213,7 +215,7 @@ final class HookSettings {
                 source.notificationRowClickFallback, source.independentFocusBanner,
                 source.longPressNotificationRowClick, source.longPressSeconds, source.focusSwipeEnabled, source.adaptiveFocusWidth,
                 source.customTouchWidth, source.touchWidthDp, source.touchWidthLandscapeDp,
-                source.islandTextMode, source.focusMaxDisplaySeconds, source.showExpiredFocusIcon,
+                source.islandTextMode, source.ruleSampleMode, source.focusMaxDisplaySeconds, source.showExpiredFocusIcon,
                 source.islandGeneralSeparator, source.islandSideSeparator,
                 source.islandForcePackages, source.focusTimeoutExemptPackages,
                 source.hideTimeNormal, source.hideTimeMedia, source.hideTimeDevice,
@@ -316,6 +318,7 @@ final class HookSettings {
                         FocusRestoreSettings.DEFAULT_TOUCH_WIDTH_LANDSCAPE_DP),
                 readInt(cursor, SettingsContract.ISLAND_TEXT_MODE,
                         FocusRestoreSettings.DEFAULT_ISLAND_TEXT_MODE),
+                readInt(cursor, SettingsContract.RULE_SAMPLE_MODE, FocusRestoreSettings.SAMPLE_OFF),
                 focusMaxDisplaySeconds,
                 readBoolean(cursor, SettingsContract.SHOW_EXPIRED_FOCUS_ICON,
                         FocusRestoreSettings.DEFAULT_SHOW_EXPIRED_FOCUS_ICON),

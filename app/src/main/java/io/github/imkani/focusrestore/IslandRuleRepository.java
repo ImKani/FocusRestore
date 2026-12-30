@@ -136,6 +136,7 @@ final class IslandRuleRepository {
         final IslandRuleImportValidator.Result validation;
         final Entry entry;
         private IslandRulePriority placement;
+        private boolean inheritSample;
         private final IslandRuleImportValidator.Environment environment;
         private boolean closed;
 
@@ -429,6 +430,10 @@ final class IslandRuleRepository {
             }
         }
 
+        IslandRuleSample readSampleById(String id) throws IOException {
+            return readSample(replacedEntry(manifest, id));
+        }
+
         IslandRuleSample readSample(Entry entry) throws IOException {
             synchronized (IslandRuleRepository.this) {
                 if (closed) throw new Failure(Code.CLOSED);
@@ -519,6 +524,7 @@ final class IslandRuleRepository {
             String blob = UUID.randomUUID().toString();
             Entry entry = proposal(replaced, enabled, priority, digest(bytes), bytes.length, blob, sampleRef);
             Pending candidate = new Pending(baseline.revision, result, entry, environment);
+            candidate.inheritSample = replaced != null && sampleBytes == null;
             try {
                 writeNew(blobPath(blob), bytes);
                 if (sampleBytes != null) writeNew(samplePath(sampleRef.blob), sampleBytes);
@@ -1010,6 +1016,7 @@ final class IslandRuleRepository {
         checkSlot(replaced, enabled);
         Entry entry = proposal(replaced, enabled, priority, replaced.sha256, replaced.byteCount, replaced.blob, replaced.sample);
         Pending candidate = new Pending(current.revision, result, entry, environment);
+        candidate.inheritSample = true;
         pending.add(candidate);
         return candidate;
     }
@@ -1084,6 +1091,47 @@ final class IslandRuleRepository {
             entries.add(entry.order == order ? entry : copyState(entry, entry.revision, entry.enabled, order));
         }
         return publishEntryChanges(entries);
+    }
+
+    /** 更新 App 私有示例。执行清单、严格读取批次和共享 UID 授权均不包含示例。 */
+    synchronized boolean fillSample(long revision, String id, String pkg, int mode, IslandRuleSample sample,
+            java.util.function.BooleanSupplier currentGrant) throws IOException {
+        if (id == null || sample == null || !sample.hasValues()
+                || FocusRestoreSettings.normalizeRuleSampleMode(mode) == FocusRestoreSettings.SAMPLE_OFF) return false;
+        requireBaseline(revision);
+        verifyCurrentManifest();
+        Entry entry = replacedEntry(current, id);
+        if (!entry.enabled) return false;
+        IslandRule rule = new IslandRuleCodec().decode(readBlob(entry)).rule;
+        if (rule == null || !rule.meta.packageName.equals(pkg)) return false;
+        for (IslandRuleSample.Field field : sample.fields) {
+            if (field.value == null || !IslandNotificationType.hasContent(field.value, null)
+                    || rule.notificationType != null && !rule.notificationType.paths.contains(field.path)) return false;
+        }
+        // 只有保留字段目录且所有值已清除的示例才可补一次，不覆盖已有数据。
+        if (mode == FocusRestoreSettings.SAMPLE_REDACTED
+                && (entry.sample == null || readSampleFile(entry.sample).hasValues())) return true;
+        byte[] bytes = sample.encode(true);
+        if (entry.sample != null && entry.sample.sha256.equals(digest(bytes))) return true;
+        if (!currentGrant.getAsBoolean()) return false;
+        checkSampleCapacity(bytes.length);
+        SampleRef next = SampleRef.create(bytes);
+        List<Entry> entries = new ArrayList<>(current.entries);
+        entries.set((int) entry.order, new Entry(entry.id, entry.revision, entry.enabled, entry.priority,
+                entry.order, entry.sha256, entry.byteCount, entry.blob, entry.forced, entry.skipped, next));
+        Manifest manifest = new Manifest(revision, entries);
+        byte[] encoded = encodeManifest(manifest);
+        try {
+            writeNew(samplePath(next.blob), bytes);
+            // 仅替换样本引用，保留规则修订，避免触发规则重读、再次匹配或授权失效。
+            publishManifest(manifest, encoded, null, () -> { }, () -> {
+                if (!currentGrant.getAsBoolean()) throw new Failure(Code.BASELINE_CHANGED);
+            });
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            if (current != manifest) cleanupStaging(failure);
+            throw failure;
+        }
     }
 
     synchronized long reorderGroup(long baseline, IslandRuleOrderDraft.Plan plan) throws IOException {
@@ -1175,9 +1223,11 @@ final class IslandRuleRepository {
         // 提交前复核原始字节，批准记录与条目一起进入同一个 manifest。
         readBlob(proposed);
         Entry replaced = proposed.order < current.entries.size() ? current.entries.get((int) proposed.order) : null;
-        if (proposed.sample != null && (replaced == null || proposed.sample != replaced.sample)) {
+        // 编辑期间有可能刚回填过示例。没有显式替换示例的编辑沿用最新版本。
+        SampleRef sample = candidate.inheritSample && replaced != null ? replaced.sample : proposed.sample;
+        if (sample != null && (replaced == null || sample != replaced.sample)) {
             checkSampleCapacity(0);
-            readSampleFile(proposed.sample);
+            readSampleFile(sample);
         }
         List<String> skipped = new ArrayList<>();
         if (force) {
@@ -1188,7 +1238,7 @@ final class IslandRuleRepository {
             }
         }
         Entry approved = new Entry(proposed.id, proposed.revision, proposed.enabled, proposed.priority,
-                proposed.order, proposed.sha256, proposed.byteCount, proposed.blob, !skipped.isEmpty(), skipped, proposed.sample);
+                proposed.order, proposed.sha256, proposed.byteCount, proposed.blob, !skipped.isEmpty(), skipped, sample);
         List<Entry> entries = new ArrayList<>(current.entries);
         if (approved.order == entries.size()) entries.add(approved);
         else entries.set((int) approved.order, approved);

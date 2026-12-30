@@ -33,80 +33,81 @@ final class SettingsContract {
     static final int ISLAND_FORCE_PACKAGES = 14;
     static final int ISLAND_RICH_TEXT = 15;
     static final int ISLAND_CAPTURE_ENABLED = 16;
+    static final int RULE_SAMPLE_MODE = 17;
 
     // 图标与分隔线。
-    static final int HIDE_NOTIFICATION_ICONS = 17;
-    static final int SHOW_FOCUS_DIVIDER = 18;
-    static final int FOCUS_ICON_SIZE_DP = 19;
-    static final int FOCUS_ICON_TEXT_GAP_DP = 20;
-    static final int FOCUS_DIVIDER_START_OFFSET_DP = 21;
-    static final int FOCUS_DIVIDER_END_OFFSET_DP = 22;
+    static final int HIDE_NOTIFICATION_ICONS = 18;
+    static final int SHOW_FOCUS_DIVIDER = 19;
+    static final int FOCUS_ICON_SIZE_DP = 20;
+    static final int FOCUS_ICON_TEXT_GAP_DP = 21;
+    static final int FOCUS_DIVIDER_START_OFFSET_DP = 22;
+    static final int FOCUS_DIVIDER_END_OFFSET_DP = 23;
     static final int FOCUS_DIVIDER_START_DP = FOCUS_DIVIDER_START_OFFSET_DP;
     static final int FOCUS_DIVIDER_END_DP = FOCUS_DIVIDER_END_OFFSET_DP;
-    static final int FOCUS_DIVIDER_WIDTH_DP = 23;
-    static final int FOCUS_DIVIDER_STYLE = 24;
+    static final int FOCUS_DIVIDER_WIDTH_DP = 24;
+    static final int FOCUS_DIVIDER_STYLE = 25;
 
-    static final int SHOW_ISLAND_ICON = 25;
-    static final int TINT_ISLAND_ICON = 26;
-    static final int USE_SMALL_ICON_FALLBACK = 27;
+    static final int SHOW_ISLAND_ICON = 26;
+    static final int TINT_ISLAND_ICON = 27;
+    static final int USE_SMALL_ICON_FALLBACK = 28;
 
-    static final int FOCUS_ICON_PRIORITY = 28;
-    static final int TINT_DEVICE_ICON = 29;
-    static final int AUTO_FALLBACK_SMALL_ICON = 30;
-    static final int SKIP_UNADAPTED_COLOR_SMALL_ICON = 31;
+    static final int FOCUS_ICON_PRIORITY = 29;
+    static final int TINT_DEVICE_ICON = 30;
+    static final int AUTO_FALLBACK_SMALL_ICON = 31;
+    static final int SKIP_UNADAPTED_COLOR_SMALL_ICON = 32;
 
-    static final int ADAPTIVE_SMALL_ICON_COVERAGE = 32;
-    static final int ADAPTIVE_SMALL_ICON_RADIUS = 33;
-    static final int ICON_DOMINANT_COLOR_PERCENT = 34;
+    static final int ADAPTIVE_SMALL_ICON_COVERAGE = 33;
+    static final int ADAPTIVE_SMALL_ICON_RADIUS = 34;
+    static final int ICON_DOMINANT_COLOR_PERCENT = 35;
 
 // 横幅与点击手势。
-    static final int INDEPENDENT_FOCUS_BANNER = 35;
-    static final int SPECIAL_BANNER_NORMAL_BACKGROUND = 36;
-    static final int ADVANCED_MATERIAL_ENABLED = 37;
-    static final int OS4_GLASS_HUN_BLEND_ENABLED = 38;
-    static final int ALLOW_FOCUS_CLICK = 39;
-    static final int NOTIFICATION_ROW_CLICK_FALLBACK = 40;
-    static final int LONG_PRESS_NOTIFICATION_ROW_CLICK = 41;
-    static final int LONG_PRESS_SECONDS = 42;
-    static final int FOCUS_SWIPE_ENABLED = 43;
-    static final int ADAPTIVE_FOCUS_WIDTH = 44;
-    static final int CUSTOM_TOUCH_WIDTH = 45;
-    static final int TOUCH_WIDTH_DP = 46;
-    static final int TOUCH_WIDTH_LANDSCAPE_DP = 47;
+    static final int INDEPENDENT_FOCUS_BANNER = 36;
+    static final int SPECIAL_BANNER_NORMAL_BACKGROUND = 37;
+    static final int ADVANCED_MATERIAL_ENABLED = 38;
+    static final int OS4_GLASS_HUN_BLEND_ENABLED = 39;
+    static final int ALLOW_FOCUS_CLICK = 40;
+    static final int NOTIFICATION_ROW_CLICK_FALLBACK = 41;
+    static final int LONG_PRESS_NOTIFICATION_ROW_CLICK = 42;
+    static final int LONG_PRESS_SECONDS = 43;
+    static final int FOCUS_SWIPE_ENABLED = 44;
+    static final int ADAPTIVE_FOCUS_WIDTH = 45;
+    static final int CUSTOM_TOUCH_WIDTH = 46;
+    static final int TOUCH_WIDTH_DP = 47;
+    static final int TOUCH_WIDTH_LANDSCAPE_DP = 48;
 
     // 最大显示时间与独立豁免名单。
-    static final int FOCUS_MAX_DISPLAY_SECONDS = 48;
-    static final int SHOW_EXPIRED_FOCUS_ICON = 49;
-    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 50;
+    static final int FOCUS_MAX_DISPLAY_SECONDS = 49;
+    static final int SHOW_EXPIRED_FOCUS_ICON = 50;
+    static final int FOCUS_TIMEOUT_EXEMPT_PACKAGES = 51;
 
     // 媒体焦点与流转。
-    static final int MEDIA_FOCUS_ENABLED = 51;
-    static final int MEDIA_FOCUS_NATIVE_BANNER = 52;
-    static final int MEDIA_FOCUS_CAST_PICKER = 53;
-    static final int MEDIA_FOCUS_CAST_DIRECT = 54;
+    static final int MEDIA_FOCUS_ENABLED = 52;
+    static final int MEDIA_FOCUS_NATIVE_BANNER = 53;
+    static final int MEDIA_FOCUS_CAST_PICKER = 54;
+    static final int MEDIA_FOCUS_CAST_DIRECT = 55;
 
     // 隐藏状态栏时间与媒体简短显示。
-    static final int HIDE_TIME_NORMAL = 55;
-    static final int HIDE_TIME_MEDIA = 56;
-    static final int HIDE_TIME_DEVICE = 57;
-    static final int MEDIA_BRIEF_DISPLAY = 58;
-    static final int MEDIA_BRIEF_FIELDS = 59;
-    static final int INTERCEPT_ELEMENT_ANIMATION = 60;
-    static final int CLASSIC_NOTIFICATION_GLASS = 61;
+    static final int HIDE_TIME_NORMAL = 56;
+    static final int HIDE_TIME_MEDIA = 57;
+    static final int HIDE_TIME_DEVICE = 58;
+    static final int MEDIA_BRIEF_DISPLAY = 59;
+    static final int MEDIA_BRIEF_FIELDS = 60;
+    static final int INTERCEPT_ELEMENT_ANIMATION = 61;
+    static final int CLASSIC_NOTIFICATION_GLASS = 62;
 
     // 历史字段仍响应旧 projection；废弃功能不恢复，旧分隔符只供缺列回退。
-    static final int LEGACY_ISLAND_SEPARATOR = 62;
-    static final int EXPAND_ISLAND_ON_CLICK = 63;
-    static final int NOTIFICATION_ICON_HIDE_MODE = 64;
-    static final int ISLAND_CUSTOM_RULES = 65;
-    static final int SHOW_DESKTOP_ICON = 66;
-    static final int USE_LEGACY_LOGO = 67;
+    static final int LEGACY_ISLAND_SEPARATOR = 63;
+    static final int EXPAND_ISLAND_ON_CLICK = 64;
+    static final int NOTIFICATION_ICON_HIDE_MODE = 65;
+    static final int ISLAND_CUSTOM_RULES = 66;
+    static final int SHOW_DESKTOP_ICON = 67;
+    static final int USE_LEGACY_LOGO = 68;
 
     static final String[] COLUMNS = {
             "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
             "limit_text_width", "text_width_dp", "width_landscape_dp", "marquee_delay_ms", "marquee_bounce", FocusRestoreSettings.KEY_MARQUEE_UPDATE_OPTIMIZATION,
             "island_compat", "island_text_mode", "island_general_separator", "island_side_separator",
-            "island_force_packages", "island_rich_text", FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED,
+            "island_force_packages", "island_rich_text", FocusRestoreSettings.KEY_ISLAND_CAPTURE_ENABLED, FocusRestoreSettings.KEY_RULE_SAMPLE_MODE,
             "hide_notification_icons", "show_focus_divider",
             "focus_icon_size_dp", "focus_icon_text_gap_dp", "focus_divider_start_offset_dp", "focus_divider_end_offset_dp", "focus_divider_width_dp", "focus_divider_style",
             "show_island_icon", "tint_island_icon",
@@ -164,6 +165,7 @@ final class SettingsContract {
         row[ISLAND_SIDE_SEPARATOR] = settings.islandSideSeparator;
         row[ISLAND_FORCE_PACKAGES] = joinPackages(settings.islandForcePackages);
         row[ISLAND_RICH_TEXT] = settings.islandRichText ? 1 : 0;
+        row[RULE_SAMPLE_MODE] = settings.ruleSampleMode;
         row[ISLAND_CAPTURE_ENABLED] = settings.islandCaptureEnabled ? 1 : 0;
 
         row[HIDE_NOTIFICATION_ICONS] = settings.hideNotificationIcons ? 1 : 0;

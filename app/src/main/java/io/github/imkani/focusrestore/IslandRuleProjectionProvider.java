@@ -27,6 +27,7 @@ public final class IslandRuleProjectionProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://" + AUTHORITY);
     static final String READ = "read_projection";
     static final String PAYLOAD = "projection";
+    static final String SAMPLE_TOKEN = "sample_token";
     private static final String TAG = "FocusRestoreRules";
     private static IslandRuleProjectionConsent consent;
     private final Semaphore reads = new Semaphore(1);
@@ -84,10 +85,11 @@ public final class IslandRuleProjectionProvider extends ContentProvider {
         if (!READ.equals(method) || arg != null || extras != null) throw new IllegalArgumentException("RULE_PROJECTION_METHOD");
         if (!reads.tryAcquire()) return Bundle.EMPTY;
         try {
-            byte[] projection = consent(context).read(IslandRuleImportUi.repository(context));
+            IslandRuleProjection.Snapshot projection = consent(context).approved(IslandRuleImportUi.repository(context));
             if (projection == null || !trusted(context, uid, attribution)) return Bundle.EMPTY;
             Bundle response = new Bundle();
-            response.putByteArray(PAYLOAD, projection);
+            response.putByteArray(PAYLOAD, projection.payload());
+            response.putString(SAMPLE_TOKEN, projection.sampleToken());
             return response;
         } catch (IOException | RuntimeException failure) {
             Log.w(TAG, "rule projection unavailable: " + failure.getClass().getSimpleName());

@@ -147,6 +147,9 @@ public class SettingsActivityStateTest {
         assertTrue("rich text switch must reflect the loaded value",
                 source.contains("islandRichTextSwitch.setChecked(pendingIslandRichText)"));
         assertTrue(source.contains("islandRichTextSwitch = ui.createSwitch(\"渲染彩色字体（<font color>）\")"));
+        assertTrue(written.contains("m3.ruleSampleMode"));
+        assertTrue(restored.contains("m3.ruleSampleMode"));
+        assertTrue(source.contains("ruleSampleModeField.setSelectedPosition(pendingRuleSampleMode)"));
         assertTrue(written.contains("m3.showDesktopIcon"));
         assertTrue(written.contains("m3.useLegacyLogo"));
         String activity = readSources("SettingsActivity");

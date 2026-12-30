@@ -64,12 +64,35 @@ final class IslandRuleProjectionConsent {
     }
 
     synchronized byte[] read(IslandRuleRepository repository) throws IOException {
+        IslandRuleProjection.Snapshot current = approved(repository);
+        return current == null ? null : current.payload();
+    }
+
+    private IslandRuleProjection.Snapshot lastApproved;
+
+    synchronized IslandRuleProjection.Snapshot approved(IslandRuleRepository repository) throws IOException {
         Grant grant = readGrant();
         if (grant == null) return null;
         synchronized (repository) {
             if (repository.revision() != grant.revision) return null;
             IslandRuleProjection.Snapshot current = snapshot(repository);
-            return matches(grant, current) ? current.payload() : null;
+            lastApproved = matches(grant, current) ? current : null;
+            return lastApproved;
+        }
+    }
+
+    synchronized boolean fillSample(IslandRuleRepository repository, String token, String winner,
+            String pkg, int mode, IslandRuleSample sample, java.util.function.BooleanSupplier currentGrant)
+            throws IOException {
+        synchronized (repository) {
+            Grant grant = readGrant();
+            if (grant == null || repository.revision() != grant.revision) return false;
+            // 与审批、撤销保持相同锁顺序。复用正式读取时的顺序，避免每次命中重新解码整库。
+            IslandRuleProjection.Snapshot active = lastApproved;
+            if (active == null || !matches(grant, active)) active = approved(repository);
+            if (active == null) return false;
+            String id = active.sampleTarget(token, winner);
+            return id != null && repository.fillSample(active.revision, id, pkg, mode, sample, currentGrant);
         }
     }
 
@@ -128,6 +151,7 @@ final class IslandRuleProjectionConsent {
     }
 
     synchronized void revoke() throws IOException {
+        lastApproved = null;
         generation = new Object();
         // 文件系统报错时先阻断本进程继续读取，只有成功落盘才报告撤销成功。
         uncertain = true;

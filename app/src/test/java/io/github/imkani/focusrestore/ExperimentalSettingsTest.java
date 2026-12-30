@@ -815,6 +815,32 @@ public class ExperimentalSettingsTest {
     }
 
     @Test
+    public void ruleSampleModeNeedsCurrentLocalGenerationAndFullConversion() {
+        Map<String, Object> values = legacyPreferences();
+        SharedPreferences preferences = memoryPreferences(values);
+        assertEquals(0, FocusRestoreSettings.fromPreferences(preferences).ruleSampleMode);
+        for (int mode : new int[]{-1, 0, 1, 2, 3, Integer.MAX_VALUE}) {
+            int expected = mode == 1 || mode == 2 ? mode : 0;
+            FocusRestoreSettings saved = FocusRestoreSettings.edit().ruleSampleMode(mode).build();
+            assertTrue(saved.save(preferences, 42));
+            FocusRestoreSettings restored = FocusRestoreSettings.fromPreferences(preferences);
+            assertEquals(expected, restored.ruleSampleMode);
+            assertEquals(expected, HookSettings.fromSettings(restored).ruleSampleMode);
+            assertEquals(expected, HookSettings.fromCursor(SettingsContractTest.namedCursor(
+                    SettingsContract.COLUMNS, SettingsContract.toRow(restored, ""))).ruleSampleMode);
+            assertEquals(0, HookSettings.fromCursor(positionedCursor(legacyProviderRow(restored, ""))).ruleSampleMode);
+            FocusRestoreSettings.PreferenceReader reader = new FocusRestoreSettings.PreferenceReader(preferences);
+            assertEquals(expected != 0, reader.permitsRuleSamples(mode, 42));
+            assertFalse(reader.permitsRuleSamples(mode, 41));
+        }
+        assertTrue(FocusRestoreSettings.edit().ruleSampleMode(2).islandCompat(false).build().save(preferences, 43));
+        assertFalse(new FocusRestoreSettings.PreferenceReader(preferences).permitsRuleSamples(2, 43));
+        assertTrue(FocusRestoreSettings.edit().ruleSampleMode(2).islandTextMode(
+                FocusRestoreSettings.ISLAND_TEXT_MODE_COMPACT).build().save(preferences, 44));
+        assertFalse(new FocusRestoreSettings.PreferenceReader(preferences).permitsRuleSamples(2, 44));
+    }
+
+    @Test
     public void islandTextModeAndFocusDisplayLimitSurviveSaveReloadAndProvider() {
         FocusRestoreSettings saved = FocusRestoreSettings.edit()
                 .hookMode(FocusRestoreSettings.HOOK_MODE_OS4)

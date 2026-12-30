@@ -16,7 +16,7 @@ import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
 
-/** App 只接收通过身份检查的捕获控制通道。 */
+/** 捕获通道和示例回填共用身份校验，回填还需核对独立授权和规则快照。 */
 public final class IslandCaptureProvider extends ContentProvider {
     static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".islandcapture";
     static final Uri URI = Uri.parse("content://" + AUTHORITY + "/bridge");
@@ -114,6 +114,10 @@ public final class IslandCaptureProvider extends ContentProvider {
         CaptureIdentity identity = captureIdentity(getContext(), callerUid, callingPackage);
         if (identity == CaptureIdentity.REJECTED) {
             throw new SecurityException("CAPTURE_BRIDGE_CALLER");
+        }
+        if (IslandRuleSampleReport.METHOD.equals(method) && arg == null) {
+            return IslandRuleSampleReport.receive(getContext(), extras, identity == CaptureIdentity.SHARED_PLATFORM,
+                    () -> captureIdentity(getContext(), callerUid, callingPackage) == identity);
         }
         if (!ATTACH.equals(method) || arg != null || extras == null || extras.size() != 1) {
             throw new IllegalArgumentException("CAPTURE_BRIDGE_METHOD");

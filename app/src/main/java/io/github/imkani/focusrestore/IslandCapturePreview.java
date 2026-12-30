@@ -132,6 +132,27 @@ final class IslandCapturePreview {
         Map<?, ?> selected = IslandRuleExtractor.selectContainer(root, null);
         IslandNotificationType type = IslandRuleContextAdapter.classify(root, null);
         List<Field> fields = new ArrayList<>();
+        boolean limited = collectFields(root, selected, type, fields);
+        return new IslandCapturePreview(record, generation, fields, fields.isEmpty()
+                ? (limited ? Uneditable.LIMIT : Uneditable.NO_FIELDS) : null, snippet, type);
+    }
+
+    // 只在胜出规则通过通知代次检查后由后台线程调用，沿用编辑页的登记范围和容量。
+    static IslandRuleSample matchedSample(String raw) throws java.io.IOException {
+        if (!InputLimits.isPayloadAllowed(raw)) return null;
+        Object parsed;
+        try { parsed = IslandExportJson.parse(raw); }
+        catch (IslandExportJson.Invalid invalid) { return null; }
+        if (!(parsed instanceof Map)) return null;
+        Map<?, ?> root = (Map<?, ?>) parsed;
+        List<Field> fields = new ArrayList<>();
+        collectFields(root, IslandRuleExtractor.selectContainer(root, null),
+                IslandRuleContextAdapter.classify(root, null), fields);
+        return fields.isEmpty() ? null : IslandRuleSample.capture(fields);
+    }
+
+    private static boolean collectFields(Map<?, ?> root, Map<?, ?> selected, IslandNotificationType type,
+            List<Field> fields) {
         int bytes = 0;
         boolean limited = false;
         for (IslandRulePaths.Entry path : IslandRulePaths.all()) {
@@ -146,8 +167,7 @@ final class IslandCapturePreview {
             fields.add(field);
             bytes += field.wireBytes;
         }
-        return new IslandCapturePreview(record, generation, fields, fields.isEmpty()
-                ? (limited ? Uneditable.LIMIT : Uneditable.NO_FIELDS) : null, snippet, type);
+        return limited;
     }
 
     private static Field projectField(IslandRulePaths.Entry path, Object value) {

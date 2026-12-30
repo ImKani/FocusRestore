@@ -118,6 +118,8 @@ final class SettingsAdvancedPage {
     private EditText sideSeparatorInput;
     private LinearLayout ruleSectionPanel;
     private TextView ruleSectionSummary;
+    private SettingsUi.ChoiceButton ruleSampleModeField;
+    private int pendingRuleSampleMode;
     private Switch islandCaptureSwitch;
     private Switch hideTimeNormalSwitch;
     private Switch hideTimeMediaSwitch;
@@ -204,6 +206,15 @@ final class SettingsAdvancedPage {
         rulePanel.addView(manager, ui.matchWrap(ui.dp(8)));
         rulePanel.addView(ruleStatus, ui.matchWrap(ui.dp(8)));
         rulePanel.addView(projection, ui.matchWrap(ui.dp(8)));
+        ruleSampleModeField = ui.choiceButton("匹配后回填示例", new String[]{"关", "仅补已脱敏的空示例", "每次匹配都更新"},
+                pendingRuleSampleMode, mode -> {
+                    pendingRuleSampleMode = FocusRestoreSettings.normalizeRuleSampleMode(mode);
+                    changed.run();
+                });
+        rulePanel.addView(ruleSampleModeField, ui.matchWrap(ui.dp(4)));
+        ui.addSettingSummary(rulePanel, "仅在规则成功生成焦点正文时，保存该通知全部可选字段的示例，包括未选中的字段。"
+                + "无需开启常驻捕获。示例可能包含私人信息，完整备份会保留，规则包默认脱敏。关闭后保留已有示例。"
+                + "使用共享 UID 授权时，共享该系统身份的组件也可能提交示例。");
         ui.addSettingSubheading(rulePanel, "最近记录");
         islandCaptureSwitch = ui.createSwitch("常驻捕获");
         rulePanel.addView(islandCaptureSwitch, ui.matchWrap(ui.dp(4)));
@@ -236,6 +247,7 @@ final class SettingsAdvancedPage {
         islandCaptureUi.bind(startCapture, endCapture, captureStatus, recentCapture);
         ruleSectionPanel = rulePanel;
         navigation.searchTarget("rules", manager);
+        navigation.searchTarget("ruleSample", ruleSampleModeField);
         navigation.searchTarget("ruleCapture", islandCaptureSwitch);
         navigation.searchTarget("ruleImport", importPack);
         navigation.searchTarget("ruleExport", exportPack);
@@ -412,6 +424,7 @@ final class SettingsAdvancedPage {
         outState.putBoolean("m3.bounce", pendingMarqueeBounce);
         outState.putBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         outState.putBoolean("m3.islandRichText", pendingIslandRichText);
+        outState.putInt("m3.ruleSampleMode", pendingRuleSampleMode);
         outState.putBoolean("m3.islandCaptureEnabled", pendingIslandCaptureEnabled);
         outState.putInt("m3.islandTextMode", pendingIslandTextMode);
         outState.putBoolean("m3.property", pendingDisableIslandProperty);
@@ -438,6 +451,8 @@ final class SettingsAdvancedPage {
         pendingMarqueeBounce = state.getBoolean("m3.bounce", pendingMarqueeBounce);
         pendingMarqueeUpdateOptimization = state.getBoolean("m3.marqueeUpdateOptimization", pendingMarqueeUpdateOptimization);
         pendingIslandRichText = state.getBoolean("m3.islandRichText", pendingIslandRichText);
+        pendingRuleSampleMode = FocusRestoreSettings.normalizeRuleSampleMode(
+                state.getInt("m3.ruleSampleMode", pendingRuleSampleMode));
         pendingIslandCaptureEnabled = state.getBoolean("m3.islandCaptureEnabled", pendingIslandCaptureEnabled);
         pendingIslandTextMode = state.getInt("m3.islandTextMode", pendingIslandTextMode);
         pendingDisableIslandProperty = state.getBoolean("m3.property", pendingDisableIslandProperty);
@@ -462,6 +477,7 @@ final class SettingsAdvancedPage {
         pendingMarqueeBounce = settings.marqueeBounce;
         pendingMarqueeUpdateOptimization = settings.marqueeUpdateOptimization;
         pendingIslandRichText = settings.islandRichText;
+        pendingRuleSampleMode = settings.ruleSampleMode;
         pendingIslandCaptureEnabled = settings.islandCaptureEnabled;
         pendingIslandTextMode = settings.islandTextMode;
         pendingDisableIslandProperty = settings.disableIslandProperty;
@@ -486,6 +502,7 @@ final class SettingsAdvancedPage {
         editor.marqueeBounce(pendingMarqueeBounce);
         editor.marqueeUpdateOptimization(pendingMarqueeUpdateOptimization);
         editor.islandRichText(pendingIslandRichText);
+        editor.ruleSampleMode(pendingRuleSampleMode);
         editor.islandCaptureEnabled(pendingIslandCaptureEnabled);
         editor.disableIslandProperty(pendingDisableIslandProperty);
         editor.disableIslandFeatureCache(pendingDisableIslandFeatureCache);
@@ -521,6 +538,7 @@ final class SettingsAdvancedPage {
         sideSeparatorInput = null;
         ruleSectionPanel = null;
         ruleSectionSummary = null;
+        ruleSampleModeField = null;
         islandCaptureSwitch = null;
         hideTimeNormalSwitch = null;
         hideTimeMediaSwitch = null;
@@ -619,6 +637,7 @@ final class SettingsAdvancedPage {
         gestures.syncControls();
         hideNotificationIconsSwitch.setChecked(pendingHideNotificationIcons);
         islandRichTextSwitch.setChecked(pendingIslandRichText);
+        ruleSampleModeField.setSelectedPosition(pendingRuleSampleMode);
         islandCaptureSwitch.setChecked(pendingIslandCaptureEnabled);
         islandCaptureUi.setBackgroundEnabled(pendingIslandCaptureEnabled);
         syncIslandTextModeField();

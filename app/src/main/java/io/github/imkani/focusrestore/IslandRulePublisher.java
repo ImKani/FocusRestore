@@ -23,13 +23,21 @@ final class IslandRulePublisher {
         final String session;
         final long revision;
 
+        final String sampleToken;
+
         Head(String session, long revision) {
+            this(session, revision, null);
+        }
+
+        Head(String session, long revision, String sampleToken) {
+            this.sampleToken = sampleToken;
             this.session = Objects.requireNonNull(session);
             this.revision = revision;
         }
 
         boolean sameAs(Head other) {
-            return other != null && session.equals(other.session) && revision == other.revision;
+            return other != null && session.equals(other.session) && revision == other.revision
+                    && Objects.equals(sampleToken, other.sampleToken);
         }
     }
 
@@ -88,6 +96,10 @@ final class IslandRulePublisher {
     synchronized IslandRuleSetLoader.Snapshot current() {
         expire();
         return cache.current();
+    }
+
+    synchronized Head appliedFor(IslandRuleSetLoader.Snapshot expected) {
+        return current() == expected ? applied : null;
     }
 
     synchronized Head applied() {

@@ -171,7 +171,7 @@ final class IslandCaptureSystemUi {
         boolean enabled = false;
         boolean known = false;
         try {
-            int uid = verifyApp();
+            int uid = verifyApp(context);
             ProviderInfo settings = context.getPackageManager().resolveContentProvider(SettingsProvider.AUTHORITY, 0);
             if (settings == null || !APP.equals(settings.packageName)
                     || !SettingsProvider.class.getName().equals(settings.name)
@@ -184,7 +184,7 @@ final class IslandCaptureSystemUi {
                 int conversion = cursor.getColumnIndexOrThrow(FocusRestoreSettings.KEY_ISLAND_COMPAT);
                 enabled = cursor.getInt(capture) == 1 && cursor.getInt(conversion) == 1;
             }
-            known = !enabled || verifyApp() == uid;
+            known = !enabled || verifyApp(context) == uid;
         } catch (PackageManager.NameNotFoundException | IOException | RuntimeException | LinkageError unavailable) {
             // 首次解锁、旧 Provider 或来源失效期间保持关闭。
         }
@@ -309,7 +309,7 @@ final class IslandCaptureSystemUi {
         String stage = "app identity";
         try {
             if (!IslandRuleProvider.sameForegroundUser(context) || users.isProfile()) return;
-            int uid = verifyApp();
+            int uid = verifyApp(context);
             Bridge previous = bridge;
             if (previous != null && previous.uid == uid && previous.live()) return;
             Bridge candidate = new Bridge(uid);
@@ -319,7 +319,7 @@ final class IslandCaptureSystemUi {
             Bundle reply = context.getContentResolver().call(IslandCaptureProvider.URI, IslandCaptureProvider.ATTACH, null, request);
             stage = "app owner";
             IBinder owner = reply == null ? null : reply.getBinder("owner");
-            if (owner == null || !owner.isBinderAlive() || verifyApp() != uid) {
+            if (owner == null || !owner.isBinderAlive() || verifyApp(context) != uid) {
                 recordAttachFailure(stage);
                 return;
             }
@@ -353,7 +353,7 @@ final class IslandCaptureSystemUi {
         runtime.disconnectPreview(expected);
     }
 
-    private int verifyApp() throws PackageManager.NameNotFoundException, IOException {
+    static int verifyApp(Context context) throws PackageManager.NameNotFoundException, IOException {
         PackageManager pm = context.getPackageManager();
         ProviderInfo provider = pm.resolveContentProvider(IslandCaptureProvider.AUTHORITY, 0);
         PackageInfo app = pm.getPackageInfo(APP, PackageManager.GET_SIGNING_CERTIFICATES);

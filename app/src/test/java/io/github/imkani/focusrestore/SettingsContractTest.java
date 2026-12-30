@@ -45,7 +45,7 @@ public class SettingsContractTest {
                 "hook_mode", "compat_retry", "disable_island_property", "disable_island_feature_cache",
                 "limit_text_width", "text_width_dp", "width_landscape_dp", "marquee_delay_ms", "marquee_bounce", "marquee_update_optimization",
                 "island_compat", "island_text_mode", "island_general_separator", "island_side_separator",
-                "island_force_packages", "island_rich_text", "island_capture_enabled",
+                "island_force_packages", "island_rich_text", "island_capture_enabled", "rule_sample_mode",
                 "hide_notification_icons", "show_focus_divider",
                 "focus_icon_size_dp", "focus_icon_text_gap_dp", "focus_divider_start_offset_dp", "focus_divider_end_offset_dp", "focus_divider_width_dp", "focus_divider_style",
                 "show_island_icon", "tint_island_icon",
@@ -71,7 +71,7 @@ public class SettingsContractTest {
                 SettingsContract.ISLAND_COMPAT, SettingsContract.ISLAND_TEXT_MODE,
                 SettingsContract.ISLAND_GENERAL_SEPARATOR, SettingsContract.ISLAND_SIDE_SEPARATOR,
                 SettingsContract.ISLAND_FORCE_PACKAGES, SettingsContract.ISLAND_RICH_TEXT,
-                SettingsContract.ISLAND_CAPTURE_ENABLED,
+                SettingsContract.ISLAND_CAPTURE_ENABLED, SettingsContract.RULE_SAMPLE_MODE,
                 SettingsContract.HIDE_NOTIFICATION_ICONS, SettingsContract.SHOW_FOCUS_DIVIDER,
                 SettingsContract.FOCUS_ICON_SIZE_DP, SettingsContract.FOCUS_ICON_TEXT_GAP_DP, SettingsContract.FOCUS_DIVIDER_START_DP, SettingsContract.FOCUS_DIVIDER_END_DP, SettingsContract.FOCUS_DIVIDER_WIDTH_DP, SettingsContract.FOCUS_DIVIDER_STYLE,
                 SettingsContract.SHOW_ISLAND_ICON,
@@ -99,7 +99,7 @@ public class SettingsContractTest {
                 SettingsContract.NOTIFICATION_ICON_HIDE_MODE, SettingsContract.ISLAND_CUSTOM_RULES,
                 SettingsContract.SHOW_DESKTOP_ICON, SettingsContract.USE_LEGACY_LOGO
         };
-        assertEquals(68, SettingsContract.COLUMNS.length);
+        assertEquals(69, SettingsContract.COLUMNS.length);
         assertEquals(SettingsContract.FOCUS_DIVIDER_START_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_START_DP);
         assertEquals(SettingsContract.FOCUS_DIVIDER_END_OFFSET_DP, SettingsContract.FOCUS_DIVIDER_END_DP);
         assertEquals(SettingsContract.COLUMNS.length, fields.length);

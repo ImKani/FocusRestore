@@ -93,6 +93,7 @@ final class IslandRuleTextCoordinator {
     private void onIslandRuleSnapshot(IslandRuleSetLoader.Snapshot snapshot) {
         if (snapshot == activeRuleSnapshot) return;
         activeRuleSnapshot = snapshot;
+        islandRuleSnapshots.samples.reset();
         clearIslandRuleOverrides();
         onSnapshotChanged.run();
         debug("rule snapshot state=" + (snapshot != null && snapshot.loaded ? "loaded" : "unavailable")
@@ -303,11 +304,14 @@ final class IslandRuleTextCoordinator {
             }
         }
         cancelIslandRuleRequest(prior);
+        final String raw = data.islandParam;
+        final long saved = settings.generation();
+        final int sampleMode = settings.current().ruleSampleMode;
         IslandRuleTextEngine.Submission submitted = islandRuleTextEngine.submit(
                 new IslandRuleTextEngine.Request(data.key, notificationToken, notificationGeneration,
-                        snapshot, snapshot, snapshot.generation, data.packageName, data.islandParam,
+                        snapshot, snapshot, snapshot.generation, data.packageName, raw,
                         () -> isIslandRuleRequestCurrent(state), command -> handler.get().post(command),
-                        result -> finishIslandRuleText(state, owner, result)));
+                        result -> finishIslandRuleText(state, owner, result, raw, saved, sampleMode)));
         if (submitted != IslandRuleTextEngine.Submission.ACCEPTED
                 && submitted != IslandRuleTextEngine.Submission.DEDUPLICATED) {
             // 入队被拒时没有完成回调。只撤回自己的占位，允许下一次真实绑定重新提交。
@@ -352,7 +356,8 @@ final class IslandRuleTextCoordinator {
         return true;
     }
 
-    private void finishIslandRuleText(RuleRequestState state, Object owner, IslandRuleTextEngine.Result result) {
+    private void finishIslandRuleText(RuleRequestState state, Object owner, IslandRuleTextEngine.Result result,
+            String raw, long saved, int sampleMode) {
         if (result == null) return;
         if (result.reason == IslandRuleTextEngine.Reason.DEADLINE
                 || result.reason == IslandRuleTextEngine.Reason.ENGINE_FAILURE) {
@@ -368,6 +373,7 @@ final class IslandRuleTextCoordinator {
             String currentDigest = state.payloadDigest;
             boolean applied = os4.get() != null && os4.get().applyRuleText(state.key, owner,
                     expectedSequence, currentDigest, state.snapshotGeneration, result.customText);
+            if (applied) reportSample(state, result, raw, saved, sampleMode);
             debugRuleResult(state, result, applied ? "MATCHED" : "OS4_APPLY_REJECTED");
             return;
         }
@@ -395,7 +401,17 @@ final class IslandRuleTextCoordinator {
             }
         }
         refreshOs3Text.run();
+        reportSample(state, result, raw, saved, sampleMode);
         debugRuleResult(state, result, "MATCHED");
+    }
+
+    private void reportSample(RuleRequestState state, IslandRuleTextEngine.Result result,
+            String raw, long saved, int mode) {
+        // OS4 拒绝应用、OS3 通知代次变化、内置回退和仅匹配到条件的候选都不会进入此处。
+        if (mode == FocusRestoreSettings.SAMPLE_OFF || settings.generation() != saved) return;
+        islandRuleSnapshots.samples.offer(state.snapshot, state.sbn, state.packageName, result.winningRuleId,
+                raw, state.payloadDigest, mode, saved,
+                () -> settings.generation() == saved && settings.current().ruleSampleMode == mode);
     }
 
     private void debugRuleResult(RuleRequestState state, IslandRuleTextEngine.Result result, String outcome) {

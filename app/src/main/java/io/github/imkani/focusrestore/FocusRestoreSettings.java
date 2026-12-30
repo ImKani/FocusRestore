@@ -52,6 +52,10 @@ public final class FocusRestoreSettings {
     public static final String KEY_MARQUEE_BOUNCE = "marquee_bounce";
     public static final String KEY_MARQUEE_UPDATE_OPTIMIZATION = "marquee_update_optimization";
     public static final String KEY_ISLAND_COMPAT = "island_compat";
+    public static final String KEY_RULE_SAMPLE_MODE = "rule_sample_mode";
+    public static final int SAMPLE_OFF = 0;
+    public static final int SAMPLE_REDACTED = 1;
+    public static final int SAMPLE_ALWAYS = 2;
     public static final String KEY_ISLAND_CAPTURE_ENABLED = "island_capture_enabled";
     /** 解析超级岛文本里的 font color 标记并以对应颜色显示。 */
     public static final String KEY_ISLAND_RICH_TEXT = "island_rich_text";
@@ -213,6 +217,7 @@ public final class FocusRestoreSettings {
     public final boolean marqueeBounce;
     public final boolean marqueeUpdateOptimization;
     public final boolean islandCompat;
+    public final int ruleSampleMode;
     public final boolean islandCaptureEnabled;
     public final boolean islandRichText;
     public final boolean disableIslandProperty;
@@ -279,6 +284,7 @@ public final class FocusRestoreSettings {
         this.marqueeBounce = editor.marqueeBounce;
         this.marqueeUpdateOptimization = editor.marqueeUpdateOptimization;
         this.islandCompat = editor.islandCompat;
+        this.ruleSampleMode = normalizeRuleSampleMode(editor.ruleSampleMode);
         this.islandCaptureEnabled = editor.islandCaptureEnabled;
         this.islandRichText = editor.islandRichText;
         this.disableIslandProperty = editor.disableIslandProperty;
@@ -356,6 +362,7 @@ public final class FocusRestoreSettings {
         private boolean marqueeBounce = DEFAULT_MARQUEE_BOUNCE;
         private boolean marqueeUpdateOptimization = DEFAULT_MARQUEE_UPDATE_OPTIMIZATION;
         private boolean islandCompat = DEFAULT_ISLAND_COMPAT;
+        private int ruleSampleMode = SAMPLE_OFF;
         private boolean islandCaptureEnabled = DEFAULT_ISLAND_CAPTURE_ENABLED;
         private boolean islandRichText = DEFAULT_ISLAND_RICH_TEXT;
         private boolean disableIslandProperty = DEFAULT_DISABLE_ISLAND_PROPERTY;
@@ -424,6 +431,7 @@ public final class FocusRestoreSettings {
             this.marqueeBounce = source.marqueeBounce;
             this.marqueeUpdateOptimization = source.marqueeUpdateOptimization;
             this.islandCompat = source.islandCompat;
+            this.ruleSampleMode = source.ruleSampleMode;
             this.islandCaptureEnabled = source.islandCaptureEnabled;
             this.islandRichText = source.islandRichText;
             this.disableIslandProperty = source.disableIslandProperty;
@@ -495,6 +503,7 @@ public final class FocusRestoreSettings {
         public Editor marqueeBounce(boolean value) { this.marqueeBounce = value; return this; }
         public Editor marqueeUpdateOptimization(boolean value) { this.marqueeUpdateOptimization = value; return this; }
         public Editor islandCompat(boolean value) { this.islandCompat = value; return this; }
+        public Editor ruleSampleMode(int value) { this.ruleSampleMode = value; return this; }
         public Editor islandCaptureEnabled(boolean value) { this.islandCaptureEnabled = value; return this; }
         public Editor islandRichText(boolean value) { this.islandRichText = value; return this; }
         public Editor disableIslandProperty(boolean value) {
@@ -619,6 +628,15 @@ public final class FocusRestoreSettings {
 
         long generation() {
             return Math.max(0L, getLong(KEY_SETTINGS_GENERATION, 0L));
+        }
+
+        boolean permitsRuleSamples(int mode, long saved) {
+            if (saved <= 0 || generation() != saved || !ready()
+                    || normalizeRuleSampleMode(mode) == SAMPLE_OFF) return false;
+            // 回填只校验授权所需字段，不在每次命中时构造两份完整配置和应用名单。
+            return getInt(KEY_RULE_SAMPLE_MODE, SAMPLE_OFF) == mode
+                    && FocusPriorityPolicy.allowsRuleBody(getBoolean(KEY_ISLAND_COMPAT, DEFAULT_ISLAND_COMPAT),
+                            getInt(KEY_ISLAND_TEXT_MODE, DEFAULT_ISLAND_TEXT_MODE));
         }
 
         int hookMode() {
@@ -830,6 +848,7 @@ public final class FocusRestoreSettings {
                 .marqueeBounce(values.getBoolean(KEY_MARQUEE_BOUNCE, DEFAULT_MARQUEE_BOUNCE))
                 .marqueeUpdateOptimization(values.getBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, DEFAULT_MARQUEE_UPDATE_OPTIMIZATION))
                 .islandCompat(values.getBoolean(KEY_ISLAND_COMPAT, DEFAULT_ISLAND_COMPAT))
+                .ruleSampleMode(values.getInt(KEY_RULE_SAMPLE_MODE, SAMPLE_OFF))
                 .islandCaptureEnabled(values.getBoolean(KEY_ISLAND_CAPTURE_ENABLED, DEFAULT_ISLAND_CAPTURE_ENABLED))
                 .islandRichText(values.getBoolean(KEY_ISLAND_RICH_TEXT, DEFAULT_ISLAND_RICH_TEXT))
                 .disableIslandProperty(values.getBoolean(KEY_DISABLE_ISLAND_PROPERTY,
@@ -987,6 +1006,7 @@ public final class FocusRestoreSettings {
                 .putBoolean(KEY_MARQUEE_BOUNCE, marqueeBounce)
                 .putBoolean(KEY_MARQUEE_UPDATE_OPTIMIZATION, marqueeUpdateOptimization)
                 .putBoolean(KEY_ISLAND_COMPAT, islandCompat)
+                .putInt(KEY_RULE_SAMPLE_MODE, ruleSampleMode)
                 .putBoolean(KEY_ISLAND_CAPTURE_ENABLED, islandCaptureEnabled)
                 .putBoolean(KEY_ISLAND_RICH_TEXT, islandRichText)
                 .putBoolean(KEY_DISABLE_ISLAND_PROPERTY, disableIslandProperty)
@@ -1101,6 +1121,11 @@ public final class FocusRestoreSettings {
     static float readLongPressSeconds(SharedPreferences preferences) {
         // 原始类型读取继续兼容旧整数和手动字符串，不回写迁移。
         return new PreferenceReader(preferences).readLongPressSeconds();
+    }
+
+    static int normalizeRuleSampleMode(int value) {
+        // 缺字段或未知枚举不能隐式开启本机通知文字保存。
+        return value == SAMPLE_REDACTED || value == SAMPLE_ALWAYS ? value : SAMPLE_OFF;
     }
 
     static int normalizeIslandTextMode(int value) {

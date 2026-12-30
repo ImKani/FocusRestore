@@ -842,7 +842,7 @@ final class IslandRuleManagerUi {
                 byte[] original = view.readById(row.entry.id);
                 IslandRule rule = new IslandRuleCodec().decode(original).rule;
                 if (rule == null) throw new IOException("RULE_EDITOR_FORMAT");
-                IslandRuleSample sample = view.readSample(row.entry);
+                IslandRuleSample sample = view.readSampleById(row.entry.id);
                 main.post(() -> {
                     if (!current(generation)) return;
                     if (row.capture == null) editComplex(listing, row, sample, original);

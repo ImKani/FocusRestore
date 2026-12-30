@@ -64,6 +64,21 @@ final class IslandRuleProjection {
 
         byte[] payload() { return payload.clone(); }
 
+        // 相同投影可能对应不同的本地规则。只给 SystemUI 不透明的批次标识，绝不下发本地 ID 或示例。
+        String sampleToken() {
+            if (projectedEntries.isEmpty()) return null;
+            return IslandRuleRepository.digest((binding + ":" + projectedEntries.get(0).id)
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+
+        String sampleTarget(String token, String winner) {
+            if (token == null || !token.equals(sampleToken())) return null;
+            for (int index = 0; index < projectedEntries.size(); index++) {
+                if (("projection-" + index).equals(winner)) return projectedEntries.get(index).id;
+            }
+            return null;
+        }
+
         boolean retainsAllExcept(Snapshot previous, String targetId) {
             return retainsAllExcept(previous, java.util.Collections.singleton(targetId));
         }
