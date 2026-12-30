@@ -19,7 +19,7 @@ import io.github.libxposed.api.XposedInterface;
 
 /** The module-owned bridge between feature installers and libxposed API 102. */
 final class FocusHookBridge {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static volatile XposedInterface xposed;
 
     private FocusHookBridge() { }

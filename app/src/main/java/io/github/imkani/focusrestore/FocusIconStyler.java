@@ -70,7 +70,7 @@ final class FocusIconStyler {
     private static synchronized void logSizeFallback(int fallback, RuntimeException failure) {
         if (sizeFallbackLogged) return;
         sizeFallbackLogged = true;
-        android.util.Log.w("HyperOS3FocusRestore",
+        android.util.Log.w(FocusHookDiagnostics.TAG,
                 "Focus icon size resource unavailable; fallbackPx=" + fallback, failure);
     }
 
@@ -203,7 +203,7 @@ final class FocusIconStyler {
                     ? FocusIconPixels.analyze(pixels, size, bounds, dominantColorPercent) : null;
             tintApplied = FocusIconPixels.tint(pixels, tintColor, analysis);
             if (BuildConfig.DEBUG && analysis != null) {
-                android.util.Log.i("HyperOS3FocusRestore", "DIAG island-icon-pixels sizePx=" + size
+                android.util.Log.i(FocusHookDiagnostics.TAG, "DIAG island-icon-pixels sizePx=" + size
                         + " " + analysis.diagnostic() + " dominantThreshold=" + dominantColorPercent
                         + " tintRequested=true tintApplied=" + tintApplied);
             }

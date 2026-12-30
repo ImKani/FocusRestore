@@ -22,7 +22,7 @@ import java.util.Map;
 
 /** Small, side-effect-free adapter for platform MediaStyle notifications. */
 final class MediaFocusContent {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     /** 会话数很少；上限只用于防止异常情况下无界增长。 */
     private static final int MAX_CONTROLLERS = 16;
     private static final Map<MediaSession.Token, MediaController> CONTROLLERS =

@@ -100,7 +100,7 @@ public final class FocusBannerController {
     private static volatile Runnable longPressDiagnostic = () -> { };
 
     /**
-     * 长按成立后、同一次手势内的短按抑制。由 {@link HyperOS3FocusRestoreHook} 在长按成立时置位，
+     * 长按成立后、同一次手势内的短按抑制。由 {@link FocusRestoreHook} 在长按成立时置位，
      * 在 OS3 提示视图的手势入口消费。这里只做转发，判定逻辑与生命周期都在抑制对象里。
      */
     private static volatile FocusShortPressSuppression shortPressSuppression;

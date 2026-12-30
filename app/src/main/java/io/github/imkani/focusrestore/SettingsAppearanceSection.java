@@ -31,7 +31,7 @@ import java.util.function.IntSupplier;
 
 /** 图标顺序、自适应小图标和焦点分隔线的控件及待保存值。 */
 final class SettingsAppearanceSection {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private final Activity activity;
     private final SettingsUi ui;
     private final SettingsNavigation navigation;

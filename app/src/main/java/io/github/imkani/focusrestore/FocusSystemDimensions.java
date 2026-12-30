@@ -51,7 +51,7 @@ final class FocusSystemDimensions {
             // 只记录资源能力降级，不按每次布局刷日志；既有合法自定义值不经此路径。
             String key = hookMode + ":" + name;
             synchronized (REPORTED) {
-                if (REPORTED.add(key)) Log.w("HyperOS3FocusRestore", "system focus dimension unavailable"
+                if (REPORTED.add(key)) Log.w(FocusHookDiagnostics.TAG, "system focus dimension unavailable"
                         + " mode=OS" + hookMode + " name=" + name
                         + "; using verified reference " + fallback + "dp", failure);
             }

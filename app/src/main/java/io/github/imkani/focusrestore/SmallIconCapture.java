@@ -36,7 +36,7 @@ import java.util.function.Consumer;
 
 /** 对接同作者签名的 XiaoAiWindowProbe CaptureProvider 私有诊断协议（0.5.0 起，核对至 0.9.0）。 */
 final class SmallIconCapture {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String PROBE_PACKAGE = "com.hyperos3.xiaoaiwindowprobe";
     private static final Uri URI = Uri.parse("content://com.hyperos3.xiaoaiwindowprobe.capture/small-icons");
     private static final int MAX_ATTEMPTS = 24;

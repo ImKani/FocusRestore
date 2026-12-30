@@ -34,7 +34,7 @@ final class BannerHunEligibility {
         } catch (RuntimeException failure) {
             if (!failureLogged) {
                 failureLogged = true;
-                Log.w("HyperOS3FocusRestore", "banner background flag unreadable; keep custom appearance", failure);
+                Log.w(FocusHookDiagnostics.TAG, "banner background flag unreadable; keep custom appearance", failure);
             }
             return true;
         }
@@ -66,13 +66,13 @@ final class BannerHunEligibility {
                 transparent |= FocusReflection.getBooleanField(wrapper, "mIsTransparentBg");
             }
             boolean allowed = allows(true, publicContent, transparent, custom);
-            if (BuildConfig.DEBUG) Log.d("HyperOS3FocusRestore", "DIAG banner HUN eligibility=" + allowed
+            if (BuildConfig.DEBUG) Log.d(FocusHookDiagnostics.TAG, "DIAG banner HUN eligibility=" + allowed
                     + " public=" + publicContent + " transparent=" + transparent + " custom=" + custom);
             return allowed;
         } catch (Throwable error) {
             if (!failureLogged) {
                 failureLogged = true;
-                Log.w("HyperOS3FocusRestore", "banner HUN eligibility unavailable; keep legacy recipe", error);
+                Log.w(FocusHookDiagnostics.TAG, "banner HUN eligibility unavailable; keep legacy recipe", error);
             }
             return false;
         }

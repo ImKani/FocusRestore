@@ -29,7 +29,7 @@ import android.widget.ScrollView;
 final class AppListPermission {
     static final int REQUEST = 4201;
     static final String NAME = "com.android.permission.GET_INSTALLED_APPS";
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String DECIDED = "appListExplained";
     private static final String DENIED = "未开启应用列表权限，名单可能不完整。可在应用信息中开启。";
 

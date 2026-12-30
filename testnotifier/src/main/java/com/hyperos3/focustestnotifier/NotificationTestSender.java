@@ -22,7 +22,7 @@ import android.widget.RemoteViews;
  * 独立构造合成样本，只发布本包通知，不修改ROM、不伪装小爱/设备或媒体会话。
  */
 final class NotificationTestSender {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = "FocusRestore";
     static final String CHANNEL = "focusrestore_notification_tests";
     static final String NOTIFICATION_TAG = "focusrestore.manual-test";
 

@@ -18,8 +18,9 @@ import static org.junit.Assert.assertTrue;
 
 public class LibXposedMetadataTest {
     @Test public void modernEntryAndStaticSystemUiScopeArePackaged() throws Exception {
-        assertEquals("io.github.imkani.focusrestore.HyperOS3FocusRestoreHook",
-                readResource("META-INF/xposed/java_init.list").trim());
+        String entry = readResource("META-INF/xposed/java_init.list").trim();
+        assertEquals("io.github.imkani.focusrestore.FocusRestoreHook", entry);
+        assertEquals(FocusRestoreHook.class, Class.forName(entry));
         assertEquals("com.android.systemui",
                 readResource("META-INF/xposed/scope.list").trim());
         String module = readResource("META-INF/xposed/module.prop");

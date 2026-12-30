@@ -41,11 +41,13 @@ final class IslandRuleFieldsUi {
     private final Button undo;
     private final Button restore;
     private final Button save;
+    private final IslandRulePriorityUi priority;
     private byte[] proposal;
 
     IslandRuleFieldsUi(IslandRuleEditorUi ui, IslandRuleEditorUi.Page page, LinearLayout content,
             IslandRule rule, IslandRuleProjection.Row captured, IslandRuleSample sample, byte[] original,
-            BooleanSupplier current, Runnable finish, Consumer<byte[]> update) {
+            IslandRulePriorityUi priority, BooleanSupplier current, Runnable finish, Consumer<byte[]> update) {
+        this.priority = priority;
         this.ui = ui;
         this.page = page;
         this.rule = rule;
@@ -126,11 +128,12 @@ final class IslandRuleFieldsUi {
                 });
             }
         }
-        page.exitEdits(draft::dirty, finish);
+        page.exitEdits(() -> draft.dirty() || priority.dirty(), finish);
         page.action("取消", false, page::cancelEdits);
         save = page.action("保存更改", true, () -> {
-            if (current.getAsBoolean() && proposal != null) update.accept(proposal);
+            if (current.getAsBoolean() && canSave()) update.accept(proposal);
         });
+        priority.onChange(this::refreshSave);
         redraw();
     }
 
@@ -146,8 +149,13 @@ final class IslandRuleFieldsUi {
         return true;
     }
 
-    void saving(boolean saving) {
-        IslandRuleEditorUi.setActionEnabled(save, !saving && proposal != null);
+    private boolean canSave() {
+        // 正文改坏时不能只落优先级。正文未改则交由仓库原样复用。
+        return priority.choice() != null && (draft.dirty() ? proposal != null : priority.dirty());
+    }
+
+    private void refreshSave() {
+        IslandRuleEditorUi.setActionEnabled(save, canSave());
     }
 
     private void redraw() {
@@ -183,7 +191,7 @@ final class IslandRuleFieldsUi {
         validation.setText(problem);
         validation.setVisibility(problem == null ? View.GONE : View.VISIBLE);
         proposal = problem == null ? changed : null;
-        saving(false);
+        refreshSave();
     }
 
     private String example(IslandRulePaths.Entry field) {

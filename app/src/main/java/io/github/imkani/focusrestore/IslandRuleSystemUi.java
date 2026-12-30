@@ -123,7 +123,7 @@ final class IslandRuleSystemUi {
 
     private void sourceChanged(String reason) {
         publisher.invalidate();
-        if (BuildConfig.DEBUG) Log.i("HyperOS3FocusRestore", "DIAG rule snapshot invalidated reason=" + reason);
+        if (BuildConfig.DEBUG) Log.i(FocusHookDiagnostics.TAG, "DIAG rule snapshot invalidated reason=" + reason);
         notifySnapshot();
         // 通知只触发核对，不携带或推进目标修订。多个事件合并到主线程。
         main.removeCallbacks(reconcile);
@@ -370,7 +370,7 @@ final class IslandRuleSystemUi {
 
     private void diagnostic(String failure) {
         if (failure.equals(lastFailure)) return;
-        if (BuildConfig.DEBUG) Log.w("HyperOS3FocusRestore", "DIAG rule snapshot read failed reason=" + failure);
+        if (BuildConfig.DEBUG) Log.w(FocusHookDiagnostics.TAG, "DIAG rule snapshot read failed reason=" + failure);
         else Log.w(TAG, "rule snapshot unavailable: " + failure);
         lastFailure = failure;
     }

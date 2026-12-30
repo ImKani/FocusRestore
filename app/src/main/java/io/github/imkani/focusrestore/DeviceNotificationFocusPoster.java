@@ -59,7 +59,7 @@ import android.util.Log;
  * 系统接受 notify 不代表实际显示，仍需通过 {@link #EXTRA_MODULE_MARKER} 确认通知管线；无横幅兜底。
  */
 final class DeviceNotificationFocusPoster {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
     /** ROM 侧设备通知图标（miui_statusbar_dnd_mode_on 等）实际所在的包。 */
     private static final String PLUGIN_PACKAGE = "miui.systemui.plugin";

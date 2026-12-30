@@ -466,7 +466,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 + ";boundIcons=" + actionCount
                 + ";token=" + (field(mediaData, "token") instanceof MediaSession.Token);
         try {
-            android.util.Log.i("HyperOS3FocusRestore",
+            android.util.Log.i(FocusHookDiagnostics.TAG,
                     "media banner data key=" + sbn.getKey() + diagnostics);
         } catch (Throwable ignored) {
             // logging is best-effort
@@ -500,7 +500,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 seek.session.beginDrag();
                 source.stopTicker();
-                android.util.Log.i("HyperOS3FocusRestore",
+                android.util.Log.i(FocusHookDiagnostics.TAG,
                         "media seek drag start progress=" + bar.getProgress());
             }
 
@@ -516,11 +516,11 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                     }
                 } catch (Throwable error) {
                     // 保留回弹行为，但 Debug 必须能区分未找到控制器与实际发送失败。
-                    if (BuildConfig.DEBUG) android.util.Log.e("HyperOS3FocusRestore",
+                    if (BuildConfig.DEBUG) android.util.Log.e(FocusHookDiagnostics.TAG,
                             "DIAG media seek request failed key=" + sbn.getKey()
                                     + " target=" + progress, error);
                 }
-                android.util.Log.i("HyperOS3FocusRestore",
+                android.util.Log.i(FocusHookDiagnostics.TAG,
                         "media seek drag stop progress=" + progress + " controller="
                                 + (mediaController != null) + " sought=" + sought);
                 if (sought) {
@@ -710,7 +710,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         try {
             action.run();
         } catch (Throwable error) {
-            if (BuildConfig.DEBUG) android.util.Log.w("HyperOS3FocusRestore",
+            if (BuildConfig.DEBUG) android.util.Log.w(FocusHookDiagnostics.TAG,
                     "DIAG media transport action failed", error);
         }
     }
@@ -741,7 +741,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
             return new FixedSizeDrawable(copy, sizePx,
                     appProvided ? CUSTOM_ICON_VISIBLE_RATIO : 1f, overlay);
         } catch (Throwable throwable) {
-            android.util.Log.i("HyperOS3FocusRestore",
+            android.util.Log.i(FocusHookDiagnostics.TAG,
                     "media action icon normalize failed: " + throwable);
             return icon;
         }
@@ -876,7 +876,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
 
     private static void logNativeActionBindingFailure(String detail, Throwable error) {
         if (BuildConfig.DEBUG && nativeActionBindingFailureLogged.compareAndSet(false, true)) {
-            android.util.Log.w("HyperOS3FocusRestore",
+            android.util.Log.w(FocusHookDiagnostics.TAG,
                     "DIAG media notification action " + detail + "; omit controls", error);
         }
     }
@@ -927,7 +927,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
         try {
             return icon.loadDrawable(context);
         } catch (Throwable failure) {
-            if (BuildConfig.DEBUG) android.util.Log.w("HyperOS3FocusRestore",
+            if (BuildConfig.DEBUG) android.util.Log.w(FocusHookDiagnostics.TAG,
                     "DIAG media icon unavailable key=" + sbn.getKey(), failure);
             return null;
         }
@@ -1005,7 +1005,7 @@ final class MediaNotificationBannerSource implements FocusBannerSource {
                 return;
             }
             // 只在加载态结束时打印一次；sought 只证明请求发出，不证明播放器已跳转。
-            if (BuildConfig.DEBUG) android.util.Log.i("HyperOS3FocusRestore",
+            if (BuildConfig.DEBUG) android.util.Log.i(FocusHookDiagnostics.TAG,
                     "DIAG media seek complete key=" + sbn.getKey()
                             + " result=" + (settled ? "settled" : "timeout")
                             + " target=" + pendingSeekTargetMs + " position=" + position

@@ -37,7 +37,7 @@ import java.util.concurrent.Future;
 
 /** 独立手动测试工具，合成样本与既有捕获载荷分组展示。 */
 public class MainActivity extends Activity {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = "FocusRestore";
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
     private static final int FIRST_ICON_PICK_REQUEST = 1010;
     private static final long POST_DELAY_MS = 2000L;

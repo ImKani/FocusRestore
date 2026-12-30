@@ -17,7 +17,7 @@ import android.widget.LinearLayout;
 
 /** 换包名期间只引导系统文件选择器和旧版应用信息，不代读私有数据或执行卸载。 */
 final class PackageMigrationNotice {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String IMPORTED = "migration.zipSaved";
     private final Activity activity;
     private final SettingsUi ui;

@@ -42,6 +42,6 @@ Android 13 及以上首次发送按需申请通知权限，允许后再次点击
 
 圆形 smallIcon、三角焦点图标与菱形岛图标用于辨认单个图标的来源；图标排序是候选回退顺序，不会同时显示三个图标。主模块恢复 0.42.0 的完整解析行为后，正文与岛摘要连接符不同可能重复显示同组左右文字；这是既有解析边界，迁移不引入 0.43.1 的共享解析改动。媒体和设备通知请用实际播放/连接场景测试。
 
-Debug 沿用 `HyperOS3FocusRestore` INFO 标签，输出发送版本/code、合成载荷和 escaped 副本。日志来自本工具进程；仅抓 SystemUI 的 capture 不自动包含工具发送日志。notify 返回成功不代表 ROM 已显示，需要结合 SystemUI 实际加载版本、模板处理和设备画面判断。
+Debug 与主模块共用 `FocusRestore` INFO 标签，输出发送版本/code、合成载荷和 escaped 副本。日志来自本工具进程；仅抓 SystemUI 的 capture 不自动包含工具发送日志。notify 返回成功不代表 ROM 已显示，需要结合 SystemUI 实际加载版本、模板处理和设备画面判断。
 
 纯 Java 样本合同和脱敏回归测试位于 `src/test`。使用[主仓库的构建环境](../README.md#构建)运行 `:testnotifier:testDebugUnitTest`，JUnit4 和 JSON 仅供测试。构建任务为 `:testnotifier:clean :testnotifier:assembleDebug :testnotifier:assembleRelease`，完整 lint 任务为 `:testnotifier:lintDebug :testnotifier:lintRelease`。默认构建输出未签名开发包。作者构建加 `-Pfocusrestore.signing=author`，与主模块共用作者证书。设备实际发送与 ROM 显示需实机确认。

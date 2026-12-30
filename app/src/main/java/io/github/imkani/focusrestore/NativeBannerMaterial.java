@@ -26,7 +26,7 @@ import java.lang.reflect.Method;
  * Knowledge/rom/os4-notification-material-chain.md 保留只读 APK 证据。
  */
 final class NativeBannerMaterial {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     // 保留约20%的主题底色，降低透视感；这里是Drawable alpha，不是最终合成透明度。
     private static final int MATERIAL_BACKGROUND_ALPHA = 51;
     private static final HookInstaller HOOKS = new HookInstaller();

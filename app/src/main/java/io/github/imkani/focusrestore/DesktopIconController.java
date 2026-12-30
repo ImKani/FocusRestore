@@ -14,7 +14,7 @@ import android.util.Log;
 
 /** Keeps the optional desktop launcher aliases in sync with the saved app settings. */
 final class DesktopIconController {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String MODERN_ALIAS = "DesktopLauncherModern";
     private static final String LEGACY_ALIAS = "DesktopLauncherLegacy";
 

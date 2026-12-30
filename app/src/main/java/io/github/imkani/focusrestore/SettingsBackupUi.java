@@ -45,7 +45,7 @@ import java.util.function.Supplier;
 
 /** 持有系统文档选择、备份读写、恢复确认和规则发布生命周期。 */
 final class SettingsBackupUi {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private final Activity activity;
     private final SettingsUi ui;
     private final SettingsNavigation navigation;

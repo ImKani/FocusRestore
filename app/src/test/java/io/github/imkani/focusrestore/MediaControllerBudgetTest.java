@@ -80,7 +80,7 @@ public class MediaControllerBudgetTest {
     /** 设置读取成功后必须补装 Hook，否则 attach 阶段读取失败会让整个模块静默失效到重启系统界面。 */
     @Test
     public void deferredHookInstallationIsRetriedAfterASuccessfulRead() throws Exception {
-        String source = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
+        String source = read(sourceFile("FocusRestoreHook.java")).replace("\r\n", "\n");
         assertTrue(source.contains("private void installHooksAfterDeferredSettings()"));
         int response = source.indexOf("private void onSettingsRead()");
         assertTrue(source.contains("this::onSettingsRead") && response >= 0
@@ -139,7 +139,7 @@ public class MediaControllerBudgetTest {
 
         String hook = read(sourceFile("FocusActionRouter.java")).replace("\r\n", "\n");
         assertTrue(hook.contains("void hookOS3TouchEntry()"));
-        String entry = read(sourceFile("HyperOS3FocusRestoreHook.java")).replace("\r\n", "\n");
+        String entry = read(sourceFile("FocusRestoreHook.java")).replace("\r\n", "\n");
         assertTrue(entry.contains("actions.hookOS3TouchEntry();"));
         assertFalse("旧的时间窗抑制钩子必须移除",
                 hook.contains("suppressShortPressAfterLongPress()"));

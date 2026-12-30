@@ -97,9 +97,9 @@ final class IslandRuleManagerUi {
                 if (rule == null) throw new IOException("RULE_LIST_FORMAT");
                 if (capturePackage != null && !capturePackage.equals(rule.meta.packageName)) continue;
                 IslandRuleProjection.Row capture = IslandRuleProjection.captureRow(bytes, rule);
-                // 同类规则和应用级规则可明确更新，复杂条件从管理页编辑。
-                if (capturePackage != null && (capture == null || (capture.notificationType != null
-                        && !Objects.equals(type, capture.notificationType)))) continue;
+                // 同类型的高级规则也要参与排序预览，但捕获更新仍只列可视编辑规则。
+                if (capturePackage != null && !Objects.equals(type, rule.notificationType)
+                        && !(capture != null && rule.notificationType == null)) continue;
                 String label = listName(app, names, rule.meta.packageName);
                 // 现有清单没有逐条时间戳。只按正文文件的写入时间排序，启停不会改写正文。
                 long modifiedAt = capturePackage == null ? view.blobModifiedAt(entry) : 0;
@@ -539,7 +539,7 @@ final class IslandRuleManagerUi {
         void openEditor(Row row) {
             if (window != page) return;
             returnState = new ListState(this);
-            edit(listing.baseline, row);
+            edit(listing, row);
         }
 
         void sortMenu() {
@@ -742,7 +742,20 @@ final class IslandRuleManagerUi {
                 : IslandRuleEditorUi.typeLabel(row.notificationType);
     }
 
-    private void edit(long baseline, Row row) {
+    static List<Row> competitors(List<Row> rows, Row current, String pkg, IslandNotificationType type) {
+        if (type == null || current != null && !current.entry.enabled) return Collections.emptyList();
+        List<Row> peers = new ArrayList<>();
+        for (Row row : rows) {
+            if (!row.entry.enabled || current != null && current.entry.id.equals(row.entry.id)) continue;
+            if (IslandRulePriority.sameType(pkg, type, row.packageName, row.notificationType)) peers.add(row);
+        }
+        peers.sort(Comparator.comparingInt((Row row) -> row.entry.priority).reversed()
+                .thenComparingLong(row -> row.entry.order));
+        return peers;
+    }
+
+    private void edit(Listing listing, Row row) {
+        long baseline = listing.baseline;
         long generation = ++page;
         IslandRuleEditorUi.Page loading = ui.new Page("编辑规则");
         loading.body.addView(ui.secondary("正在读取规则和示例…", 14));
@@ -758,8 +771,8 @@ final class IslandRuleManagerUi {
                 IslandRuleSample sample = view.readSample(row.entry);
                 main.post(() -> {
                     if (!current(generation)) return;
-                    if (row.capture == null) editComplex(baseline, row, sample, original);
-                    else editPaths(baseline, row, rule, sample, original);
+                    if (row.capture == null) editComplex(listing, row, sample, original);
+                    else editPaths(listing, row, rule, sample, original);
                 });
             } catch (IOException | RuntimeException failure) {
                 String message = IslandRuleImportUi.failureText(failure);
@@ -779,7 +792,7 @@ final class IslandRuleManagerUi {
         return content;
     }
 
-    private void editComplex(long baseline, Row row, IslandRuleSample sample, byte[] original) {
+    private void editComplex(Listing listing, Row row, IslandRuleSample sample, byte[] original) {
         IslandRuleEditorUi.Page next = ui.new Page("编辑规则");
         LinearLayout content = editContent(next, row);
         Map<IslandRulePaths.Entry, String> examples = examples(row, sample);
@@ -789,14 +802,14 @@ final class IslandRuleManagerUi {
             String example = examples.getOrDefault(IslandRulePaths.find(path), IslandRuleEditorUi.NO_SAMPLE);
             content.addView(ui.fieldLabel(example, path), ui.spaced(6));
         }
-        content.addView(ui.tonal(R.drawable.ic_rule_edit, "高级操作 · 编辑 JSON",
-                () -> editJson(baseline, row, original)), ui.spaced(8));
+        content.addView(ui.tonal(R.drawable.ic_rule_edit, "高级操作 · 编辑 JSON 和优先级",
+                () -> editJson(listing, row, original)), ui.spaced(8));
         next.onBack(this::open);
         next.action("取消", false, this::open);
         show(next, true);
     }
 
-    private void editJson(long baseline, Row row, byte[] original) {
+    private void editJson(Listing listing, Row row, byte[] original) {
         IslandRuleEditorUi.Page next = ui.new Page("高级编辑");
         LinearLayout content = editContent(next, row);
         EditText input = new EditText(activity);
@@ -818,25 +831,38 @@ final class IslandRuleManagerUi {
         android.widget.TextView feedback = ui.secondary("", 13);
         feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(feedback, ui.spaced(0));
-        next.exitEdits(() -> !before.contentEquals(input.getText()), this::open);
+        IslandRulePriorityUi priority = new IslandRulePriorityUi(ui, activity, content, listing.rows);
+        priority.bind(row, row.packageName, row.notificationType);
+        next.exitEdits(() -> priority.dirty() || !before.contentEquals(input.getText()), this::open);
         next.action("取消", false, next::cancelEdits);
-        Button save = next.action("保存更改", true, () -> update(baseline, row,
-                input.getText().toString().getBytes(StandardCharsets.UTF_8), next, false));
+        Button save = next.action("保存更改", true, () -> update(listing.baseline, row,
+                before.contentEquals(input.getText()) ? null : input.getText().toString().getBytes(StandardCharsets.UTF_8),
+                priority.choice(), next, false));
         IslandRuleEditorUi.setActionEnabled(save, false);
         final class Validation implements android.text.TextWatcher {
             private long editRevision;
             private final Runnable delayed = this::validate;
+            private boolean valid = true;
+
+            void refreshSave() {
+                IslandRuleEditorUi.setActionEnabled(save, valid && priority.choice() != null
+                        && (priority.dirty() || !before.contentEquals(input.getText())));
+            }
 
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence text, int start, int beforeCount, int count) { }
             @Override public void afterTextChanged(android.text.Editable text) {
                 editRevision++;
                 main.removeCallbacks(delayed);
-                IslandRuleEditorUi.setActionEnabled(save, false);
-                if (before.contentEquals(text)) {
+                valid = before.contentEquals(text);
+                priority.setVisible(valid);
+                if (valid) {
+                    priority.scope(row.packageName, row.notificationType);
                     feedback.setText("");
+                    refreshSave();
                     return;
                 }
+                refreshSave();
                 feedback.setText("正在校验…");
                 main.postDelayed(delayed, 250L);
             }
@@ -846,11 +872,15 @@ final class IslandRuleManagerUi {
                 long revision = editRevision;
                 byte[] bytes = input.getText().toString().getBytes(StandardCharsets.UTF_8);
                 worker.execute(() -> {
-                    String problem = IslandSavedRuleFields.validate(bytes);
+                    IslandRuleImportValidator.Result result = new IslandRuleImportValidator().validate(bytes, null);
+                    String problem = IslandSavedRuleFields.problem(result);
                     main.post(() -> {
                         if (window != next || revision != editRevision) return;
                         feedback.setText(problem);
-                        IslandRuleEditorUi.setActionEnabled(save, problem == null);
+                        valid = problem == null;
+                        if (valid) priority.scope(result.rule.meta.packageName, result.rule.notificationType);
+                        priority.setVisible(valid);
+                        refreshSave();
                     });
                 });
             }
@@ -859,9 +889,11 @@ final class IslandRuleManagerUi {
                 editRevision++;
                 main.removeCallbacks(delayed);
                 input.removeTextChangedListener(this);
+                priority.release();
             }
         }
         Validation validation = new Validation();
+        priority.onChange(validation::refreshSave);
         input.addTextChangedListener(validation);
         next.onRelease(validation::release);
         show(next, true);
@@ -887,29 +919,35 @@ final class IslandRuleManagerUi {
         return result;
     }
 
-    private void editPaths(long baseline, Row row, IslandRule rule, IslandRuleSample sample, byte[] original) {
+    private void editPaths(Listing listing, Row row, IslandRule rule, IslandRuleSample sample, byte[] original) {
         IslandRuleEditorUi.Page next = ui.new Page("编辑规则");
-        new IslandRuleFieldsUi(ui, next, editContent(next, row), rule, row.capture, sample, original,
-                () -> window == next && !next.isBusy(), this::open, bytes -> update(baseline, row, bytes, next, false));
+        LinearLayout content = editContent(next, row);
+        IslandRulePriorityUi priority = new IslandRulePriorityUi(ui, activity, content, listing.rows);
+        priority.bind(row, row.packageName, row.notificationType);
+        next.onRelease(priority::release);
+        new IslandRuleFieldsUi(ui, next, content, rule, row.capture, sample, original, priority,
+                () -> window == next && !next.isBusy(), this::open,
+                bytes -> update(listing.baseline, row, bytes, priority.choice(), next, false));
         show(next, true);
     }
 
-    private void update(long baseline, Row row, byte[] bytes, IslandRuleEditorUi.Page editor, boolean force) {
-        if (window != editor || editor.isBusy() || worker.isShutdown()) return;
+    private void update(long baseline, Row row, byte[] bytes, IslandRulePriority priority,
+            IslandRuleEditorUi.Page editor, boolean force) {
+        if (priority == null || window != editor || editor.isBusy() || worker.isShutdown()) return;
         long generation = ++page;
         editor.notice(null);
         editor.setBusy(true);
         worker.execute(() -> {
             try {
                 IslandRuleRepository store = IslandRuleImportUi.repository(app);
-                try (IslandRuleRepository.Pending candidate = store.prepareUpdate(baseline, row.entry.id,
-                        bytes, IslandRuleImportUi.environment(app))) {
+                try (IslandRuleRepository.Pending candidate = store.prepareSave(baseline, row.entry.id,
+                        bytes, null, priority, IslandRuleImportUi.environment(app))) {
                     if (!force && candidate.canApprove(true) && !candidate.canApprove(false)) {
                         main.post(() -> {
                             if (!current(generation) || window != editor) return;
                             editor.setBusy(false);
                             editor.ask("这条规则声明的系统界面版本与当前设备不一致，仍然保存？",
-                                    "继续编辑", "仍然保存", () -> update(baseline, row, bytes, editor, true));
+                                    "继续编辑", "仍然保存", () -> update(baseline, row, bytes, priority, editor, true));
                         });
                         return;
                     }

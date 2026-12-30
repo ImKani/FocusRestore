@@ -19,7 +19,7 @@ import android.os.Process;
 import android.util.Log;
 
 public final class SettingsProvider extends ContentProvider {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".settings";
     static final Uri URI = Uri.parse("content://" + AUTHORITY + "/config");
     static final Uri CAPTURE_CONFIGURATION_URI = URI.buildUpon().appendPath("capture").build();
@@ -139,6 +139,7 @@ public final class SettingsProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
+        // 已导出的 Provider 允许外部按类型识别此 URI，保留原 MIME 以兼容已有调用方。
         return URI.equals(uri) ? "vnd.android.cursor.item/vnd.hyperos3.settings" : null;
     }
     @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeoutException;
 /** 持有双存储、保存代次和串行写入生命周期。 */
 final class SettingsPersistence {
     private Boolean publishedCaptureEnabled;
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
 
     interface Completion {
         void finished(long generation, FocusRestoreSettings snapshot,

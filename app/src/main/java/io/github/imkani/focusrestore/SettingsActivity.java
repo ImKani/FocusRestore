@@ -26,7 +26,7 @@ public final class SettingsActivity extends Activity {
     private final SettingsModal modal = new SettingsModal();
 
     SettingsUi ui() { return ui; }
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private volatile boolean destroyed;
     private IslandRuleImportUi ruleImportUi;
     private IslandRulePackUi rulePackUi;

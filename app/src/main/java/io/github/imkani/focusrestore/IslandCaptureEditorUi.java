@@ -35,7 +35,6 @@ import android.widget.TextView;
 
 import io.github.imkani.focusrestore.IslandRuleEditorUi.FieldGroup;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -53,12 +52,11 @@ import java.util.function.Consumer;
 
 /** 只在当前安全窗口展示原文。App 本地批准使用 PREVIEW 复核，严格 SAVE 仍走独立 IPC。 */
 final class IslandCaptureEditorUi {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final long CHECK_MS = 750;
     private static final long VIEW_LEASE_MS = 4_000;
     private static final long PREVIEW_MS = 60_000;
     private static final String EMPTY_RECORDS = "暂无记录，等待新的超级岛通知";
-    private static final String NEW_RULE_ORDER_HINT = "若已有规则先命中，新增规则可能不会生效。";
     private final SettingsActivity activity;
     private final IslandRuleEditorUi ui;
     private final Context app;
@@ -123,6 +121,9 @@ final class IslandCaptureEditorUi {
         final IslandCaptureEditor.Lifetime lifetime;
         final Runnable expire;
         volatile IslandCaptureIpc.PreviewTicket ticket;
+        long priorityBaseline = -1;
+        String updateId;
+        IslandRulePriority priorityDraft;
 
         Preview(IslandCapturePreview.Summary record, long deadline, Runnable expire) {
             this.record = record;
@@ -136,7 +137,8 @@ final class IslandCaptureEditorUi {
         final IslandCaptureEditor.Candidate candidate;
         final long createdAt;
         final long baseline;
-        final List<IslandRuleManagerUi.Row> targets;
+        final List<IslandRuleManagerUi.Row> rows;
+        final List<IslandRuleManagerUi.Row> targets = new ArrayList<>();
 
         Confirmation(IslandCaptureIpc.PreviewTicket ticket, IslandCaptureEditor.Candidate candidate,
                 long createdAt, IslandRuleManagerUi.Listing listing) {
@@ -144,7 +146,11 @@ final class IslandCaptureEditorUi {
             this.candidate = candidate;
             this.createdAt = createdAt;
             this.baseline = listing.baseline;
-            this.targets = listing.rows;
+            this.rows = listing.rows;
+            for (IslandRuleManagerUi.Row row : rows) {
+                // 高级规则可以比较顺序，不允许用捕获模板覆盖其自定义条件。
+                if (row.capture != null) targets.add(row);
+            }
         }
     }
 
@@ -741,12 +747,7 @@ final class IslandCaptureEditorUi {
         LinearLayout details = view.page.scrolling();
         addRuleIdentity(details, candidate.packageName, editor.notificationType());
         addReturnToEditor(view, preview, candidate);
-        if (confirmation.targets.isEmpty()) {
-            details.addView(label(NEW_RULE_ORDER_HINT, 13), ui.spaced(12));
-            view.page.action("新增规则", true, () -> save(view, preview, confirmation, null));
-        } else {
-            addSaveOptions(view, preview, confirmation, details);
-        }
+        addSaveOptions(view, preview, confirmation, details);
         details.addView(ui.heading("正文顺序", 15), ui.spaced(6));
         for (IslandRulePaths.Entry path : candidate.paths) {
             details.addView(ui.fieldLabel(example(editor, path), path.path), ui.spaced(6));
@@ -754,38 +755,61 @@ final class IslandCaptureEditorUi {
     }
 
     private void addSaveOptions(Viewer view, Preview preview, Confirmation confirmation, LinearLayout details) {
-        LinearLayout methods = activity.ui().panel();
-        methods.addView(ui.heading("保存方式", 15), ui.spaced(4));
-        methods.addView(label("更新保留原规则的顺序和启停状态。" + NEW_RULE_ORDER_HINT, 13),
-                ui.spaced(8));
         RadioGroup options = new RadioGroup(activity);
         options.setOrientation(LinearLayout.VERTICAL);
-        Map<Integer, String> targets = new LinkedHashMap<>();
-        methods.addView(options, ui.spaced(0));
-        for (IslandRuleManagerUi.Row target : confirmation.targets) {
-            boolean narrow = target.notificationType == null && preview.lifetime.editor.notificationType() != null;
-            String title = narrow ? "更新应用级规则（仅匹配当前通知类型） · " : "更新规则 · ";
-            RadioButton option = ui.radio(title + target.summary, String.join(" → ", target.orderedPaths));
-            targets.put(option.getId(), target.entry.id);
-            RadioGroup.LayoutParams row = new RadioGroup.LayoutParams(-1, -2);
-            row.bottomMargin = dp(6);
-            options.addView(option, row);
-        }
+        Map<Integer, IslandRuleManagerUi.Row> targets = new LinkedHashMap<>();
         RadioButton create = ui.radio("新增规则", null);
+        int restore = create.getId();
+        if (!confirmation.targets.isEmpty()) {
+            LinearLayout methods = activity.ui().panel();
+            methods.addView(ui.heading("保存方式", 15), ui.spaced(4));
+            methods.addView(label("更新会替换所选规则的正文，保留启停状态和原优先级，除非手动调整。", 13), ui.spaced(8));
+            methods.addView(options, ui.spaced(0));
+            for (IslandRuleManagerUi.Row target : confirmation.targets) {
+                boolean narrow = target.notificationType == null && preview.lifetime.editor.notificationType() != null;
+                String title = narrow ? "更新应用级规则（仅匹配当前通知类型） · " : "更新规则 · ";
+                RadioButton option = ui.radio(title + target.summary + " · 优先级 " + target.entry.priority,
+                        String.join(" → ", target.orderedPaths));
+                targets.put(option.getId(), target);
+                if (target.entry.id.equals(preview.updateId)) restore = option.getId();
+                RadioGroup.LayoutParams row = new RadioGroup.LayoutParams(-1, -2);
+                row.bottomMargin = dp(6);
+                options.addView(option, row);
+            }
+            details.addView(methods, ui.spaced(12));
+        }
         options.addView(create, new RadioGroup.LayoutParams(-1, -2));
-        details.addView(methods, ui.spaced(12));
+        IslandRulePriorityUi priority = new IslandRulePriorityUi(ui, activity, details, confirmation.rows);
+        priority.setVisible(false);
         Button save = view.page.action("保存规则", true, () -> {
             int selected = options.getCheckedRadioButtonId();
-            if (selected == create.getId() || targets.containsKey(selected)) {
-                save(view, preview, confirmation, targets.get(selected));
+            IslandRuleManagerUi.Row target = targets.get(selected);
+            if (priority.choice() != null && (selected == create.getId() || target != null)) {
+                save(view, preview, confirmation, target == null ? null : target.entry.id, priority.choice());
             }
         });
         IslandRuleEditorUi.setActionEnabled(save, false);
+        priority.onChange(() -> IslandRuleEditorUi.setActionEnabled(save, priority.choice() != null));
         options.setOnCheckedChangeListener((group, selected) -> {
-            boolean creating = selected == create.getId();
-            boolean updating = targets.containsKey(selected);
-            save.setText(creating ? "新增规则" : updating ? "更新规则" : "保存规则");
-            IslandRuleEditorUi.setActionEnabled(save, creating || updating);
+            IslandRuleManagerUi.Row target = targets.get(selected);
+            save.setText(target == null ? "新增规则" : "更新规则");
+            priority.bind(target, confirmation.candidate.packageName, preview.lifetime.editor.notificationType());
+            priority.setVisible(true);
+        });
+        // 仅在同一预览、同一清单修订内恢复上一步的选择，不能把旧的插队目标套给新清单。
+        if (preview.priorityBaseline == confirmation.baseline && preview.priorityDraft != null) {
+            options.check(restore);
+            priority.set(preview.priorityDraft);
+        } else if (targets.isEmpty()) {
+            options.check(create.getId());
+        }
+        view.page.onRelease(() -> {
+            IslandRuleManagerUi.Row target = targets.get(options.getCheckedRadioButtonId());
+            preview.priorityBaseline = confirmation.baseline;
+            preview.updateId = target == null ? null : target.entry.id;
+            preview.priorityDraft = priority.choice();
+            priority.release();
+            options.setOnCheckedChangeListener(null);
         });
     }
 
@@ -798,7 +822,8 @@ final class IslandCaptureEditorUi {
         }
     }
 
-    private void save(Viewer view, Preview preview, Confirmation confirmation, String replaceId) {
+    private void save(Viewer view, Preview preview, Confirmation confirmation, String replaceId,
+            IslandRulePriority priority) {
         if (current != view || view.preview != preview || view.saving || view.confirmation != confirmation) return;
         boolean localRoute = usesLocalApproval(view);
         String mode = localRoute ? "app-local" : "strict-systemui";
@@ -835,9 +860,8 @@ final class IslandCaptureEditorUi {
                 requireSave(view, preview, ticket);
                 IslandRuleRepository repository = IslandRuleImportUi.repository(app);
                 IslandRuleImportValidator.Environment environment = IslandRuleImportUi.environment(app);
-                try (IslandRuleRepository.Pending pending = replaceId == null
-                        ? repository.prepare(new ByteArrayInputStream(candidate.bytes()), null, true, 0, environment, sample)
-                        : repository.prepareUpdate(baseline, replaceId, candidate.bytes(), environment, sample)) {
+                try (IslandRuleRepository.Pending pending = repository.prepareSave(baseline, replaceId,
+                        candidate.bytes(), sample, priority, environment)) {
                     if (pending.baselineRevision != baseline) throw new IOException("CAPTURE_SAVE_BASELINE_CHANGED");
                     if (!pending.canApprove(false) || pending.entry == null || !candidate.digest.equals(pending.entry.sha256)) {
                         throw new IOException("CAPTURE_SAVE_VALIDATION_FAILED");

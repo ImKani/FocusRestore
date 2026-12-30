@@ -317,7 +317,7 @@ final class SettingsPackagePicker {
                     if (owner == refreshWorker) finishRefresh(result, null);
                 });
             } catch (RuntimeException failure) {
-                android.util.Log.w("HyperOS3FocusRestore", "application list refresh failed", failure);
+                android.util.Log.w(FocusHookDiagnostics.TAG, "application list refresh failed", failure);
                 main.post(() -> {
                     if (owner == refreshWorker) finishRefresh(null, "应用列表读取失败，请检查权限后重试");
                 });

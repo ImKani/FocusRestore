@@ -17,7 +17,7 @@ import java.util.Set;
 
 /** SystemUI 进程内的日志入口与有界去重。 */
 final class FocusHookDiagnostics {
-    static final String TAG = "HyperOS3FocusRestore";
+    static final String TAG = "FocusRestore";
 
     /** Verbose diagnostics are debug-build only; see {@link #debug(String)}. */
     static final boolean VERBOSE_LOG = BuildConfig.DEBUG;

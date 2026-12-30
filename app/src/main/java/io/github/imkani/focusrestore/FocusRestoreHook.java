@@ -59,7 +59,7 @@ import static io.github.imkani.focusrestore.FocusReflection.stringValue;
  * PackageLoadedParam. Framework lifecycle and class-loader contract:
  * https://libxposed.github.io/api/io/github/libxposed/api/XposedModuleInterface.PackageLoadedParam.html
  */
-public final class HyperOS3FocusRestoreHook extends XposedModule {
+public final class FocusRestoreHook extends XposedModule {
     private static final String SYSTEM_UI = "com.android.systemui";
 
     /**
@@ -109,7 +109,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             () -> classLoader, () -> systemUiContext, settingsCoordinator::current,
             new FocusIconResolver.Diagnostics() {
                 @Override public boolean firstDiagnosis(String key) {
-                    return HyperOS3FocusRestoreHook.this.diagnostics.firstDiagnosis(key);
+                    return FocusRestoreHook.this.diagnostics.firstDiagnosis(key);
                 }
                 @Override public void log(String message) { FocusHookDiagnostics.log(message); }
                 @Override public void debug(String message) { FocusHookDiagnostics.debug(message); }
@@ -316,7 +316,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
         loadedStatusRequests = new android.database.ContentObserver(mainHandler) {
             @Override public void onChange(boolean selfChange) {
                 SETTINGS_EXECUTOR.execute(() -> {
-                    synchronized (HyperOS3FocusRestoreHook.this) { lastLoadedReport = null; }
+                    synchronized (FocusRestoreHook.this) { lastLoadedReport = null; }
                     reportLoadedStatus();
                 });
             }
@@ -470,7 +470,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
             return;
         }
         if (!handler.post(() -> {
-            synchronized (HyperOS3FocusRestoreHook.this) {
+            synchronized (FocusRestoreHook.this) {
                 if (modeHooksInstalled) return;
                 FocusHookDiagnostics.log("installing configured mode hooks after a successful settings read");
                 installConfiguredModeHooks();
@@ -620,7 +620,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                     }
 
                     @Override public void onCapabilitiesChanged() {
-                        SETTINGS_EXECUTOR.execute(HyperOS3FocusRestoreHook.this::reportLoadedStatus);
+                        SETTINGS_EXECUTOR.execute(FocusRestoreHook.this::reportLoadedStatus);
                     }
                 }, new HyperOS4FocusController.Logger() {
                     @Override
@@ -703,7 +703,7 @@ public final class HyperOS3FocusRestoreHook extends XposedModule {
                                     installConfiguredModeHooks();
                                 } else {
                                     FocusHookDiagnostics.log("mode hooks deferred: persisted settings unavailable; retrying for up to 60 seconds");
-                                    settingsCoordinator.startDeferredSettingsLoad(mainHandler, HyperOS3FocusRestoreHook.this::installConfiguredModeHooks);
+                                    settingsCoordinator.startDeferredSettingsLoad(mainHandler, FocusRestoreHook.this::installConfiguredModeHooks);
                                 }
                             }
                         }

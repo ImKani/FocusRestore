@@ -135,6 +135,7 @@ final class IslandRuleRepository {
         final long baselineRevision;
         final IslandRuleImportValidator.Result validation;
         final Entry entry;
+        private IslandRulePriority placement;
         private final IslandRuleImportValidator.Environment environment;
         private boolean closed;
 
@@ -1027,6 +1028,21 @@ final class IslandRuleRepository {
         return prepare(new ByteArrayInputStream(bytes), target.id, target.enabled, target.priority, environment, sample);
     }
 
+    /** 保存页统一入口。只改优先级时复用原始正文和示例，不改变最近保存的正文时间。 */
+    synchronized Pending prepareSave(long baseline, String id, byte[] bytes, IslandRuleSample sample,
+            IslandRulePriority choice, IslandRuleImportValidator.Environment environment) throws IOException {
+        requireBaseline(baseline);
+        verifyCurrentManifest();
+        Entry previous = replacedEntry(current, id);
+        if (choice == null || bytes == null && (previous == null || sample != null)) throw new Failure(Code.VALIDATION);
+        boolean enabled = previous == null || previous.enabled;
+        Pending candidate = bytes == null
+                ? prepareEdit(id, enabled, choice.value, environment)
+                : prepare(new ByteArrayInputStream(bytes), id, enabled, choice.value, environment, sample);
+        if (choice.action != IslandRulePriority.Action.VALUE) candidate.placement = choice;
+        return candidate;
+    }
+
     long setEnabled(long baseline, String id, boolean enabled,
             IslandRuleImportValidator.Environment environment) throws IOException {
         return changeEnabled(baseline, Collections.singleton(id), enabled, environment);
@@ -1138,7 +1154,47 @@ final class IslandRuleRepository {
         List<Entry> entries = new ArrayList<>(current.entries);
         if (approved.order == entries.size()) entries.add(approved);
         else entries.set((int) approved.order, approved);
+        if (candidate.placement != null) {
+            applyPlacement(entries, approved, replaced, candidate.validation.rule, candidate.placement);
+        }
         return publish(candidate, entries, authorization);
+    }
+
+    private void applyPlacement(List<Entry> entries, Entry approved, Entry previous, IslandRule rule,
+            IslandRulePriority choice) throws IOException {
+        // 不能信任页面筛选结果。只在相对排序时复核同分候选，交换还要确认原规则也属于该类型。
+        verifyCurrentManifest();
+        boolean swap = choice.action == IslandRulePriority.Action.SWAP;
+        if (!approved.enabled || rule.notificationType == null
+                || swap && (previous == null || !sameType(previous, rule))) throw new Failure(Code.VALIDATION);
+        List<Entry> peers = new ArrayList<>();
+        for (Entry entry : current.entries) {
+            if (!entry.enabled || entry.id.equals(approved.id) || entry.priority != approved.priority
+                    || swap && !entry.id.equals(choice.targetId)) continue;
+            if (sameType(entry, rule)) peers.add(entry);
+        }
+        List<IslandRulePriority.Position> plan;
+        try {
+            plan = choice.plan(previous, peers);
+        } catch (IllegalArgumentException invalid) {
+            throw new Failure(Code.VALIDATION, invalid);
+        }
+        // 同一份 manifest 一次发布。除当前条目外只更新位置或分值确实变化的元数据。
+        for (IslandRulePriority.Position position : plan) {
+            Entry item = position.entry == previous ? approved : position.entry;
+            long slot = position.order() == Long.MAX_VALUE ? approved.order : position.order();
+            if (slot == item.order && item.priority == position.priority) continue;
+            long revision = item == approved ? item.revision : increment(item.revision);
+            entries.set((int) slot, new Entry(item.id, revision, item.enabled, position.priority, slot,
+                    item.sha256, item.byteCount, item.blob, item.forced, item.skipped, item.sample));
+        }
+    }
+
+    private boolean sameType(Entry entry, IslandRule rule) throws IOException {
+        IslandRule existing = new IslandRuleCodec().decode(readBlob(entry)).rule;
+        if (existing == null) throw new Failure(Code.CORRUPT_REPOSITORY);
+        return IslandRulePriority.sameType(rule.meta.packageName, rule.notificationType,
+                existing.meta.packageName, existing.notificationType);
     }
 
     private long publish(Pending candidate, List<Entry> entries, CommitAuthorization authorization) throws IOException {

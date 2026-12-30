@@ -21,14 +21,15 @@
 
 ## 近期变化
 
-### 0.74.0（versionCode 452）
+### 0.75.0（versionCode 462）
 
-- 在「已保存规则」中，可用空格组合应用名、包名和通知类型，快速找到同一应用的不同焦点通知规则。
-- 选择「优先级」排序可查看每条规则的优先级和声明序号，方便排查多条规则的匹配先后。列表排序不会修改规则。
+- 新增、更新或编辑自定义规则时，可设置匹配优先级，保存前可预览同类规则的尝试顺序。
+- 仅同一应用、同一通知类型的启用规则会提示同分。可保留原顺序、插到指定规则前后，或让两条已有规则交换优先级。
 
-### 0.73.3（versionCode 451）
+### 0.74.1（versionCode 461）
 
-- 模块入口随内部命名空间调整。应用包名、设置和功能保持不变，覆盖安装后请重启系统界面。
+- 模块入口名称已更新，升级后请手动重启系统界面，让新入口生效。应用包名和原有设置保持不变。
+- 抓取模块日志时请使用新标签 `FocusRestore`。自定义日志过滤器也需要同步更新。
 
 ## 安装与使用
 
@@ -66,7 +67,7 @@ Debug 和 Release 均保留模块加载版本、横幅点击与失败原因等�
 ```sh
 su
 /system/bin/logcat -c
-/system/bin/logcat -v threadtime HyperOS3FocusRestore:I FocusedNotifPromptView:I PromptViewAnimState:D AndroidRuntime:E '*:S' > /sdcard/focus-restore.log
+/system/bin/logcat -v threadtime FocusRestore:I FocusedNotifPromptView:I PromptViewAnimState:D AndroidRuntime:E '*:S' > /sdcard/focus-restore.log
 ```
 
 保持命令运行，然后通过设备上的方式手动重启系统界面。完成复现后回到 MT 终端，按 `Ctrl+C` 停止抓取。日志保存在：
@@ -91,18 +92,10 @@ adb logcat -v threadtime -b main -b system -b crash | Tee-Object -FilePath ".\fo
 .\focus-restore.log
 ```
 
-### 新旧命令的区别
+### 两种抓取方式的区别
 
-旧命令：
-
-```sh
-/system/bin/logcat -v threadtime HyperOS3FocusRestore:I FocusedNotifPromptView:I PromptViewAnimState:D AndroidRuntime:E '*:S' > /sdcard/focus-restore-0.29.1.log
-```
-
-新 README 同时保留了这类手机端过滤方案，并增加电脑端完整日志方案。两者区别如下：
-
-- **手机端旧命令**：在设备本机运行，使用 Tag 白名单，只保存 `HyperOS3FocusRestore`、`FocusedNotifPromptView`、`PromptViewAnimState` 和 `AndroidRuntime`，文件位于 `/sdcard`，体积较小，适合直接发送分析。
-- **电脑端新命令**：通过 ADB 读取 `main`、`system`、`crash` 三个缓冲区，不按 Tag 过滤，同时在 PowerShell 显示并保存到电脑的 `focus-restore.log`，信息更完整，但文件可能更大、包含更多隐私内容。
+- **手机端**：在设备本机运行，使用 Tag 白名单，只保存 `FocusRestore`、`FocusedNotifPromptView`、`PromptViewAnimState` 和 `AndroidRuntime`，文件位于 `/sdcard`，体积较小，适合直接发送分析。
+- **电脑端**：通过 ADB 读取 `main`、`system`、`crash` 三个缓冲区，不按 Tag 过滤，同时在 PowerShell 显示并保存到电脑的 `focus-restore.log`，信息更完整，但文件可能更大、包含更多隐私内容。
 - **`-b main -b system -b crash`**：表示读取指定日志缓冲区；手机端过滤命令未指定缓冲区时使用系统默认缓冲区，通常主要是 `main`，因此可能遗漏 `system` 或 `crash` 中的旁证。
 - **`Tee-Object`**：只负责把电脑端收到的日志同时显示和写入文件，不改变日志内容，也不是额外的过滤器。
 - **手动重启SystemUI**：两种方案都不再由命令自动重启，避免不同 ROM 的重启命令差异；应在开始抓取后手动重启，以便记录模块重新加载过程。
@@ -110,7 +103,7 @@ adb logcat -v threadtime -b main -b system -b crash | Tee-Object -FilePath ".\fo
 如果需要在电脑端使用与手机端相同的 Tag 过滤方案：
 
 ```powershell
-adb logcat -v threadtime -b main -b system -b crash | Select-String 'HyperOS3FocusRestore|FocusedNotifPromptView|PromptViewAnimState|AndroidRuntime'
+adb logcat -v threadtime -b main -b system -b crash | Select-String 'FocusRestore|FocusedNotifPromptView|PromptViewAnimState|AndroidRuntime'
 ```
 
 日志中常见的 `DIAG` 行用于确认阶段性状态，例如模块加载、模式选择、设备通知投递、图标解析、焦点显示、取消和失败原因。日志只用于判断运行阶段，不等同于所有 ROM 上的显示成功；最终显示效果仍需结合设备画面确认。
@@ -119,7 +112,7 @@ adb logcat -v threadtime -b main -b system -b crash | Select-String 'HyperOS3Foc
 
 按以下顺序检查：
 
-1. **模块是否加载**：搜索 `HyperOS3FocusRestore`、`loaded`、`hook` 或模式初始化信息。
+1. **模块是否加载**：搜索 `FocusRestore`、`loaded`、`hook` 或模式初始化信息。
 2. **作用域是否正确**：确认日志来自 `com.android.systemui`，并且选择的 HyperOS 版本与设备一致。
 3. **配置是否生效**：检查模式、超级岛转换、媒体焦点、图标和点击行为等设置是否为预期值。
 4. **事件是否进入**：设备通知、媒体通知或超级岛通知应出现对应的接收、解析或候选记录。

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 /** 设置进程读取 HyperOS 主版本。未知时返回 0，由首次初始化决定是否采用默认模式。 */
 final class InitialHookMode {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final Pattern VERSION = Pattern.compile(
             "^(?:HyperOS|OS)?\\s*([34])(?:\\.\\d+)*$", Pattern.CASE_INSENSITIVE);
 

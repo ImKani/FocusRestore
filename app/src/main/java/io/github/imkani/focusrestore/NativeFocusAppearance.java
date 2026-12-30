@@ -106,7 +106,7 @@ final class NativeFocusAppearance {
         // 缺样本创建的横幅始终用旧配方；同一代显示期间的迟到样本不能改变正文或触发收起。
         boolean sample = eligible && !isOs3() && NativeBannerMaterial.hasHunGlassParameters(context);
         boolean frozen = BannerMaterialRecipe.freezeEligibility(eligible, isOs3(), sample);
-        if (eligible && !frozen) android.util.Log.i("HyperOS3FocusRestore",
+        if (eligible && !frozen) android.util.Log.i(FocusHookDiagnostics.TAG,
                 "banner HUN unavailable at render creation; keep legacy until next render");
         return frozen;
     }
@@ -149,7 +149,7 @@ final class NativeFocusAppearance {
             int color = context.getResources().getColor(id, null);
             if (Color.alpha(color) > 0) return color;
         } catch (RuntimeException error) {
-            android.util.Log.w("HyperOS3FocusRestore", "banner theme color unavailable; use dark", error);
+            android.util.Log.w(FocusHookDiagnostics.TAG, "banner theme color unavailable; use dark", error);
         }
         return Color.BLACK;
     }
@@ -186,7 +186,7 @@ final class NativeFocusAppearance {
         String backgroundName = backgroundName(hunEligible);
         int id = identifier(context, "drawable", backgroundName);
         if (id == 0 && "notification_focus_heads_up_bg".equals(backgroundName)) {
-            android.util.Log.w("HyperOS3FocusRestore", "banner focus HUN background missing; keep notification_item_bg");
+            android.util.Log.w(FocusHookDiagnostics.TAG, "banner focus HUN background missing; keep notification_item_bg");
             backgroundName = "notification_item_bg";
             id = identifier(context, "drawable", backgroundName);
         }
@@ -210,7 +210,7 @@ final class NativeFocusAppearance {
             panel = dimension(context, "notification_panel_width");
             padding = dimension(context, "notification_side_paddings");
         } catch (android.content.res.Resources.NotFoundException error) {
-            android.util.Log.w("HyperOS3FocusRestore", "media banner geometry resource unavailable; use short edge", error);
+            android.util.Log.w(FocusHookDiagnostics.TAG, "media banner geometry resource unavailable; use short edge", error);
         }
         return MediaBannerWidth.resolve(metrics.widthPixels, metrics.heightPixels, panel, padding);
     }

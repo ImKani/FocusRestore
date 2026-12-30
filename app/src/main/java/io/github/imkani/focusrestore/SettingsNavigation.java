@@ -45,7 +45,7 @@ import java.util.function.BooleanSupplier;
 
 /** 设置页容器、分组和滚动状态，协调切页与搜索首帧定位。 */
 final class SettingsNavigation {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private final List<Runnable> pageListenerCleanup = new ArrayList<>();
     private final Activity activity;
     private final SettingsUi ui;

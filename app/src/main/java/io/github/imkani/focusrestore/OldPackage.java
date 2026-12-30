@@ -18,7 +18,7 @@ enum OldPackage {
 
     static final String NAME = "com.hyperos3.focusrestore";
     static final String CHECK = "check_old_package_absent";
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
 
     static OldPackage inspect(PackageManager manager) {
         try {

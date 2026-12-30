@@ -28,7 +28,7 @@ import java.util.function.BooleanSupplier;
 
 /** 主页维护模式编辑、运行状态观察和兼容提示。 */
 final class SettingsHomePage {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private final Activity activity;
     private final SettingsUi ui;
     private final SettingsPersistence persistence;

@@ -209,7 +209,7 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
                     if (id == 0) throw new IllegalStateException("focus HUN drawable missing");
                     normal = sysuiContext.getDrawable(id).mutate();
                 } catch (Throwable error) {
-                    Log.w("HyperOS3FocusRestore", "banner focus HUN background unavailable; keep notification card", error);
+                    Log.w(FocusHookDiagnostics.TAG, "banner focus HUN background unavailable; keep notification card", error);
                 }
             }
             if (normal == null) normal = notificationCardBackground(sysuiContext);
@@ -401,7 +401,7 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
             GradientDrawable surface = new GradientDrawable();
             surface.setColor(Color.rgb(Color.red(color), Color.green(color), Color.blue(color)) | 0xFF000000);
             if (radiusPx > 0) surface.setCornerRadius(radiusPx);
-            Log.i("HyperOS3FocusRestore", "forced normal background sampled color=#"
+            Log.i(FocusHookDiagnostics.TAG, "forced normal background sampled color=#"
                     + Integer.toHexString(color) + " source=" + card.getClass().getSimpleName());
             return surface;
         } finally {
@@ -430,7 +430,7 @@ final class RemoteViewsFocusBannerSource implements FocusBannerSource {
                     | (night ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
             return context.createConfigurationContext(configuration);
         } catch (Throwable error) {
-            Log.w("HyperOS3FocusRestore", "remoteviews night context failed; keep original resources; night="
+            Log.w(FocusHookDiagnostics.TAG, "remoteviews night context failed; keep original resources; night="
                     + night, error);
             return context;
         }

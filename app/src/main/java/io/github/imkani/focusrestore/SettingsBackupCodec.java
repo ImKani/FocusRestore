@@ -357,7 +357,7 @@ final class SettingsBackupCodec {
             }
             if (clean) return encoded;
         }
-        android.util.Log.w("HyperOS3FocusRestore",
+        android.util.Log.w(FocusHookDiagnostics.TAG,
                 "backup appVersion fallback to versionCode=" + BuildConfig.VERSION_CODE);
         return String.valueOf(BuildConfig.VERSION_CODE);
     }

@@ -82,7 +82,10 @@ final class IslandSavedRuleFields {
 
     static String validate(byte[] bytes) {
         if (bytes == null || bytes.length == 0) return "请选择字段或填写规则内容。";
-        IslandRuleImportValidator.Result validation = new IslandRuleImportValidator().validate(bytes, null);
+        return problem(new IslandRuleImportValidator().validate(bytes, null));
+    }
+
+    static String problem(IslandRuleImportValidator.Result validation) {
         if (validation.canApprove(false)) return null;
         for (IslandRuleImportValidator.Finding finding : validation.findings) {
             if (!finding.blocking) continue;

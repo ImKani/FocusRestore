@@ -13,7 +13,7 @@ import android.database.Cursor;
 
 /** Reads one complete settings snapshot from the module provider. */
 final class HookSettingsReader {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     /** 读取失败只需定位一次原因，避免每次设置刷新都重复同一条诊断。 */
     private static boolean failureLogged;
 

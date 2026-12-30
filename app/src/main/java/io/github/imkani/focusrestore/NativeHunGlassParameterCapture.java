@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * implementation or parameter array.
  */
 final class NativeHunGlassParameterCapture {
-    private static final String TAG = "HyperOS3FocusRestore";
+    private static final String TAG = FocusHookDiagnostics.TAG;
     private static final String SYSTEM_UI = "com.android.systemui";
     private static final String SYSTEM_UI_VERSION = "17.03.260226.r";
     private static final long SYSTEM_UI_VERSION_CODE = 202602260L;

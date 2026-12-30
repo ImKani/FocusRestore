@@ -70,7 +70,7 @@ public class PackageChangeTest {
 
     @Test public void sourceGuardStartupFeaturesAndSettingsWaitForSameDecision() throws Exception {
         Path root = Paths.get("app/src/main/java/io/github/imkani/focusrestore");
-        String source = new String(Files.readAllBytes(root.resolve("HyperOS3FocusRestoreHook.java")),
+        String source = new String(Files.readAllBytes(root.resolve("FocusRestoreHook.java")),
                 StandardCharsets.UTF_8);
         int entry = source.indexOf("public void onPackageLoaded(");
         int startup = source.indexOf("private void installStartupHooks()");

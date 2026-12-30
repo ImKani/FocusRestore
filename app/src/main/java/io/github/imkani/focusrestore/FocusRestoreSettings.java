@@ -18,7 +18,7 @@ import java.util.Set;
 
 /** Centralized persisted settings and compatibility defaults. */
 public final class FocusRestoreSettings {
-    private static final String LOG_TAG = "HyperOS3FocusRestore";
+    private static final String LOG_TAG = FocusHookDiagnostics.TAG;
     private static final Object PREFERENCE_DIAGNOSTIC_LOCK = new Object();
     /** 每个字段只记录首次类型异常，避免刷新/Provider轮询反复刷日志。 */
     private static final Set<String> DIAGNOSED_PREFERENCE_KEYS = new HashSet<>();
