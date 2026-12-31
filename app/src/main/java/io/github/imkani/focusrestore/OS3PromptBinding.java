@@ -162,6 +162,22 @@ final class OS3PromptBinding {
     private OS3FocusDivider os3FocusDivider;
 
     private final Set<View> os3PromptViews = Collections.newSetFromMap(new WeakHashMap<>());
+    private final OS3StatusBarPair statusBars = new OS3StatusBarPair();
+    private Method pairSetData;
+
+    boolean hasMultiplePrompts() {
+        synchronized (os3PromptViews) { return os3PromptViews.size() > 1; }
+    }
+
+    void syncStatusBars(Object controller, View source, FocusData selected, Object live) {
+        try {
+            for (View target : promptViewsSnapshot()) {
+                if (target == source || target == null || !target.isAttachedToWindow()) continue;
+                if (pairSetData == null) pairSetData = findPromptSetDataMethod();
+                statusBars.update(source, target, controller, selected, live, pairSetData, marquee);
+            }
+        } catch (Throwable failure) { error("OS3 status bar pair lookup; keep native owner", failure); }
+    }
 
     OS3MarqueeController.TextSource marqueeTextSource(Object prompt) {
         AppliedIslandText applied;
@@ -223,6 +239,10 @@ final class OS3PromptBinding {
             for (String method : new String[]{"onFinishInflate", "onAttachedToWindow", "setData",
                     "setIconDrawable", "onDarkChanged", "onLightDarkTintChanged"}) {
                 hookInstaller.allMethods(prompt, method, new FocusHookCallback() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        if ("setIconDrawable".equals(method)) statusBars.isolateIcons(param.thisObject);
+                    }
+
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (!param.hasThrowable()) {
                             applyOS3IconSize(param.thisObject);
@@ -353,7 +373,8 @@ final class OS3PromptBinding {
                                 if (previous == null || next == null
                                         || !TextUtils.equals(previous.key, next.key)) gesture.invalidateTarget();
                             }
-                            beans.patchBean(bean, "before setData");
+                            // 补绑只消费控制器已处理的 bean，不重复选图或申请异步规则。
+                            if (!statusBars.writing(param.thisObject)) beans.patchBean(bean, "before setData");
                             // The application's own RemoteViews are hidden on this prompt view when
                             // this module writes its own text, and the ROM only ever puts them back
                             // through updateRemoteViews — which it does not call for a notification
@@ -399,6 +420,7 @@ final class OS3PromptBinding {
                             // to this view and only touches the view tree when that text changes.
                             preferConvertedIslandText(param.thisObject, data);
                             preferMediaText(param.thisObject, data);
+                            if (statusBars.writing(param.thisObject)) return;
                             if (!clockTimerBindings.containsKey(param.thisObject)) {
                                 marquee.scheduleNativeMarquee(param.thisObject, data);
                             }

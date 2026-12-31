@@ -794,6 +794,15 @@ public final class FocusRestoreHook extends XposedModule {
         if (mainHandler != null) mainHandler.post(() -> {
             marquee.onNotificationRemoved(key, removedSbn);
             promptBinding.closeRemovedClockTimers(key, removedSbn);
+            if (installedHookMode == FocusRestoreSettings.HOOK_MODE_OS3 && promptBinding.hasMultiplePrompts()
+                    && entryIndex.find(key) == null) {
+                // 移除不能重新提交首显计时。队列执行前若已重发或切换，交给新一轮正常绑定。
+                Object owner = os3PromptControllerRef.get();
+                Object view = fieldOrNull(owner, "mView");
+                if (view instanceof View && key.equals(fieldOrNull(fieldOrNull(view, "mData"), "notifKey"))) {
+                    promptBinding.syncStatusBars(owner, (View) view, null, null);
+                }
+            }
         });
         actions.onSourceRemoved(key, removedSbn);
     }
@@ -1440,6 +1449,16 @@ public final class FocusRestoreHook extends XposedModule {
             Object controller = os3PromptControllerRef.get();
             if (controller == null) return;
             Object showing = fieldOrNull(controller, "mIsFocusedNotifPromptShowing");
+            Object rawView = fieldOrNull(controller, "mView");
+            FocusData current = Boolean.TRUE.equals(showing)
+                    ? beans.inspectBean(fieldOrNull(controller, "mCurrentNotifBean")) : null;
+            // 合并到已有主线程提交。换代、移除或隐私策略变更后不能把排队时的旧内容写入另一栏。
+            if (rawView instanceof View && promptBinding.hasMultiplePrompts()) {
+                Object entry = current == null || TextUtils.isEmpty(current.key) ? null : entryIndex.find(current.key);
+                Object live = entry != null && entryAllowed(entry) && !expiry.isFocusDisplayExpired(current)
+                        ? FocusReflection.notificationEntrySbn(entry) : null;
+                promptBinding.syncStatusBars(controller, (View) rawView, current, live);
+            }
             if (!Boolean.TRUE.equals(showing)) {
                 if (settingsCoordinator.current().marqueeUpdateOptimization && Boolean.FALSE.equals(showing)
                         && marquee.tracksProgress()) {
@@ -1447,8 +1466,6 @@ public final class FocusRestoreHook extends XposedModule {
                 }
                 return;
             }
-            Object rawView = fieldOrNull(controller, "mView");
-            FocusData current = beans.inspectBean(fieldOrNull(controller, "mCurrentNotifBean"));
             if (!(rawView instanceof View) || current == null) return;
             View view = (View) rawView;
             if (!view.isAttachedToWindow() || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) return;

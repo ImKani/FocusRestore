@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.TextView;
 
+import java.lang.ref.WeakReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -102,6 +103,25 @@ final class OS3MarqueeController {
     private Runnable pendingMarqueeAttachTimeout;
 
     private TextView activeMarqueeText;
+    private WeakReference<TextView> leader = new WeakReference<>(null);
+    private WeakReference<TextView> follower = new WeakReference<>(null);
+
+    void followText(Object from, Object to) {
+        leader = new WeakReference<>(from instanceof TextView ? (TextView) from : null);
+        follower = new WeakReference<>(to instanceof TextView ? (TextView) to : null);
+        if (from instanceof TextView && to instanceof TextView) {
+            TextView target = (TextView) to;
+            if (target.getMaxLines() != 1) target.setSingleLine(true);
+            if (!target.isHorizontallyScrollable()) target.setHorizontallyScrolling(true);
+            target.scrollTo(((TextView) from).getScrollX(), 0);
+        }
+    }
+
+    private void scrollText(TextView text, int x) {
+        text.scrollTo(x, 0);
+        TextView other = follower.get();
+        if (other != null && leader.get() == text && other.isAttachedToWindow()) other.scrollTo(x, 0);
+    }
 
     private View.OnAttachStateChangeListener activeMarqueeDetachListener;
 
@@ -144,7 +164,7 @@ final class OS3MarqueeController {
                 stopNativeMarquee(textView);
                 textView.setSelected(false);
                 textView.setMarqueeRepeatLimit(0);
-                textView.scrollTo(0, 0);
+                scrollText(textView, 0);
                 FocusHookDiagnostics.log("focus text fits; marquee skipped width=" + textView.getWidth()
                         + " textWidth=" + textWidth
                         + " visibleContentWidth=" + visibleContentWidth
@@ -211,6 +231,12 @@ final class OS3MarqueeController {
                     boolean globalVisible = prompt.getGlobalVisibleRect(visible);
                     ViewParent parent = prompt.getParent();
                     debug("OS3 prompt host mark=" + mark + " key=" + key
+                            + " bar=" + OS3StatusBarPair.index(prompt)
+                            + " view=" + Integer.toHexString(System.identityHashCode(prompt))
+                            + " owner=" + (fieldOrNull(fieldOrNull(prompt, "mController"), "mView") == prompt)
+                            + " bound=" + fieldOrNull(fieldOrNull(prompt, "mData"), "notifKey")
+                            + " icon=" + childState(fieldOrNull(prompt, "mIcon"))
+                            + " content=" + childState(fieldOrNull(prompt, "mContent"))
                             + " attached=" + prompt.isAttachedToWindow()
                             + " shown=" + prompt.isShown() + " vis=" + prompt.getVisibility()
                             + " alpha=" + prompt.getAlpha() + " width=" + prompt.getWidth()
@@ -226,6 +252,12 @@ final class OS3MarqueeController {
         } catch (Throwable t) {
             error("focus prompt text dump", t);
         }
+    }
+
+    private static String childState(Object child) {
+        if (!(child instanceof View)) return "missing";
+        View view = (View) child;
+        return view.getVisibility() + "/" + view.getAlpha() + "/" + view.getWidth();
     }
 
     private void collectFocusTexts(View node, StringBuilder out, int[] budget) {
@@ -402,7 +434,7 @@ final class OS3MarqueeController {
         }
         if (textView != null) {
             stopNativeMarquee(textView);
-            textView.scrollTo(0, 0);
+            scrollText(textView, 0);
         }
     }
 
@@ -435,7 +467,7 @@ final class OS3MarqueeController {
                     fallbackMarqueeAnimator.cancel();
                     fallbackMarqueeAnimator = null;
                     if (marqueeProgress != null) marqueeProgress.save(0f, 0f);
-                    textView.scrollTo(0, 0);
+                    scrollText(textView, 0);
                 }
                 marqueeFits = true;
                 return;
@@ -457,7 +489,7 @@ final class OS3MarqueeController {
             fallbackMarqueeAnimator.addUpdateListener(animation -> {
                 if (animation == fallbackMarqueeAnimator && activeMarqueeText == textView
                         && textView.getVisibility() == View.VISIBLE) {
-                    textView.scrollTo((Integer) animation.getAnimatedValue(), 0);
+                    scrollText(textView, (Integer) animation.getAnimatedValue());
                 }
             });
             if (marqueeProgress != null) fallbackMarqueeAnimator.setCurrentFraction(marqueeProgress.fraction(distance));
@@ -491,6 +523,11 @@ final class OS3MarqueeController {
     }
 
     void scheduleNativeMarquee(Object promptView, FocusData data) {
+        // 同一控制器的另一栏只跟随滚动，不能从 setData / RemoteViews 回调夺走动画所有权。
+        Object controller = fieldOrNull(promptView, "mController");
+        Object owner = fieldOrNull(controller, "mView");
+        if (owner instanceof View && promptView instanceof View
+                && OS3StatusBarPair.isPeer((View) owner, (View) promptView, controller)) return;
         synchronized (stateLock) {
             try {
                 Object value = FocusReflection.getObjectField(promptView, "mContentText");
@@ -525,7 +562,7 @@ final class OS3MarqueeController {
                 final long generation = ++marqueeGeneration;
                 clearActiveMarqueeOwnerLocked();
                 marqueeProgress = next;
-                textView.scrollTo(next == null ? 0 : Math.round(next.position(Integer.MAX_VALUE)), 0);
+                scrollText(textView, next == null ? 0 : Math.round(next.position(Integer.MAX_VALUE)));
                 if (BuildConfig.DEBUG && next != null) {
                     String reason = old == null ? "target" : !old.matches(data.key, postTime)
                             ? "generation" : "text-or-settings";
